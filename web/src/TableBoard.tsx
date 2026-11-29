@@ -22,7 +22,7 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
     return <button key={source === 0 ? color : index} type="button" className="tile-group" data-source={source} data-color={color}
       aria-label={`Take ${count} ${color} from ${sourceName(source)}`} tabIndex={duplicate ? -1 : undefined}
       aria-pressed={selected?.source === source && selected.color === color}
-      aria-describedby={enabled ? guideId : undefined} data-tutorial-target={guideId && enabled ? true : undefined}
+      aria-describedby={enabled ? guideId : undefined} data-tutorial-target={guideId && enabled && !duplicate ? true : undefined}
       disabled={!enabled} onClick={event => onPick({ source, color, count }, event.currentTarget, event.detail === 0)}>
       <Ceramic color={color} />
       {source === 0 && count > 1 && <span className="tile-quantity" aria-hidden="true">×{count}</span>}

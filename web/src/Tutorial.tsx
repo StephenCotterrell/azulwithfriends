@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { TilePatterns } from "./Ceramic";
+import { FullGameHandoff } from "./FullGameHandoff";
+import { OpponentLesson } from "./OpponentLesson";
 import { TableIcon } from "./TableActions";
 import { TutorialBoard } from "./TutorialBoard";
 import { tutorialScenario } from "./tutorialScenario";
@@ -16,8 +18,10 @@ export function Tutorial() {
   const [step, setStep] = useState<Step>("factory");
   const [yellowLine, setYellowLine] = useState<YellowLine>(2);
   const [practiceLine, setPracticeLine] = useState<YellowLine | null>(null);
+  const [practicing, setPracticing] = useState(false);
   const page = useRef<HTMLElement>(null);
   const keyboardAction = useRef(false);
+  const returnToPracticeButton = useRef(false);
   const firstDraft = step === "factory" || step === "blues";
   const done = step === "scored";
   const fits = yellowLine === 2;
@@ -29,6 +33,13 @@ export function Tutorial() {
   const stepNumber = steps.indexOf(step) + 1;
 
   useLayoutEffect(() => {
+    if (practicing) return;
+    if (returnToPracticeButton.current) {
+      page.current?.querySelector<HTMLButtonElement>("[data-practice-entry]")?.focus();
+      returnToPracticeButton.current = false;
+      keyboardAction.current = false;
+      return;
+    }
     if (!keyboardAction.current) return;
     const target = page.current?.querySelector<HTMLElement>(
       "[data-tutorial-target]:enabled:not([tabindex='-1']), [data-lesson-result]",
@@ -36,7 +47,7 @@ export function Tutorial() {
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "nearest" });
     keyboardAction.current = false;
-  }, [step]);
+  }, [step, practicing]);
 
   function pick() {
     setPracticeLine(null);
@@ -52,12 +63,12 @@ export function Tutorial() {
   }
 
   const [title, detail] = {
-    factory: ["Tap a blue flower on the first factory.", "Two factories still have tiles this round."],
-    blues: ["Put the three blues on line 3.", "One tap took every blue. A pattern line holds one color."],
+    factory: ["Tap a blue flower on the first factory.", "One tap takes all three blues from that plate."],
+    blues: ["Put the three blues on line 3.", "A pattern line holds just one color."],
     center: ["Take the two center yellows.", "Your factory sent one yellow star here. Your opponent took red and left the other."],
     choose: practiceLine ? [`Try the same yellows on line ${practiceLine}.`, "Start with the same two tiles and marker."] :
       ["Choose line 1 or 2 for the yellows.", "You took from the center first. The ① costs 1 point on your floor. You start next round."],
-    placed: ["Score the round", `${fits ? "Both yellows fit." : "One yellow fell to the floor."} With the supply empty, each full line sends one tile to the wall.`],
+    placed: ["Score the round", `${fits ? "Both yellows fit." : "One yellow fell to the floor."} The empty supply ends the round. Each full line adds one wall tile.`],
     scored: [`You earned ${outcome.scored.player.score} points.`, fits ?
       "Yellow scored 1. Blue touched it and scored 2. The marker cost 1." :
       "Yellow and blue scored 1 each. The marker and spare yellow cost 1 each."],
@@ -73,6 +84,11 @@ export function Tutorial() {
     </div>
   </section>;
 
+  if (practicing) return <OpponentLesson handoff={<FullGameHandoff />} onBack={() => {
+    returnToPracticeButton.current = true;
+    setPracticing(false);
+  }} />;
+
   return <main className="room-page playing lesson-page" ref={page} data-lesson-step={step}
     onClickCapture={event => { keyboardAction.current = event.detail === 0; }}
     onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}>
@@ -84,10 +100,13 @@ export function Tutorial() {
       </div>
       <a href="/">{done ? "Back to lobby" : "Skip lesson"}</a>
     </header>
-    <div className="lesson-progress">
-      <span>{done ? "Round complete" : `Step ${stepNumber} of ${steps.length}`}</span>
-      <div className="lesson-track" aria-hidden="true">{steps.map((s, i) =>
-        <i key={s} className={i < stepNumber ? "filled" : undefined} />)}</div>
+    <div className="lesson-rail">
+      <div className="lesson-progress">
+        <span>{done ? "Round complete" : `Step ${stepNumber} of ${steps.length}`}</span>
+        <div className="lesson-track" aria-hidden="true">{steps.map((s, i) =>
+          <i key={s} className={i < stepNumber ? "filled" : undefined} />)}</div>
+      </div>
+      <FullGameHandoff shortcut />
     </div>
     <TutorialBoard table={table} draft={firstDraft ? blueDraft : yellowDraft} phase={phase}
       rows={step === "blues" ? [3] : step === "choose" ? practiceLine ? [practiceLine] : [1, 2] : []}
@@ -97,9 +116,11 @@ export function Tutorial() {
       <p>{fits ? "On line 1, the spare yellow would cost a point and the wall tiles would be apart." :
         "On line 2, both yellows fit and the new wall tiles touch."}</p>
       <div className="lesson-actions">
-        <button type="button" onClick={() => { setPracticeLine(fits ? 1 : 2); setStep("choose"); }}>Try line {fits ? 1 : 2}</button>
+        <button type="button" data-practice-entry onClick={() => { setPracticing(true); window.scrollTo(0, 0); }}>Practice with Beginner</button>
+        <button type="button" className="secondary" onClick={() => { setPracticeLine(fits ? 1 : 2); setStep("choose"); }}>Try line {fits ? 1 : 2}</button>
         <button type="button" className="secondary" onClick={() => { setStep("factory"); window.scrollTo(0, 0); }}>Replay lesson</button>
       </div>
+      <p className="lesson-goal">A full wall row ends the game after that round. The highest score wins.</p>
     </footer>}
   </main>;
 }
