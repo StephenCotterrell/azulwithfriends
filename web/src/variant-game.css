@@ -104,3 +104,20 @@
   .game-table[data-variant] .match-layout .center-groups { grid-template-columns: repeat(calc(var(--board-size) + 1), minmax(0, 1fr)); gap: 1px; min-width: 0; }
   .game-table[data-variant] .match-layout .center-groups .tile-group { width: 100%; min-width: 0; }
 }
+@media (max-width: 640px), (max-width: 960px) and (max-height: 540px) and (orientation: landscape) {
+  .game-table:is([data-variant="6"], [data-variant="7"]) .match-layout .plate .tile-group {
+    --tile-size: min(32cqi, 30px);
+  }
+  /* Bring the artwork inward while keeping the full button quadrants tappable. */
+  .game-table:is([data-variant="6"], [data-variant="7"]) .plate:has(> :nth-child(4)) .tile-group {
+    --tile-offset-x: 6.5cqi;
+    --tile-offset-y: 6.5cqi;
+  }
+  .game-table:is([data-variant="6"], [data-variant="7"]) .plate .tile-group:nth-child(even) { --tile-offset-x: -6.5cqi; }
+  .game-table:is([data-variant="6"], [data-variant="7"]) .plate .tile-group:nth-child(n+3) { --tile-offset-y: -6.5cqi; }
+  .game-table:is([data-variant="6"], [data-variant="7"]) .plate:has(> :nth-child(4)) .ceramic {
+    translate: var(--tile-offset-x) var(--tile-offset-y);
+  }
+  /* Reserve the center's full footprint with the unused slots at the end. */
+  .game-table:is([data-variant="6"], [data-variant="7"]) .center-groups > .draft-sizer { order: 1; }
+}
