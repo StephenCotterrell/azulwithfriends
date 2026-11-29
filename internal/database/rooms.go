@@ -17,12 +17,13 @@ const roomCapacity = 2
 var ErrRoomFull = errors.New("room is full")
 
 type Room struct {
-	ID       string    `json:"id"`
-	Slug     string    `json:"slug"`
-	Listed   bool      `json:"listed"`
-	Seats    []Seat    `json:"seats"`
-	YourSeat int       `json:"yourSeat"`
-	Game     *RoomGame `json:"game"`
+	ID           string        `json:"id"`
+	Slug         string        `json:"slug"`
+	Listed       bool          `json:"listed"`
+	Seats        []Seat        `json:"seats"`
+	YourSeat     int           `json:"yourSeat"`
+	Game         *RoomGame     `json:"game"`
+	HumanRematch *HumanRematch `json:"humanRematch,omitempty"`
 }
 
 type RoomGame struct {
@@ -103,11 +104,17 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		       seat.number, COALESCE(p.display_name, ''),
 		       CASE WHEN seat.is_bot THEN COALESCE(seat.bot_level, $3) ELSE '' END,
 		       s.player_id IS NOT NULL, r.game_revision, r.rematch_from_revision,
-		       CASE WHEN s.player_id IS NOT NULL THEN r.game_state END
+		       CASE WHEN s.player_id IS NOT NULL THEN r.game_state END,
+		       CASE WHEN s.player_id IS NOT NULL AND proposal.room_id IS NOT NULL THEN
+		         jsonb_build_object('attempt', proposal.attempt, 'offeredBy', proposal.offered_by,
+		                            'status', proposal.status, 'roomSlug', next_room.slug)
+		       END
 		FROM room_seats seat
 		JOIN rooms r ON r.id = seat.room_id
 		LEFT JOIN players p ON p.id = seat.player_id
 		LEFT JOIN sessions s ON s.player_id = p.id AND s.token_hash = $2 AND s.expires_at > now()
+		LEFT JOIN room_rematches proposal ON proposal.room_id = r.id
+		LEFT JOIN rooms next_room ON next_room.id = proposal.new_room_id
 		WHERE `+roomKeyColumn(key)+` = $1 ORDER BY seat.number`, key, sessionHash, game.BotCompetitive)
 	if err != nil {
 		return roomSnapshot{}, err
@@ -120,13 +127,15 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		var level game.BotLevel
 		var ownsSeat bool
 		var state *game.State
-		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &state); err != nil {
+		var proposal *HumanRematch
+		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &state, &proposal); err != nil {
 			return roomSnapshot{}, err
 		}
 		snapshot.room.Seats = append(snapshot.room.Seats, seatLabel(number, name, level))
 		if ownsSeat {
 			snapshot.room.YourSeat = number
 			snapshot.state = state
+			snapshot.room.HumanRematch = proposal
 		}
 	}
 	if err := rows.Err(); err != nil {

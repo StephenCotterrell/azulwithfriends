@@ -3,6 +3,7 @@ import { colors, seatName, type Board, type Color, type Game, type Move, type Ro
 import { Ceramic } from "./Ceramic";
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
 import { ScoreHistory } from "./ScoreHistory";
+import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
 import "./table.css";
 import { TableIcon } from "./TableActions";
 import "./match-controls.css";
@@ -201,8 +202,8 @@ function LastDraft({ move, actor, opponent }: { move: Game["lastMove"]; actor: s
 
 type Rematch = { pending: boolean; onStart: () => void };
 
-function Results({ game, name, yourSeat, busy, rematch, children }: {
-  game: Game; name: (seat: number) => string; yourSeat: number; busy: boolean; rematch?: Rematch; children: ReactNode;
+function Results({ game, name, yourSeat, busy, rematch, rematchControls, children }: {
+  game: Game; name: (seat: number) => string; yourSeat: number; busy: boolean; rematch?: Rematch; rematchControls?: ReactNode; children: ReactNode;
 }) {
   const tied = game.winners.length === 2;
   const winner = game.winners[0];
@@ -220,6 +221,7 @@ function Results({ game, name, yourSeat, busy, rematch, children }: {
         })}</tr>
       )}</tbody>
     </table>
+    {rematchControls}
     <div className="actions">
       {rematch && <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>}
       <a href="/">Create another room</a>
@@ -227,8 +229,8 @@ function Results({ game, name, yourSeat, busy, rematch, children }: {
   </section>;
 }
 
-export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, onMove, onRefresh, rematch }: {
-  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; rematch?: Rematch;
+export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, onMove, onRefresh, rematch, humanRematch }: {
+  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
@@ -362,7 +364,9 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
         {renderBoard(3 - room.yourSeat, true)}
       </aside>}
       <div className="match-main">
-        {game.finished ? <Results game={game} name={name} yourSeat={room.yourSeat} busy={locked} rematch={rematch}>
+        {game.finished ? <Results game={game} name={name} yourSeat={room.yourSeat} busy={locked} rematch={rematch}
+          rematchControls={humanRematch && <HumanRematchControls {...humanRematch} room={room} busy={busy} networkPaused={networkPaused}
+            dialogBlocked={reviewOpen || humanRematch.dialogBlocked} />}>
           {resultHistory && <ScoreHistory history={resultHistory} names={names} yourSeat={room.yourSeat} />}
           {game.matchId && <HistoryStatus pending={!resultHistory} error={error} retry={retry} />}
           {resultHistory && <button type="button" className="open-replay" aria-haspopup="dialog"

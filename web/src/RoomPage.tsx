@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, colors, inviteURL, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type Move, type Room } from "./api";
+import { APIError, botPersonalities, colors, inviteURL, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type Move, type RematchResponse, type Room } from "./api";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { GuestPanel } from "./GuestPanel";
 import { forgetRecoveredAttempt } from "./soloAttempt";
@@ -20,6 +20,7 @@ type RoomAction =
   | { name: "close"; roomPath: string }
   | { name: "moves"; body: Move & { revision: number } }
   | { name: "rematch"; body: { revision: number } }
+  | { name: "rematch-offer"; body: { attempt: number; response: RematchResponse } }
   | { name: "listing"; body: { listed: boolean } }
   | { name: "bot"; body: BotSetup };
 
@@ -29,6 +30,17 @@ function roomReflectsAction(room: Room, action: RoomAction) {
     case "start": return Boolean(room.game);
     case "moves":
     case "rematch": return (room.game?.revision ?? 0) > action.body.revision;
+    case "rematch-offer": {
+      const proposal = room.humanRematch;
+      if (!proposal || proposal.attempt < action.body.attempt) return false;
+      if (proposal.attempt > action.body.attempt) return true;
+      switch (action.body.response) {
+        case "offer": return true;
+        case "accept": return proposal.status === "ready";
+        case "decline": return proposal.status === "declined";
+        case "cancel": return proposal.status === "cancelled";
+      }
+    }
     case "listing": return room.listed === action.body.listed;
     case "bot": {
       const bot = room.seats.find(seat => seat.isBot);
@@ -294,14 +306,18 @@ export function RoomPage({ id }: { id: string }) {
           joinFromInvite();
           return;
         }
-        if (snapshot.game?.finished || (snapshot.yourSeat === 0 && snapshot.seats.length === 2)) return;
+        const finishedHumanGame = snapshot.yourSeat > 0 && snapshot.game?.finished &&
+          snapshot.seats.length === 2 && snapshot.seats.every(seat => !seat.isBot);
+        if (snapshot.game?.finished && (!finishedHumanGame || snapshot.humanRematch?.status === "ready")) return;
+        if (snapshot.yourSeat === 0 && snapshot.seats.length === 2) return;
         if (!snapshot.game && snapshot.seats.length === 1 && !snapshot.listed && Date.now() >= deadline) {
           setPaused(true);
           return;
         }
         let delay = snapshot.seats.length === 2 && Date.now() < deadline ? 3500 : 7000;
         if (snapshot.listed && !snapshot.game && Date.now() >= deadline) delay = 20000;
-        if (snapshot.game) delay = snapshot.game.turn === snapshot.yourSeat ? 12000 : 2000;
+        if (finishedHumanGame) delay = Date.now() < deadline ? 2000 : 7000;
+        else if (snapshot.game) delay = snapshot.game.turn === snapshot.yourSeat ? 12000 : 2000;
         timer = window.setTimeout(read, delay);
       } catch (cause) {
         if (request.signal.aborted) return;
@@ -341,7 +357,7 @@ export function RoomPage({ id }: { id: string }) {
 
   async function act(action: RoomAction) {
     if (writing.current) return;
-    if ((action.name === "moves" || action.name === "rematch") && (readError || uncertainWrite.current)) return;
+    if ((action.name === "moves" || action.name === "rematch" || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
     writing.current = true;
     currentRead.current?.abort();
     setPending(action);
@@ -387,6 +403,7 @@ export function RoomPage({ id }: { id: string }) {
   const bot = room?.seats.find(seat => seat.isBot);
   const closeRoomPath = host && bot && room?.game ? `/api/rooms/${encodeURIComponent(room.id)}` : null;
   const finishedBotGame = host && bot && room?.game?.finished ? room.game : null;
+  const finishedHumanGame = seated && full && !bot && room?.game?.finished;
   const roomLink = room ? inviteURL(room.slug) : "";
   const title = missing ? "Room not found" : room ? roomName(room.slug) : "Room for two";
   let status = "";
@@ -416,7 +433,7 @@ export function RoomPage({ id }: { id: string }) {
         onConfirm={() => void act({ name: "close", roomPath: closeRoomPath })} onCancel={() => { setConfirmClose(false); setActionError(""); setMenuOpen(true); }} />}
       {actionError && !confirmClose && <p className="game-error" role="alert">{actionError}</p>}
       {readError && !confirmClose && !missing && (room?.game ? <aside data-keep-draft className="update-notice">
-        <TableIcon name="interruption" /><div role="alert"><strong>Updates interrupted</strong><p>Moves paused. Retrying automatically.</p></div>
+        <TableIcon name="interruption" /><div role="alert"><strong>Updates interrupted</strong><p>{room.game.finished ? "Retrying automatically." : "Moves paused. Retrying automatically."}</p></div>
         <button type="button" className="secondary retry-now" disabled={manualRetry} onClick={() => {
           returnAfterRetry.current = true;
           setManualRetry(true);
@@ -429,6 +446,11 @@ export function RoomPage({ id }: { id: string }) {
           rematch={finishedBotGame ? {
             pending: pending?.name === "rematch",
             onStart: () => void act({ name: "rematch", body: { revision: finishedBotGame.revision } }),
+          } : undefined}
+          humanRematch={finishedHumanGame ? {
+            dialogBlocked: menuOpen,
+            error: actionError || readError,
+            onRespond: (response, attempt) => void act({ name: "rematch-offer", body: { attempt, response } }),
           } : undefined} />
       </> : <div className="room-layout">
         <div className="room-content">

@@ -1,0 +1,6 @@
+.human-rematch { margin-block: 10px 0; overflow-wrap: anywhere; }
+.human-rematch :is(button, .rematch-join) { min-height: 44px; max-width: 100%; }
+.rematch-join { display: inline-flex; align-items: center; font-weight: 700; }
+.rematch-invitation { max-height: calc(100dvh - 32px); overflow: auto; overflow-wrap: anywhere; }
+.rematch-invitation .actions { flex-wrap: wrap; }
+.rematch-invitation .actions button { min-height: 44px; }

@@ -46,6 +46,16 @@ export function seatName(seat: Seat) {
   return seat.isBot ? `${seat.displayName} (${botPersonalities[seat.botLevel ?? "competitive"].name})` : seat.displayName;
 }
 
+export type RematchResponse = "offer" | "accept" | "decline" | "cancel";
+
+export type HumanRematch = {
+  attempt: number;
+  offeredBy: number;
+} & (
+  { status: "offered" | "declined" | "cancelled" } |
+  { status: "ready"; roomSlug: string }
+);
+
 export type Room = {
   id: string;
   slug: string;
@@ -53,6 +63,7 @@ export type Room = {
   seats: Seat[];
   yourSeat: number;
   game: Game | null;
+  humanRematch?: HumanRematch;
 };
 
 export type LobbyRoom = { slug: string; hostName: string; isHost: boolean };
