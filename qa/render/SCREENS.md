@@ -7,7 +7,7 @@ The catalog contains 87 screens. The runner crosses every selected screen with e
 | Player entry | Screens and actions |
 | --- | --- |
 | `/` | Empty and populated public lobby, resume link, lobby read error, private and public creation options, all seven computer opponent choices, the bottom choice selected, display name editing and validation. Starting a game, claiming an open public seat and opening a public room use the homepage controls. |
-| `/experimental` | Size picker, selected 7 × 7 rules, unfinished 7 × 7 game, interrupted 6 × 6 solo start and its retry button. Each of the three board sizes gets its own private-create and solo-start run. |
+| `/experimental` | Size picker, selected 7 × 7 rules, unfinished 7 × 7 game, and the difficulty-specific retry after an interrupted 6 × 6 Intermediate start. Each board size has a private-create and solo-start case. |
 | `/room/:slug` and `/experimental/room/:slug` | Private invite, visitor joining, host waiting, both seats ready, guest waiting, room full, bot setup, host start, manual invitation copy, unavailable room, interrupted connection, and the match/review screens below. |
 | `/r/:id` | An old UUID invite opens the room and replaces the address with its canonical slug URL. Trailing-slash spellings share the same production route and layout. |
 
@@ -17,7 +17,7 @@ The following 12 suffixes each have a `classic-`, `4x4-`, `6x6-`, and `7x7-` cas
 
 | Suffix | Player action or visible state |
 | --- | --- |
-| `private-room`, `solo` | Create a link-only room through the entry controls, or start against Beginner and reach the opening board. |
+| `private-room`, `solo` | Create a link-only room through the entry controls, or reach an opening board against the selected bot. Classic and 4 × 4 start against Beginner. The 6 × 6 and 7 × 7 cases start once with the Beginner default, return to the entry page and start again with Intermediate. Each opening board must show the requested opponent. Both large private-room cases add Intermediate and remove it to return to the invite. The 6 × 6 case first changes the seated bot to Beginner. The separate 7 × 7 ready-room case changes a seated Beginner to Intermediate. |
 | `your-turn`, `opponent-turn` | View a two-person game during a midgame round from the host's browser. These are separate real turn positions, including scores and the opponent's board. |
 | `factory-pick`, `overflow` | Select an actual tile in the last factory and inspect the supply. In another position, select a center group that claims the marker, fills a legal pattern line and spills colored tiles. The overflow capture brings the destination into view. |
 | `pattern-move`, `floor-move` | Submit the same source and color to a pattern line or the floor. The fixture returns the actual successor for that branch. Each case waits for the new revision before capture. |

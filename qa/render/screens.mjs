@@ -25,8 +25,20 @@ async function chooseSize(page, n) {
   await page.locator(`label:has(input[name="board-size"][value="${n}"])`).click();
   await visible(page, `input[name="board-size"][value="${n}"]:checked + span`);
 }
+const difficultyPicker = p => p.getByRole('group', {name:'Computer difficulty', exact:true});
+async function chooseIntermediate(p) {
+  const picker = difficultyPicker(p);
+  await picker.getByRole('radio', {name:'Beginner', checked:true}).waitFor({state:'attached'});
+  if (await picker.getByRole('radio').count() !== 2) throw Error('Large boards must offer Beginner and Intermediate');
+  await picker.getByText('Intermediate', {exact:true}).click();
+  await picker.getByRole('radio', {name:'Intermediate', checked:true}).waitFor({state:'attached'});
+}
 async function showBoard(p, game) {
   await visible(p, `.game-table[data-game-revision="${game.revision}"][data-turn="${game.turn}"]`);
+}
+async function showSoloOpening(p, game, size, level) {
+  await showBoard(p,game); await p.waitForURL(url => url.pathname === roomPath(size));
+  await p.locator('.opponent-overview').getByRole('heading',{name:'Azul Bot (' + level + ')',exact:true}).waitFor();
 }
 async function chooseGroup(p, move) {
   const selector = `button[data-source="${move.source}"][data-color="${move.color}"]`;
@@ -69,6 +81,8 @@ onHome('create-public', 'Publish a Classic seat', 5, {}, async p => {
 });
 onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
   await p.locator('.entry-solo').click(); await heading(p, 'Choose an opponent');
+  const levels = await p.getByRole('dialog').getByRole('radio').evaluateAll(inputs => inputs.map(input => input.value));
+  if (levels.join(',') !== 'noob,beginner,intermediate,competitive,tactical,advanced,master') throw Error('Wrong Classic bot choices');
 });
 onHome('bot-picker-master', 'Last of seven computer opponents', 5, {}, async p => {
   await p.locator('.entry-solo').click(); await p.locator('label:has(input[value="master"])').click();
@@ -81,16 +95,19 @@ onHome('display-name-error', 'Display name validation', 5, {}, async p => {
   await button(p, 'Display name').click(); await p.locator('#guest-name').fill('');
   await button(p,'Save name').click(); await visible(p, '#name-error');
 });
-onHome('experimental', 'Experimental board-size selection', 4, {}, p => visible(p, '.board-size-picker'));
+onHome('experimental', 'Experimental board-size selection', 4, {}, async p => {
+  await visible(p, '.board-size-picker');
+  if (await difficultyPicker(p).count()) throw Error('4 × 4 should offer Beginner only');
+});
 onHome('experimental-resume', 'Experimental resumable 7 × 7 game', 7, {resume:true}, async p => {
   await chooseSize(p,7); await visible(p, '.entry-resume');
 });
 onHome('experimental-rules', '7 × 7 board rules expanded', 7, {}, async p => {
   await chooseSize(p,7); await p.locator('.board-size-rules summary').click(); await visible(p,'.board-size-rules[open] p');
 });
-onHome('experimental-solo-retry', 'Recover an interrupted 6 × 6 solo start', 6, {soloError:true}, async p => {
-  await chooseSize(p,6); await p.locator('.entry-solo').click();
-  await textVisible(p,'Retry 6 × 6 computer game'); await visible(p, '[role=alert]');
+onHome('experimental-solo-retry', 'Interrupted 6 × 6 start against Intermediate', 6, {failedSoloLevel:'intermediate'}, async p => {
+  await chooseSize(p,6); await chooseIntermediate(p); await p.locator('.entry-solo').click();
+  await textVisible(p,'Retry 6 × 6 against Intermediate'); await visible(p, '[role=alert]');
 });
 
 for (const n of [5, 4, 6, 7]) {
@@ -102,14 +119,37 @@ for (const n of [5, 4, 6, 7]) {
     await chooseSize(p,n); await p.locator('.entry-create').click();
     if (n === 5) await button(p, 'Create private game').click();
     await visible(p, '.seats .open-seat'); await p.waitForURL(url => url.pathname === roomPath(n));
+    if (n === 4) {
+      await button(p,'Add Beginner bot').waitFor();
+      if (await difficultyPicker(p).count()) throw Error('4 × 4 waiting rooms should offer Beginner only');
+    }
+    if (n === 6 || n === 7) {
+      await chooseIntermediate(p);
+      await button(p,'Add Intermediate bot').click();
+      await textVisible(p,'Azul Bot (Intermediate)');
+      if (n === 6) {
+        await difficultyPicker(p).getByText('Beginner',{exact:true}).click();
+        await textVisible(p,'Azul Bot (Beginner)');
+      }
+      await button(p,'Remove bot').click();
+      await visible(p,'.seats .open-seat');
+    }
   });
   onHome(tag + '-solo', label + ' · start a solo match', n, {}, async (p,d) => {
-    await chooseSize(p,n); await p.locator('.entry-solo').click();
+    await chooseSize(p,n);
+    const large = n === 6 || n === 7;
+    if (large) {
+      const entry = p.url();
+      await p.locator('.entry-solo').click();
+      await showSoloOpening(p,d.rooms.opening.game,n,'Beginner');
+      await p.goto(entry,{waitUntil:'domcontentloaded'}); await chooseSize(p,n);
+      await chooseIntermediate(p);
+    }
+    await p.locator('.entry-solo').click();
     if (n === 5) {
       await p.locator('label:has(input[value="beginner"])').click(); await button(p,'Start against Beginner').click();
     }
-    await showBoard(p,d.rooms.opening.game); await p.waitForURL(url => url.pathname === roomPath(n));
-    await visible(p, '.opponent-overview');
+    await showSoloOpening(p,d.rooms.opening.game,n,large ? 'Intermediate' : 'Beginner');
   });
   atBoard('your-turn', 'two friends, your turn', 'Match', active, async (p,d) => {
     await showBoard(p,d.rooms.active.game); await textVisible(p,'Your turn'); await visible(p,'.tile-group:enabled');
@@ -174,8 +214,10 @@ inRoom('room-bot-settings','Classic AI seat and difficulty setting','Room',5,{},
 inRoom('room-start','Host starts a two-player 6 × 6 game','Room',6,{seats:'full'},async (p,d)=>{
   await button(p,'Start 6 × 6 game').click(); await showBoard(p,d.rooms.opening.game);
 });
-inRoom('room-ready','7 × 7 bot ready in the open seat','Room',7,{},async p=>{
-  await button(p,'Add Beginner bot').click(); await button(p,'Start 7 × 7 game').waitFor();
+inRoom('room-ready','7 × 7 seated bot changed to Intermediate','Room',7,{},async p=>{
+  await button(p,'Add Beginner bot').click(); await textVisible(p,'Azul Bot (Beginner)');
+  await chooseIntermediate(p); await textVisible(p,'Azul Bot (Intermediate)');
+  await button(p,'Start 7 × 7 game').waitFor();
 });
 add('legacy-invite','Legacy UUID invite resolves to canonical Classic room','Room',5,'/r/'+fixtureID(5),{},async p=>{
   await visible(p,'.seats'); await p.waitForURL(url=>url.pathname===roomPath(5));
