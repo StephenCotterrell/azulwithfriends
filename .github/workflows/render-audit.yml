@@ -50,6 +50,9 @@ jobs:
           RENDER_CELL: ${{ inputs.cell }}
         run: |
           set -o pipefail
+          # The runner mounts its checkout into this container under a different
+          # UID. Trust this job's exact checkout so Git can record its revisions.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           args=(--jobs 3 --out "$RUNNER_TEMP/render-evidence/screens")
           if [[ -n "$RENDER_CELL" ]]; then args+=(--cell "$RENDER_CELL"); fi
           ./qa/render/check.sh "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/render-evidence/audit.log"
