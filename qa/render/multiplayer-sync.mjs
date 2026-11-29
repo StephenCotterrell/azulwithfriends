@@ -23,6 +23,56 @@ async function caughtUp(page, game, timeout) {
     game.lastMove.count + ' ' + game.lastMove.color);
 }
 
+async function renameGuest(host, guest, invite) {
+  const ownName = guest.locator('.occupied-seat').filter({has: guest.getByText('You', {exact:true})}).locator('.seat-name');
+  await ownName.getByText('Player 2', {exact:true}).waitFor();
+  const roomURL = new URL('/api/rooms/' + new URL(invite).pathname.split('/').at(-1), base).href;
+  const oldRead = Promise.withResolvers();
+  const releaseReads = Promise.withResolvers();
+  // Hold a pre-save snapshot and every subsequent room read. The POST still
+  // reaches the real server, and the host polls independently.
+  await guest.route(roomURL, async route => {
+    const response = await route.fetch();
+    oldRead.resolve();
+    await releaseReads.promise;
+    await route.fulfill({response});
+  });
+  try {
+    await guest.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await oldRead.promise;
+    await guest.getByRole('button', {name:'Display name'}).click();
+    await guest.getByLabel('Your display name').fill('  Blue  ');
+    await guest.getByRole('button', {name:'Save name'}).click();
+    await guest.getByText('Name saved.', {exact:true}).waitFor();
+    assert.equal(await ownName.innerText(), 'Blue', 'own seat must update before the next room GET');
+    await ownName.evaluate(el => {
+      const observer = new MutationObserver(() => {
+        if (el.textContent !== 'Blue') el.dataset.reverted = 'true';
+      });
+      observer.observe(el, {subtree:true, characterData:true, childList:true});
+    });
+  } finally {
+    releaseReads.resolve();
+    await guest.unrouteAll({behavior:'wait'});
+  }
+  await host.locator('.seat-name').getByText('Blue', {exact:true}).waitFor();
+  assert.equal(await ownName.innerText(), 'Blue');
+  await guest.getByRole('button', {name:'Display name'}).click();
+  const field = guest.getByLabel('Your display name');
+  await field.fill('');
+  await guest.getByRole('button', {name:'Save name'}).click();
+  await guest.getByText('Use a name with 1 to 24 visible characters.').waitFor();
+  await guest.route('**/api/session', route => route.fulfill({status:503, json:{error:'Save unavailable'}}), {times:1});
+  await field.fill('Unsaved');
+  await guest.getByRole('button', {name:'Save name'}).click();
+  await guest.getByText('Save unavailable').waitFor();
+  assert.equal(await ownName.innerText(), 'Blue');
+  assert.equal(await host.locator('.seat-name').last().innerText(), 'Blue');
+  assert.equal(await ownName.getAttribute('data-reverted'), null);
+  await guest.getByRole('button', {name:'Cancel'}).click();
+  console.log('Guest rename persisted across a delayed poll, reached the host, and survived failed saves');
+}
+
 async function play(browser) {
   const host = await browser.newPage();
   const guest = await browser.newPage(); // independent cookie jar
@@ -31,7 +81,10 @@ async function play(browser) {
   await host.getByRole('button', {name:'Create private game'}).click();
   const invite = await host.locator('#invite-link').inputValue();
   assert.equal(new URL(invite).origin, base.origin);
+  assert.equal(await host.locator('#player-type option[value="human"]').innerText(), 'Friend');
+  assert.equal(await host.locator('#player-type option[value="bot"]').innerText(), 'AI');
   await guest.goto(invite);
+  await renameGuest(host, guest, invite);
   await host.getByRole('button', {name:'Start game', exact:true}).click();
   await guest.locator('.game-table').waitFor();
   let actor = Number(await host.locator('.game-table').getAttribute('data-turn')) === 1 ? host : guest;

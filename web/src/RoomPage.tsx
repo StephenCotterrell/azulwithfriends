@@ -10,6 +10,11 @@ import { GameTable, PlayGuide } from "./GameTable";
 import { ThemeToggle } from "./ThemeToggle";
 import { TableActions, TableIcon, useDraftHints } from "./TableActions";
 
+function withOwnName(room: Room, displayName: string): Room {
+  return { ...room, seats: room.seats.map(seat =>
+    seat.number === room.yourSeat ? { ...seat, displayName } : seat) };
+}
+
 function canJoin(room: Room) {
   return room.yourSeat === 0 && room.seats.length === 1 && !room.game;
 }
@@ -144,7 +149,7 @@ function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: () =
     <div className="add-player">
       <select id="player-type" value={type} disabled={!!pending} onChange={event => setType(event.target.value)}>
         <option value="bot">AI</option>
-        <option value="human">Human</option>
+        <option value="human">Friend</option>
       </select>
       {type === "bot"
         ? <button type="button" disabled={!!pending} onClick={onAdd}>{pending?.name === "bot" ? "Adding…" : "Add bot"}</button>
@@ -257,6 +262,13 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const [revision, setRevision] = useState(0);
   const [paused, setPaused] = useState(false);
   const refresh = () => setRevision(value => value + 1);
+  const lastRename = useRef<{ displayName: string } | null>(null);
+  function nameSaved(displayName: string) {
+    lastRename.current = { displayName };
+    currentRead.current?.abort();
+    setRoom(current => current && withOwnName(current, displayName));
+    refresh();
+  }
   const joinFromInvite = useEffectEvent(() => { void act({ name: "join" }); });
 
   const slug = room?.slug;
@@ -388,6 +400,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   async function act(action: RoomAction) {
     if (writing.current) return;
     if ((action.name === "moves" || action.name === "rematch" || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
+    const renameAtStart = lastRename.current;
     writing.current = true;
     currentRead.current?.abort();
     setPending(action);
@@ -405,7 +418,9 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         return;
       }
       const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
-      setRoom(updated);
+      // A concurrent room action may have taken its snapshot before the rename.
+      const renamed = lastRename.current;
+      setRoom(renamed && renamed !== renameAtStart ? withOwnName(updated, renamed.displayName) : updated);
       setReadError("");
     } catch (cause) {
       if (action.name === "join" && cause instanceof APIError && cause.status === 409) {
@@ -458,7 +473,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {!bot && <InviteLink url={roomLink} variant={variant} />}
-          <GuestPanel onSaved={refresh} />
+          <GuestPanel onSaved={nameSaved} />
         </div>} onLeave={closeRoomPath ? () => { setMenuOpen(false); setActionError(""); setConfirmClose(true); } : undefined} />}
       {confirmClose && closeRoomPath && <CloseRoomDialog busy={pending?.name === "close"} error={readError || actionError}
         onConfirm={() => void act({ name: "close", roomPath: closeRoomPath })} onCancel={() => { setConfirmClose(false); setActionError(""); setMenuOpen(true); }} />}
@@ -498,7 +513,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
                   onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
                 <p className="hint">Offer your open seat for one hour.</p>
               </div>}
-              <GuestPanel onSaved={refresh} />
+              <GuestPanel onSaved={nameSaved} />
             </> : full ? <a href={sectionHome}>Create your own room</a> :
               embedded ? <a href={roomPath(room.slug, variant)} target="_blank" rel="noopener noreferrer">Open room</a> : retryJoin &&
               <button type="button" onClick={() => void act({ name: "join" })} disabled={!!pending}>Retry joining</button>}
