@@ -25,6 +25,7 @@ export async function installMockApi(page, baseURL, screen, data) {
   if (spec.rematch) room.humanRematch = copy(spec.rematch);
   let displayName = room.seats.find(seat => seat.number === room.yourSeat)?.displayName || '';
   let interrupted = false;
+  let dropSoloReply;
   let closed = false;
   const errors = [];
   const requireState = (condition, message) => { if (!condition) throw Error(message); };
@@ -176,10 +177,17 @@ export async function installMockApi(page, baseURL, screen, data) {
       errors.push(message);
       reply = json(501, {error: message});
     }
+    if (dropSoloReply && url.pathname === '/api/solo-games' && reply.status === 201) {
+      const release = dropSoloReply;
+      dropSoloReply = undefined;
+      await release;
+      return route.abort('failed');
+    }
     return route.fulfill({...reply, headers: {'cache-control': 'no-store'}});
   });
   return {
     interruptRoomReads() { interrupted = true; },
+    dropNextSoloReply(release) { dropSoloReply = release; },
     assertClean() { if (errors.length) throw Error(errors.join('\n')); },
   };
 }

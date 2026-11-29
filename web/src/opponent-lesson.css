@@ -1,0 +1,115 @@
+.practice-page .lesson-header { align-items: center; }
+.practice-page .lesson-heading h1 { font-size: clamp(1.9rem, 5.6vw, 3rem); }
+.practice-page h1:focus:not(:focus-visible) { outline: none; }
+.practice-table { gap: 8px; }
+
+.practice-opponent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.practice-opponent h2 { margin: 0; font: 600 1.02rem/1.25 system-ui, sans-serif; color: var(--text-heading); }
+.practice-opponent small { font-size: .79rem; font-weight: 500; color: var(--text-muted); }
+.practice-points, .practice-mini-line { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.practice-points { justify-self: end; }
+.practice-mini-line {
+  display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center;
+  min-height: 20px; color: var(--text-muted);
+}
+.practice-mini-line > span { display: inline-flex; align-items: center; gap: 2px; }
+.practice-mini-line .ceramic { --tile-size: 17px; border-radius: 3px; }
+
+.practice-table .supply {
+  grid-template-columns: minmax(0, 1fr) minmax(95px, .65fr);
+  align-items: start;
+  gap: 2px 8px;
+  padding: 5px 9px;
+}
+.practice-table .factory-title { grid-area: 1 / 1; }
+.practice-table .factory-rack {
+  grid-area: 2 / 1;
+  grid-template-columns: minmax(0, 92px) repeat(2, minmax(0, 34px));
+  grid-template-rows: repeat(2, 1fr);
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 2px;
+  max-width: none;
+}
+.practice-table .factory-rack .plate:nth-child(n) { grid-row: auto; width: min(100%, 30px); }
+.practice-table .factory-rack .plate:first-child { grid-row: 1 / 3; width: min(100%, 92px); }
+.practice-table .table-center {
+  grid-area: 1 / 2 / 3;
+  align-self: stretch;
+  display: flex; flex-direction: column; align-items: start; justify-content: start;
+  gap: 2px; padding: 0 0 0 8px; border: 0; border-left: 1px solid var(--border);
+}
+.practice-table .center-groups {
+  display: grid; grid-template-columns: repeat(2, 44px); grid-template-rows: repeat(2, 44px);
+  justify-content: start; justify-items: center; align-items: center; gap: 1px 3px;
+}
+.practice-table .center-groups .first-marker { grid-area: 1 / 1; }
+.practice-table .center-groups [data-color="blue"] { grid-area: 1 / 2; }
+.practice-table .center-groups [data-color="yellow"] { grid-area: 2 / 1; }
+.practice-table .center-groups [data-color="white"] { grid-area: 2 / 2; }
+.practice-table .center-groups .empty-plate { position: absolute; inset: 0; }
+.practice-table .lesson-note { min-height: 6.6rem; }
+.practice-note { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.practice-note .text-button { padding-inline: 5px; min-height: 44px; white-space: normal; font-size: .85rem; }
+.practice-table .board-header small { display: none; }
+.practice-table .board-row:nth-child(4) .pattern-row { min-height: 44px; }
+.practice-table .aligned-floor-strip { min-height: 48px; padding-inline-end: min(33%, 105px); }
+.practice-table .aligned-floor-grid > .floor-action {
+  grid-column: 2; grid-row: 6;
+  justify-self: end; align-self: center;
+  width: min(100%, 95px); margin-top: 6px; padding: 3px 5px; min-height: 44px;
+}
+/* When drafting ends, the scores and next-game action take the supply's
+   place. Keep its measured space so the board stays under the learner's hand. */
+.practice-supply-slot { display: grid; }
+.practice-supply-slot > * { grid-area: 1 / 1; }
+.practice-supply-slot > [aria-hidden="true"] { visibility: hidden; }
+.practice-result {
+  align-self: stretch; display: grid; align-content: center; gap: 4px;
+  padding: 5px 9px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+.practice-result h2 { margin: 0; color: var(--text-heading); font: 600 1.03rem/1.2 system-ui, sans-serif; }
+.practice-result .full-game-handoff { display: flex; align-items: center; gap: 4px 9px; flex-wrap: wrap; }
+.practice-result .full-game-handoff small { flex: 1 1 7rem; color: var(--text-muted); }
+.practice-result .full-game-handoff button { padding-inline: 12px; }
+.practice-result .full-game-handoff .error { flex-basis: 100%; }
+.practice-result dl { margin: 0; font-size: .88rem; }
+.practice-result dl > div {
+  display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.6fr) auto;
+  gap: 6px; align-items: baseline; padding: 1px 0;
+}
+.practice-result dt { font-weight: 650; }
+.practice-result dd { margin: 0; }
+@container (max-width: 19rem) {
+  .practice-table .lesson-note { min-height: 8.5rem; }
+}
+@container (max-width: 16rem) {
+  .practice-table .lesson-note { min-height: 11rem; }
+  .practice-note { grid-template-columns: minmax(0, 1fr); }
+  .practice-note .text-button { justify-self: start; }
+}
+
+/* With large text, give the floor penalties and the floor button separate
+   rows so the last spaces and their costs never sit beneath the control. */
+@container (max-width: 16rem) {
+  .practice-table .aligned-floor-strip { padding-inline-end: 0; }
+  .practice-table .aligned-floor-strip .floor { inline-size: min(70%, 190px); }
+  .practice-table .aligned-floor-grid > .floor-action {
+    grid-column: 1 / -1; grid-row: 7; justify-self: start;
+    width: auto; padding-inline: 12px; margin-top: 2px;
+  }
+  .practice-table .aligned-floor-grid::after {
+    content: ""; pointer-events: none; visibility: hidden;
+    grid-column: 1 / -1; grid-row: 7; min-height: 46px;
+  }
+}
