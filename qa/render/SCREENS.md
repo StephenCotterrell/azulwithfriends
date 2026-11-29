@@ -1,0 +1,36 @@
+# Screens in the render matrix
+
+The catalog contains 87 screens. The runner crosses every selected screen with every selected device, including portrait and landscape profiles where listed. Run `./qa/render/check.sh --list` for the exact cell IDs. The representative dark-theme screen is `match-dark`; all other screens use light mode. The browser starts each cell with fresh guest storage.
+
+## Routes into a game
+
+| Player entry | Screens and actions |
+| --- | --- |
+| `/` | Empty and populated public lobby, resume link, lobby read error, private and public creation options, all seven computer opponent choices, the bottom choice selected, display name editing and validation. Starting a game, claiming an open public seat and opening a public room use the homepage controls. |
+| `/experimental` | Size picker, selected 7 × 7 rules, unfinished 7 × 7 game, interrupted 6 × 6 solo start and its retry button. Each of the three board sizes gets its own private-create and solo-start run. |
+| `/room/:slug` and `/experimental/room/:slug` | Private invite, visitor joining, host waiting, both seats ready, guest waiting, room full, bot setup, host start, manual invitation copy, unavailable room, interrupted connection, and the match/review screens below. |
+| `/r/:id` | An old UUID invite opens the room and replaces the address with its canonical slug URL. Trailing-slash spellings share the same production route and layout. |
+
+## Four sizes through play and review
+
+The following 12 suffixes each have a `classic-`, `4x4-`, `6x6-`, and `7x7-` case. Classic is 5 × 5. For example, `7x7-factory-pick` is the seven-color board after selecting the last factory. Cases in a row below are separate screenshots.
+
+| Suffix | Player action or visible state |
+| --- | --- |
+| `private-room`, `solo` | Create a link-only room through the entry controls, or start against Beginner and reach the opening board. |
+| `your-turn`, `opponent-turn` | View a two-person game during a midgame round from the host's browser. These are separate real turn positions, including scores and the opponent's board. |
+| `factory-pick`, `overflow` | Select an actual tile in the last factory and inspect the supply. In another position, select a center group that claims the marker, fills a legal pattern line and spills colored tiles. The overflow capture brings the destination into view. |
+| `pattern-move`, `floor-move` | Submit the same source and color to a pattern line or the floor. The fixture returns the actual successor for that branch. Each case waits for the new revision before capture. |
+| `history`, `snapshot` | Open the live history sheet. Inspect an earlier draft and choose the other player's recorded board. |
+| `final`, `replay` | View final scores and the round chart. In the replay case, open the match, seek to the end and step back to the final round's scoring event. |
+
+Other screens exercise the table menu, help, editable room settings, solo leave confirmation, interrupted reads with moves paused, and dark mode. Review cases include empty history, partial history from a genuine baseline, failed history reads with a retry button, the opening replay with factory supply expanded, and the score chart's accessible data table. Finished-game cases include a solo result, a human sending an offer, the recipient's incoming dialog, and the declined state.
+
+## Extent of the check
+
+- Each cell uses an isolated browser context, a loopback static build and synthetic API responses. The fixture generator records legal matches with the current Go engine. Browser actions use the production controls. The router supports only the transitions required for the listed scenarios and reports unsupported requests as failures. New API calls or new interactive states need an explicit fixture and readiness assertion.
+- This is a maintained rendering sample of reachable game positions. Board occupancy, display names, scores, winners, bot personalities, rematch responses and history lengths have many possible values. The matrix captures distinct layouts and the selected transitions. It does not enumerate every possible match, tie-break, name length, or transient loading/saving frame.
+- Tests of concurrent clients, database persistence, matchmaking, and polling over a live network belong to the backend and browser integration suites. The render fixtures never create matches outside the browser context. All game visits are top-level. An embedded invite preview uses the same room layout with an Open room link and skips automatic seat claiming; iframe-host behavior is outside the device matrix. Successful clipboard writes, OS-level sharing UI, browser chrome, on-screen keyboards, screen reader output and live push/poll timing require separate checks. The manually selectable link dialog is included.
+- Device dimensions and emulated settings are documented in [DEVICES.md](DEVICES.md). The matrix uses a single theme for each screen and a designated dark case. OS font scaling, zoom, additional languages, physical touch ergonomics and on-device performance need independent coverage.
+
+See [screens.mjs](screens.mjs) for the maintained IDs and interactions, [mock-api.mjs](mock-api.mjs) for the per-cell API behavior and [fixtures/README.md](fixtures/README.md) for reproducible fixture data.

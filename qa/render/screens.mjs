@@ -1,0 +1,241 @@
+// This catalog is also the matrix: each exported screen runs on each selected
+// device. Drive the production bundle through its rendered controls.
+import { fixtureID, fixtureSlug, installMockApi } from './mock-api.mjs';
+
+export const screens = [];
+const home = n => n === 5 ? '/' : '/experimental';
+const roomPath = n => (n === 5 ? '' : '/experimental') + '/room/' + fixtureSlug(n);
+const visible = (p, selector) => p.locator(selector).first().waitFor({state: 'visible'});
+const textVisible = (p, string) => p.getByText(string, {exact: true}).first().waitFor({state: 'visible'});
+const button = (p, name) => p.getByRole('button', {name, exact: true});
+const heading = (p, name) => p.getByRole('heading', {name, exact: true}).waitFor();
+const active = {stage: 'active'};
+const final = {stage: 'final'};
+function add(id, title, family, variant, path, fixture, prepare, extra = {}) {
+  screens.push({id, title, family, variant, path, fixture, fixtureId: id, prepare, ...extra});
+}
+function onHome(id, title, n, fixture, prepare, extra) {
+  add(id, title, 'Entry', n, home(n), fixture, prepare, extra);
+}
+function inRoom(id, title, family, n, fixture, prepare, extra) {
+  add(id, title, family, n, roomPath(n), fixture, prepare, extra);
+}
+async function chooseSize(page, n) {
+  if (n === 5) return;
+  await page.locator(`label:has(input[name="board-size"][value="${n}"])`).click();
+  await visible(page, `input[name="board-size"][value="${n}"]:checked + span`);
+}
+async function showBoard(p, game) {
+  await visible(p, `.game-table[data-game-revision="${game.revision}"][data-turn="${game.turn}"]`);
+}
+async function chooseGroup(p, move) {
+  const selector = `button[data-source="${move.source}"][data-color="${move.color}"]`;
+  await p.locator(selector).first().click();
+  await visible(p, selector + '[aria-pressed="true"]');
+}
+async function openHistory(p) {
+  await button(p, 'History').click();
+  await visible(p, 'dialog[aria-label="Move history"][open]');
+}
+async function showResults(p) {
+  await visible(p, '.results');
+  await visible(p, '.score-history-figure');
+  await button(p, 'Replay match').waitFor();
+}
+async function menu(p, pane) {
+  await p.locator('#table-more').click();
+  await heading(p, 'Table actions');
+  if (!pane) return;
+  await p.locator(`[data-open-pane="${pane}"]`).click();
+  await heading(p, pane === 'help' ? 'How to play' : 'Room settings');
+}
+async function showRematch(p) {
+  await p.locator('dialog.rematch-invitation[open]').waitFor();
+}
+const offerFromGuest = {stage:'final', rematch:{attempt:1, offeredBy:2, status:'offered'}};
+
+onHome('home', 'Classic entry with empty lobby', 5, {}, p => textVisible(p, 'No open games right now.'));
+onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', resume:true}, async p => {
+  await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
+});
+onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, p => textVisible(p, 'Couldn’t update the lobby. Refresh to try again.'));
+onHome('create-private', 'Create a link-only game', 5, {}, async p => {
+  await p.locator('.entry-create').click(); await button(p,'Create private game').waitFor();
+});
+onHome('create-public', 'Publish a Classic seat', 5, {}, async p => {
+  await p.locator('.entry-create').click();
+  await p.locator('dialog label:has(input[value="public"])').click();
+  await button(p,'Create public game').waitFor();
+});
+onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
+  await p.locator('.entry-solo').click(); await heading(p, 'Choose an opponent');
+});
+onHome('bot-picker-master', 'Last of seven computer opponents', 5, {}, async p => {
+  await p.locator('.entry-solo').click(); await p.locator('label:has(input[value="master"])').click();
+  await button(p, 'Start against Master').waitFor();
+});
+onHome('display-name', 'Edit guest display name', 5, {}, async p => {
+  await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
+});
+onHome('display-name-error', 'Display name validation', 5, {}, async p => {
+  await button(p, 'Display name').click(); await p.locator('#guest-name').fill('');
+  await button(p,'Save name').click(); await visible(p, '#name-error');
+});
+onHome('experimental', 'Experimental board-size selection', 4, {}, p => visible(p, '.board-size-picker'));
+onHome('experimental-resume', 'Experimental resumable 7 × 7 game', 7, {resume:true}, async p => {
+  await chooseSize(p,7); await visible(p, '.entry-resume');
+});
+onHome('experimental-rules', '7 × 7 board rules expanded', 7, {}, async p => {
+  await chooseSize(p,7); await p.locator('.board-size-rules summary').click(); await visible(p,'.board-size-rules[open] p');
+});
+onHome('experimental-solo-retry', 'Recover an interrupted 6 × 6 solo start', 6, {soloError:true}, async p => {
+  await chooseSize(p,6); await p.locator('.entry-solo').click();
+  await textVisible(p,'Retry 6 × 6 computer game'); await visible(p, '[role=alert]');
+});
+
+for (const n of [5, 4, 6, 7]) {
+  const tag = n === 5 ? 'classic' : n + 'x' + n;
+  const label = n === 5 ? 'Classic' : n + ' × ' + n;
+  const atBoard = (suffix, title, family, fixture, fn, extra) =>
+    inRoom(tag + '-' + suffix, label + ' · ' + title, family, n, fixture, fn, extra);
+  onHome(tag + '-private-room', label + ' · create private room and invite', n, {}, async p => {
+    await chooseSize(p,n); await p.locator('.entry-create').click();
+    if (n === 5) await button(p, 'Create private game').click();
+    await visible(p, '.seats .open-seat'); await p.waitForURL(url => url.pathname === roomPath(n));
+  });
+  onHome(tag + '-solo', label + ' · start a solo match', n, {}, async (p,d) => {
+    await chooseSize(p,n); await p.locator('.entry-solo').click();
+    if (n === 5) {
+      await p.locator('label:has(input[value="beginner"])').click(); await button(p,'Start against Beginner').click();
+    }
+    await showBoard(p,d.rooms.opening.game); await p.waitForURL(url => url.pathname === roomPath(n));
+    await visible(p, '.opponent-overview');
+  });
+  atBoard('your-turn', 'two friends, your turn', 'Match', active, async (p,d) => {
+    await showBoard(p,d.rooms.active.game); await textVisible(p,'Your turn'); await visible(p,'.tile-group:enabled');
+  });
+  atBoard('opponent-turn', 'two friends, opponent thinking', 'Match', {stage:'opponent'}, async (p,d) => {
+    await showBoard(p,d.rooms.opponent.game); await textVisible(p,'Morgan Lee’s turn');
+  });
+  atBoard('factory-pick', 'select the last factory and inspect its supply', 'Draft', active, async (p,d) => {
+    const factory = d.rooms.active.game.factories[n - 1];
+    await chooseGroup(p,{source:n, color:factory[0]});
+    await visible(p,'.supply-summary');
+    await p.locator('.supply').evaluate(node => node.scrollIntoView({block:'start',behavior:'instant'}));
+  });
+  atBoard('overflow', 'center selection, marker and floor overflow', 'Draft', {stage:'pressure'}, async (p,d) => {
+    const move = d.picks.pressure;
+    await chooseGroup(p,move); await visible(p, `.own [data-row="${move.row}"] .overflow-note`);
+    await visible(p,'.own [data-row="0"]:enabled');
+    await p.locator(`.own [data-row="${move.row}"]`).scrollIntoViewIfNeeded();
+  });
+  for (const branch of ['active','floor']) {
+    const isFloor = branch === 'floor';
+    atBoard(isFloor ? 'floor-move' : 'pattern-move', isFloor ? 'send draft to floor' : 'place draft on a pattern line', 'Draft', active, async (p,d) => {
+      const move = d.picks[branch];
+      await chooseGroup(p,move); await p.locator(`.own [data-row="${move.row}"]:enabled`).click();
+      await showBoard(p,d.rooms[isFloor ? 'afterFloor' : 'afterActive'].game);
+    });
+  }
+  atBoard('history', 'live move history', 'Review', active, async p => {
+    await openHistory(p); await visible(p,'.history-draft-entry');
+  });
+  atBoard('snapshot', 'inspect a past draft and the other board', 'Review', active, async (p,d) => {
+    await openHistory(p);
+    const i = d.landmarks.pastDraft;
+    await p.locator(`.history-draft-entry[data-history-index="${i}"]`).click();
+    await visible(p,`[data-history-board][data-history-index="${i}"]`);
+    await p.locator('.history-board-choices button').nth(1).click();
+    await visible(p,'.history-board-choices button[aria-pressed="true"]:nth-of-type(2)');
+  });
+  atBoard('final', 'final scores, chart and rematch', 'Results', final, showResults);
+  atBoard('replay', 'replay, final scoring step', 'Review', final, async (p,d) => {
+    await showResults(p); await button(p,'Replay match').click();
+    await visible(p, 'dialog[aria-label="Match replay"] [data-replay-range]');
+    await p.locator('[data-replay-range]').press('End');
+    await visible(p, `[data-history-board][data-history-index="${d.landmarks.final}"]`);
+    await p.locator('[data-replay-step="-1"]').click();
+    await visible(p,'[data-history-board][data-history-kind="scoring"]');
+  });
+}
+inRoom('room-not-found','Unavailable invitation','Room',5,{missing:true},p=>heading(p,'Room not found'));
+inRoom('room-unavailable','Room read and retry','Room',7,{roomError:true},p=>textVisible(p,'Connection interrupted. Reconnecting to the room…'));
+inRoom('room-full','Both seats taken','Room',6,{seats:'full',yourSeat:0},p=>textVisible(p,'Both seats are taken.'));
+inRoom('guest-invite','Guest follows invitation and claims second seat','Room',7,{yourSeat:0},p=>textVisible(p,'Waiting for the host to start.'));
+onHome('public-guest','Guest joins an open Classic seat',5,{lobby:'populated',yourSeat:0},async p=>{
+  await p.getByRole('button',{name:/^Join Amber/}).click(); await textVisible(p,'Waiting for the host to start.');
+});
+onHome('public-host','Host opens a listed Classic game',5,{},async p=>{
+  await button(p,'Open a public game').click(); await visible(p,'.listing-control input:checked');
+});
+inRoom('room-bot-settings','Classic AI seat and difficulty setting','Room',5,{},async p=>{
+  await button(p,'Add bot').click(); await p.locator('#bot-level').selectOption('tactical'); await textVisible(p,'Looks past your reply to plan a follow-up draft.');
+});
+inRoom('room-start','Host starts a two-player 6 × 6 game','Room',6,{seats:'full'},async (p,d)=>{
+  await button(p,'Start 6 × 6 game').click(); await showBoard(p,d.rooms.opening.game);
+});
+inRoom('room-ready','7 × 7 bot ready in the open seat','Room',7,{},async p=>{
+  await button(p,'Add Beginner bot').click(); await button(p,'Start 7 × 7 game').waitFor();
+});
+add('legacy-invite','Legacy UUID invite resolves to canonical Classic room','Room',5,'/r/'+fixtureID(5),{},async p=>{
+  await visible(p,'.seats'); await p.waitForURL(url=>url.pathname===roomPath(5));
+});
+inRoom('copy-link-manual','Manual invitation copy dialog','Room',7,{},async p=>{
+  await p.locator('.copy-room-name').click(); await visible(p,'.copy-room-dialog[open] input[readonly]');
+},{unavailableClipboard:true});
+inRoom('match-menu','Table actions and draft hints','Match controls',5,active,p=>menu(p));
+inRoom('match-guide','7 × 7 how to play','Match controls',7,active,p=>menu(p,'help'));
+inRoom('match-settings','6 × 6 room settings and guest name','Match controls',6,active,async p=>{
+  await menu(p,'settings'); await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
+});
+inRoom('match-leave','Solo leave confirmation','Match controls',7,{...active,bot:'beginner'},async p=>{
+  await menu(p); await p.locator('.table-leave').click(); await heading(p,'Leave and close this room?');
+});
+inRoom('match-interrupted','7 × 7 turn paused on loss of updates','Match',7,active,async (p,d,api)=>{
+  await showBoard(p,d.rooms.active.game); api.interruptRoomReads();
+  await p.evaluate(()=>window.dispatchEvent(new Event('online'))); await textVisible(p,'Updates interrupted');
+});
+inRoom('match-dark','7 × 7 active game in dark theme','Match',7,active,async (p,d)=>{
+  await showBoard(p,d.rooms.active.game); await button(p,'Switch to light mode').waitFor();
+},{theme:'dark'});
+inRoom('history-empty','Move history before either player drafts','Review',5,{stage:'opening'},async p=>{
+  await openHistory(p); await textVisible(p,'The next draft will appear here.');
+});
+inRoom('history-partial','Historical room with incomplete recording','Review',6,{...active,history:'partial'},async p=>{
+  await openHistory(p); await textVisible(p,'Partial history · Numbers count recorded moves.');
+});
+inRoom('history-error','History load error and retry','Review',7,{...active,history:'error'},async p=>{
+  await openHistory(p); await button(p,'Retry history').waitFor();
+});
+inRoom('replay-opening','7 × 7 opening replay and full factory supply','Review',7,final,async p=>{
+  await showResults(p); await button(p,'Replay match').click(); await visible(p,'[data-history-kind="opening"]'); await visible(p,'.history-factory');
+});
+inRoom('score-checkpoints','Accessible final chart data expanded','Results',7,final,async p=>{
+  await showResults(p); await p.locator('.score-history-data summary').click(); await visible(p,'.score-history-data[open] table');
+});
+inRoom('bot-result','Completed solo game and rematch action','Results',6,{...final,bot:'beginner'},async p=>{
+  await showResults(p); await button(p,'Rematch').waitFor();
+});
+inRoom('rematch-outgoing','Offer a second human game','Results',5,final,async p=>{
+  await showResults(p); await button(p,'Offer rematch').click(); await button(p,'Cancel offer').waitFor();
+});
+inRoom('rematch-incoming','Friend offers another 7 × 7 game','Results',7,offerFromGuest,showRematch);
+inRoom('rematch-declined','Decline a 7 × 7 rematch','Results',7,offerFromGuest,async p=>{
+  await showRematch(p); await button(p,'Decline').click(); await textVisible(p,'You declined the rematch.');
+});
+
+export async function prepareScreen(page, screen, baseURL, fixtureData) {
+  const guard = await installMockApi(page, baseURL, screen, fixtureData);
+  if (screen.unavailableClipboard) {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined}));
+  }
+  try {
+    await page.goto(new URL(screen.path, baseURL).href, {waitUntil:'domcontentloaded'});
+    await screen.prepare(page,fixtureData.variants[screen.variant],guard);
+    guard.assertClean();
+  } catch (error) {
+    guard.assertClean();
+    throw error;
+  }
+  return guard;
+}

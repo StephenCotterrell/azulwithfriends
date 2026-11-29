@@ -1,0 +1,70 @@
+name: Responsive render audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      cell:
+        description: "Optional single screen@device ID. Leave empty for the full matrix."
+        required: false
+        type: string
+  # Explicit QA tags allow a maintainer to audit a new suite before the first
+  # workflow_dispatch is available on the default branch.
+  push:
+    tags:
+      - 'qa/render-audit/*'
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+      options: --shm-size=1g
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Initialize evidence
+        run: |
+          mkdir -p "$RUNNER_TEMP/render-evidence"
+          printf 'Commit %s\nRun %s, attempt %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/render-evidence/dispatch.txt"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install dependencies
+        run: |
+          set -o pipefail
+          { npm ci --prefix web && npm ci --prefix qa/render; } 2>&1 | tee "$RUNNER_TEMP/render-evidence/install.log"
+      - name: Capture screens
+        env:
+          RENDER_CELL: ${{ inputs.cell }}
+        run: |
+          set -o pipefail
+          args=(--jobs 3 --out "$RUNNER_TEMP/render-evidence/screens")
+          if [[ -n "$RENDER_CELL" ]]; then args+=(--cell "$RENDER_CELL"); fi
+          ./qa/render/check.sh "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/render-evidence/audit.log"
+      - name: Rebuild the index from completed cells
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/render-evidence/screens/run.json" ]]; then
+            node qa/render/report.mjs "$RUNNER_TEMP/render-evidence/screens"
+          fi
+      - name: Save screenshots, results and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: render-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/render-evidence/
+          retention-days: 14
+          compression-level: 1
+          if-no-files-found: error

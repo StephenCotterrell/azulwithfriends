@@ -14,3 +14,4 @@
 bin
 server
 coverage.out
+qa/render
