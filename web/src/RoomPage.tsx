@@ -433,7 +433,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   return (
     <main className={room?.game ? "room-page playing" : "room-page"}>
       <TilePatterns />
-      <header className="room-header" data-keep-draft>
+      <header className="room-header" data-waiting-size={room?.game ? undefined : variant} data-keep-draft>
         <a href={sectionHome} aria-label={sectionHome === "/experimental" ? "Experimental boards home" : "Azul with friends home"}><Ceramic color="blue" />Azul <em>with friends</em></a>
         <ThemeToggle />
         {room?.game && <button type="button" ref={more} id="table-more" className="secondary table-more" aria-haspopup="dialog"

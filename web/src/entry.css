@@ -81,6 +81,7 @@
 .board-size-options label:has(:checked) { background: var(--selected); border-color: var(--border-selected); }
 .board-size-options label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .room-variant { margin: 0 0 8px; color: var(--text-accent); font-size: .92rem; font-weight: 600; }
+.room-header:is([data-waiting-size="6"], [data-waiting-size="7"]) > a { max-width: 100%; flex-wrap: wrap; }
 .seats[data-experimental] .roster-heading { flex-wrap: wrap; }
 @media (max-width: 360px) { .entry-create { padding-right: 75px; } .entry-mosaic { right: -24px; } }
 
