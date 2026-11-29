@@ -1,12 +1,13 @@
 # Screens in the render matrix
 
-The lobby includes the open player menu and its display-name editor. The catalog contains 88 screens. The runner crosses every selected screen with every selected device, including portrait and landscape profiles where listed. Run `./qa/render/check.sh --list` for the exact cell IDs. The representative dark-theme screen is `match-dark`; all other screens use light mode. The browser starts each cell with fresh guest storage.
+The lobby includes the open player menu and its display-name editor. The runner crosses every selected screen with every selected device, including portrait and landscape profiles where listed. Run `./qa/render/check.sh --list` for the exact cell IDs. The representative dark-theme screen is `match-dark`; all other screens use light mode. The browser starts each cell with fresh guest storage.
 
 ## Routes into a game
 
 | Player entry | Screens and actions |
 | --- | --- |
 | `/` | Empty and populated public lobby, resume link, lobby read error, private and public creation options, all seven computer opponent choices, the bottom choice selected, display name editing and validation. Starting a game, claiming an open public seat and opening a public room use the homepage controls. |
+| `/learn` | Enter from the Classic lobby. The four `learn-` screens capture the first factory pick, two legal pattern lines, overflow plus marker on the floor, and the wall score after trying both lines. |
 | `/experimental` | Size picker, selected 7 × 7 rules, unfinished 7 × 7 game, and the difficulty-specific retry after an interrupted 6 × 6 Intermediate start. Each board size has a private-create and solo-start case. |
 | `/room/:slug` and `/experimental/room/:slug` | Private invite, visitor joining, host waiting, both seats ready, guest waiting, room full, bot setup, host start, manual invitation copy, unavailable room, interrupted connection, and the match/review screens below. |
 | `/r/:id` | An old UUID invite opens the room and replaces the address with its canonical slug URL. Trailing-slash spellings share the same production route and layout. |

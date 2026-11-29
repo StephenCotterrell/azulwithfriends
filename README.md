@@ -4,6 +4,8 @@ A two-player browser adaptation of Azul built with Go, React, TypeScript and Pos
 
 The game uses the standard colored wall. The server randomly selects the first player. On your turn, select a color from one factory or the center, then choose a highlighted pattern line or the floor. The bot takes its turns automatically. Beneath the turn indicator, the last draft shows who moved, which tiles they took, and where they placed them. Both boards score automatically after each round. Completing a wall row triggers final scoring at the end of that round. [Publisher’s rulebook](https://cdn.svc.asmodee.net/production-nextmove/uploads/sites/4/2024/06/EN-Azul-Rules-Next-Move-web.pdf)
 
+Choose **Learn to play** from the Classic lobby for a guided first round. Try the same two yellow tiles on different pattern lines to compare their wall scores and floor penalties. The lesson runs entirely in the browser. For a local preview, run `npm --prefix web ci` and `npm --prefix web run dev`, then open `/learn` on the Vite URL.
+
 After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. The new game replaces the previous scores in that room.
 
 Open **More → Draft hints** to switch the pick and placement prompts on or off in this browser. Selected tiles, legal destinations, and overflow stay visible. If room updates are interrupted, **Retry now** reconnects immediately.

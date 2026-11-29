@@ -72,6 +72,65 @@ onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', 
   await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
 });
 onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, p => textVisible(p, 'Couldn’t update the lobby. Refresh to try again.'));
+// Enter through the lobby so missing entry links or broken tutorial routes fail the audit.
+async function learn(page, stage) {
+  const apiCalls = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/') && new URL(page.url()).pathname === '/learn') {
+      apiCalls.push(request.method() + ' ' + request.url());
+    }
+  });
+  let boardTop;
+  async function ready(step) {
+    await visible(page, `[data-lesson-step="${step}"]`);
+    const {width, height} = page.viewportSize();
+    if (width <= 375 && width < height) {
+      const top = await page.locator('.player-board').evaluate(node => node.getBoundingClientRect().top + scrollY);
+      boardTop ??= top;
+      if (Math.abs(top - boardTop) > 1) throw Error(`Board moved by ${top - boardTop}px at ${step}`);
+    }
+  }
+  const place = row => page.locator(`button[data-row="${row}"]:enabled`).click();
+  await page.getByRole('link', {name: /Learn to play/i}).click();
+  await page.waitForURL(url => url.pathname === '/learn');
+  await ready('factory');
+  if (stage !== 'factory') {
+    await button(page, 'Take 3 blue from Factory 1').first().click();
+    await ready('blues');
+    await place(3);
+    await ready('center');
+    await button(page, 'Take 2 yellow from Center').click();
+    await ready('choose');
+    await page.locator('button[data-row="1"][aria-label*="1 tile to floor"]:enabled').waitFor();
+    await page.locator('button[data-row="2"]:enabled').waitFor();
+  }
+  if (stage === 'placed' || stage === 'scored') {
+    await place(1);
+    await ready('placed');
+    await page.locator('.floor').getByText('Floor space 2, yellow, minus 1').waitFor({state: 'attached'});
+  }
+  if (stage === 'scored') {
+    const score = async expected => {
+      await button(page, 'Score the round').click();
+      await ready('scored');
+      if (await page.locator('.points strong').innerText() !== String(expected)) throw Error('Incorrect tutorial score');
+    };
+    await score(0);
+    await button(page, 'Try line 2').click();
+    await place(2);
+    await score(2);
+    await button(page, 'Replay lesson').waitFor();
+  }
+  if (apiCalls.length) throw Error('Tutorial issued API requests: ' + apiCalls.join(', '));
+}
+for (const [id, title, stage] of [
+  ['learn-factory', 'First guided factory draft', 'factory'],
+  ['learn-choice', 'Two legal pattern lines', 'choose'],
+  ['learn-floor', 'An extra tile and marker on the floor', 'placed'],
+  ['learn-score', 'Compare both outcomes and score adjacent wall tiles', 'scored'],
+]) {
+  onHome(id, title, 5, {}, page => learn(page, stage));
+}
 onHome('create-private', 'Create a link-only game', 5, {}, async p => {
   await p.locator('.entry-create').click(); await button(p,'Create private game').waitFor();
 });
