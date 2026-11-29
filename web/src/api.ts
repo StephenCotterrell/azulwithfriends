@@ -5,21 +5,27 @@ export class APIError extends Error {
 }
 
 export async function requestJSON<T>(path: string, options: RequestInit = {}): Promise<T> {
-  let response: Response;
-  const timeout = AbortSignal.timeout(15000);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  // iOS 16.4 Home Screen apps support push, but lack AbortSignal.any.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timeout = window.setTimeout(abort, 15000);
+  options.signal?.addEventListener("abort", abort, { once: true });
+  if (options.signal?.aborted) abort();
   try {
-    response = await fetch(path, { cache: "no-store", ...options, signal });
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    throw new Error("Check your connection and try again.");
+    const response = await fetch(path, { cache: "no-store", ...options, signal: controller.signal }).catch(error => {
+      if (options.signal?.aborted) throw error;
+      throw new Error("Check your connection and try again.");
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new APIError(response.status, typeof data?.error === "string" ? data.error : "The server couldn’t complete the request. Try again.");
+    }
+    if (data === null) throw new Error("The server response was incomplete. Check your connection and try again.");
+    return data;
+  } finally {
+    window.clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", abort);
   }
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new APIError(response.status, typeof data?.error === "string" ? data.error : "The server couldn’t complete the request. Try again.");
-  }
-  if (data === null) throw new Error("The server response was incomplete. Check your connection and try again.");
-  return data;
 }
 
 export function postJSON<T>(path: string, body: object = {}): Promise<T> {

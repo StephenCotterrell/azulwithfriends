@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { TurnAlerts } from "./TurnAlerts";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { GuestPanel } from "./GuestPanel";
@@ -227,6 +228,7 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
 export function RoomPage({ id, experimentalPath }: { id: string; experimentalPath: boolean }) {
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
+  const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
   const [room, setRoom] = useState<Room | null>(null);
   const variant = isExperimentalVariant(room?.variant) ? room.variant : undefined;
   const sectionHome = (room ? variant !== undefined : experimentalPath) ? "/experimental" : "/";
@@ -339,7 +341,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           setCheckingMove(false);
         }
         // Claim once per visit, only after a visible page has checked the guest's seat.
-        if (!embedded && canJoin(snapshot) && !triedInvite.current) {
+        if (!embedded && !resumeOnly && canJoin(snapshot) && !triedInvite.current) {
           triedInvite.current = true;
           joinFromInvite();
           return;
@@ -395,7 +397,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       window.removeEventListener("pageshow", resume);
       window.removeEventListener("online", resume);
     };
-  }, [path, embedded, pending, missing, revision, sectionHome]);
+  }, [path, embedded, resumeOnly, pending, missing, revision, sectionHome]);
 
   async function act(action: RoomAction) {
     if (writing.current) return;
@@ -458,6 +460,12 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   else if (!seated && full) status = "Both seats are taken.";
   else if (!seated && !embedded && !retryJoin) status = "Joining room…";
 
+  if (resumeOnly && room && !seated) return <main className="room-page">
+    <h1>This app has no seat in this room</h1>
+    <p>Open the game in the browser or Home Screen app where you joined.</p>
+    <a href={sectionHome}>Back to lobby</a>
+  </main>;
+
   return (
     <main className={room?.game ? "room-page playing" : "room-page"}>
       <TilePatterns />
@@ -473,6 +481,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {!bot && <InviteLink url={roomLink} variant={variant} />}
+          {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
           <GuestPanel onSaved={nameSaved} />
         </div>} onLeave={closeRoomPath ? () => { setMenuOpen(false); setActionError(""); setConfirmClose(true); } : undefined} />}
       {confirmClose && closeRoomPath && <CloseRoomDialog busy={pending?.name === "close"} error={readError || actionError}
