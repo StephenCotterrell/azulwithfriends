@@ -1,0 +1,67 @@
+.room-page.playing.lesson-page {
+  container-type: inline-size;
+  width: min(100% - 32px, 640px);
+  margin-inline: auto;
+  padding: clamp(12px, 3.5vh, 40px) 0 max(24px, env(safe-area-inset-bottom));
+}
+.lesson-header, .lesson-progress, .lesson-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lesson-heading p, .lesson-progress {
+  color: var(--text-accent);
+  font-weight: 650;
+  font-size: .78rem;
+}
+.lesson-heading p { margin: 0 0 4px; }
+.lesson-heading h1 {
+  margin: 0;
+  font-size: clamp(2.1rem, 6vw, 3.35rem);
+  letter-spacing: -.05em;
+  line-height: 1;
+}
+.lesson-header a, .lesson-actions button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+}
+.lesson-header a { font-size: .88rem; }
+.lesson-progress { margin: 12px 0; font-variant-numeric: tabular-nums; }
+.lesson-track { display: flex; gap: 4px; flex: 1; max-width: 9rem; }
+.lesson-track i { height: 4px; border-radius: 4px; background: var(--border-subtle); flex: 1; }
+.lesson-track i.filled { background: var(--text-accent); }
+.lesson-note {
+  display: grid; align-content: center; gap: 6px; min-height: 6.2rem;
+  padding: 10px 14px; border-inline-start: 4px solid var(--cue-line);
+  border-radius: 4px; color: var(--text); background: var(--surface-muted);
+}
+.lesson-note h2, .lesson-score strong {
+  margin: 0; color: var(--text-heading);
+  font: 650 clamp(1.05rem, 2.6vw, 1.24rem)/1.25 system-ui, sans-serif;
+  letter-spacing: -.018em;
+}
+.lesson-note p, .lesson-finish p, .lesson-score > span { margin: 4px 0 0; font-size: .94rem; line-height: 1.36; }
+.lesson-score { text-align: start; gap: 0; font-weight: 400; background: var(--selected); }
+.lesson-score:hover { background: var(--selected-hover); }
+.lesson-score strong { display: flex; align-items: center; gap: 6px; color: var(--link); }
+.lesson-score .table-icon { width: 16px; height: 16px; }
+.lesson-finish { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
+.lesson-actions { flex-wrap: wrap; gap: 8px; justify-content: start; margin-top: 10px; }
+@media (max-width: 640px) {
+  .room-page.playing.lesson-page { width: calc(100% - 16px); padding-top: 8px; }
+  .lesson-header { padding-inline: 4px; }
+  .lesson-progress { margin: 7px 4px 9px; }
+  .lesson-note { padding: 8px 10px; min-height: 6rem; }
+  .lesson-finish { margin-inline: 4px; }
+}
+@media (forced-colors: active) {
+  .lesson-track i { border: 1px solid CanvasText; }
+  .lesson-track i.filled { border: 2px solid Highlight; }
+}
+@media (max-width: 359px) {
+  .lesson-note { min-height: 7.1rem; }
+}
+/* Reserve room for wrapped instructions when the reader enlarges the text. */
+@container (max-width: 17rem) {
+  .lesson-note { min-height: 8.7rem; }
+}

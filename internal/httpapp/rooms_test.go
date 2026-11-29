@@ -19,10 +19,10 @@ func TestRoomLinksAndInvalidRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(nil, dist, true)
-	for _, path := range []string{"/experimental", "/experimental/"} {
+	for _, path := range []string{"/experimental", "/experimental/", "/learn", "/learn/"} {
 		rec := sendRequest(handler, "GET", path, "", nil)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Room</title>") {
-			t.Errorf("GET %s: experimental entry did not serve the app shell", path)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Room</title>") || len(rec.Result().Cookies()) != 0 {
+			t.Errorf("GET %s should serve the app shell without creating a guest", path)
 		}
 	}
 	for _, path := range []string{"/r/bad-link", "/r/bad-link/", "/room/quiet-blue-tile-table", "/room/quiet-blue-tile-table/", "/experimental/room/quiet-blue-tile-table", "/experimental/room/quiet-blue-tile-table/"} {
@@ -33,7 +33,7 @@ func TestRoomLinksAndInvalidRequests(t *testing.T) {
 			t.Errorf("GET %s should serve the private link's shell without creating a guest", path)
 		}
 	}
-	for _, path := range []string{"/assets/missing.js", "/somewhere-else", "/experimental/unknown", "/api/rooms/not-a-uuid"} {
+	for _, path := range []string{"/assets/missing.js", "/somewhere-else", "/experimental/unknown", "/learn/unknown", "/api/rooms/not-a-uuid"} {
 		rec := sendRequest(handler, "GET", path, "", nil)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s: got %d", path, rec.Code)
