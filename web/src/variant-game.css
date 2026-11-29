@@ -44,6 +44,10 @@
   .game-table[data-variant="7"] .match-layout .factory-rack .plate:first-child { grid-column: 2 / span 2; }
 }
 @media (max-width: 640px) and (orientation: portrait) {
+  /* Let only the visible center groups contribute to the height on larger boards. */
+  .game-table:is([data-variant="6"], [data-variant="7"]) .center-groups > .draft-sizer { display: none; }
+  .game-table:is([data-variant="6"], [data-variant="7"]) .center-groups .empty-plate { position: static; }
+
   .game-table[data-variant] .game-heading { flex-wrap: wrap; }
   /* Keep the opponent label and score on one line only while they both fit at the player's text size. */
   .game-table[data-variant] .compact .board-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 3px; }
@@ -72,6 +76,7 @@
   }
 }
 @media (max-width: 640px) and (min-height: 700px) and (orientation: portrait) {
+  .game-table:is([data-variant="6"], [data-variant="7"]) .match-layout .table-center { justify-content: start; }
   .game-table[data-variant] .match-layout .own .pattern-row { min-block-size: max(var(--tile-size) + 3px, min(44px, 28svh / var(--board-size)), 1.6rem); }
 }
 @media (min-width: 360px) and (max-width: 640px) and (min-height: 700px) and (orientation: portrait) {
