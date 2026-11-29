@@ -89,11 +89,14 @@ onHome('bot-picker-master', 'Last of seven computer opponents', 5, {}, async p =
   await p.locator('.entry-solo').click(); await p.locator('label:has(input[value="master"])').click();
   await button(p, 'Start against Master').waitFor();
 });
+onHome('player-menu', 'Open player menu', 5, {}, async p => {
+  await button(p, 'Player menu').click(); await visible(p, '.appearance-toggle');
+});
 onHome('display-name', 'Edit guest display name', 5, {}, async p => {
-  await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
+  await button(p,'Player menu').click(); await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
 });
 onHome('display-name-error', 'Display name validation', 5, {}, async p => {
-  await button(p, 'Display name').click(); await p.locator('#guest-name').fill('');
+  await button(p,'Player menu').click(); await button(p, 'Display name').click(); await p.locator('#guest-name').fill('');
   await button(p,'Save name').click(); await visible(p, '#name-error');
 });
 onHome('experimental', 'Experimental board-size selection', 4, {}, async p => {

@@ -30,8 +30,7 @@
 .tile-quantity { position: absolute; right: -3px; bottom: -1px; border-radius: 8px; box-shadow: 0 0 0 1px var(--border); min-width: 18px; text-align: center; color: var(--text); background: var(--surface); padding: 1px 3px; font: 750 .67rem/1.15 system-ui,sans-serif; }
 .first-marker { margin: 0 3px; display: grid; place-items: center; }
 .boards { margin: 13px 0 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(12px,2vw,30px); align-items: start; }
-.player-board { --tile-size: clamp(19px,2.65vw,36px); border: 1px solid var(--border); border-top-width: 4px; border-radius: 8px; background: var(--surface); padding: 15px clamp(10px,1.8vw,22px) 12px; min-width: 0; }
-.player-board.own { border-top-color: var(--border-selected); }
+.player-board { --tile-size: clamp(19px,2.65vw,36px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 15px clamp(10px,1.8vw,22px) 12px; min-width: 0; }
 .board-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; margin-bottom: 5px; border-bottom: 1px solid var(--border-subtle); }
 .board-player { min-width: 0; }
 .board-header h2, .results h2 { margin: 0; font: normal clamp(22px,2.2vw,32px)/1.2 Georgia, serif; color: var(--text-heading); letter-spacing: -.04em; overflow-wrap: anywhere; }
@@ -60,7 +59,7 @@
 .floor-cost { white-space: nowrap; }
 .round-score { display: flex; align-items: baseline; gap: 10px; border-top: 1px solid var(--border-subtle); margin: 9px 0 0; padding-top: 6px; font-size: .8rem; font-weight: 650; color: var(--text-muted); }
 .round-score span { font-weight: 400; }
-.results { max-width: 640px; border: 1px solid var(--border); border-left: 5px solid var(--winner-accent); background: var(--surface); padding: 17px 20px; border-radius: 7px; margin-bottom: 15px; }
+.results { max-width: 640px; border: 1px solid var(--border); background: var(--surface); padding: 17px 20px; border-radius: 7px; margin-bottom: 15px; }
 .results p { margin: 7px 0; }
 .results table { width: 100%; border-collapse: collapse; text-align: right; margin-top: 14px; font-size: .88rem; }
 .results th,.results td { padding: 4px 8px; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere; }

@@ -2,7 +2,6 @@
 .game-table {
   --turn-waiting: light-dark(#b37c3d, #dba866);
   --turn-active: light-dark(#387653, #88d0a1);
-  --winner-accent: light-dark(#ce9440, #e9b568);
 
   --supply-surface: light-dark(#e7eee5, #263936);
   --factory-glaze: light-dark(#fffdf5, #425655);
