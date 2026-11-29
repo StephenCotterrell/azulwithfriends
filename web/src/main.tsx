@@ -7,6 +7,7 @@ import { GuestPanel } from "./GuestPanel";
 import { PlayerMenu } from "./PlayerMenu";
 import { HomeScreenApp } from "./HomeScreenApp";
 import { Lobby, type ResumeGame } from "./Lobby";
+import { Tutorial } from "./Tutorial";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
 import { findSoloAttempt, newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
@@ -176,7 +177,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
         </button>
         {levels && levels.length > 1 && <ExperimentalBotPicker levels={levels} value={level} disabled={busy}
           onChange={next => { setSoloError(""); setSelectedLevel(next); }} />}
-        <button type="button" className="entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
+        <button type="button" className="entry-option-card entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
           onClick={event => {
             if (experimental) { void playComputer(level); return; }
             if (!soloAttempt) setSoloError(""); setSheet({ mode: "solo", trigger: event.currentTarget });
@@ -190,6 +191,11 @@ function Welcome({ experimental }: { experimental: boolean }) {
             <small>{variant ? `Against ${botPersonalities[level].name} on a ${variant} × ${variant} board.` : "Choose from seven opponents."}</small></span>
           <TableIcon name="forward" />
         </button>
+        {!experimental && <a className="entry-option-card entry-learn" href={busy ? undefined : "/learn"} aria-disabled={busy || undefined}>
+          <span className="entry-bot-mark"><TableIcon name="help" /></span>
+          <span className="entry-choice-text"><strong>Learn to play</strong><small>Try a guided Classic round.</small></span>
+          <TableIcon name="forward" />
+        </a>}
         {experimental && soloAttempts.filter(attempt => attempt !== soloAttempt).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
           onClick={() => void playComputer(attempt.level, attempt.variant)}>{retryLabel(attempt)}</button>)}
       </section>
@@ -210,6 +216,9 @@ function Welcome({ experimental }: { experimental: boolean }) {
 
 const route = /^\/(?:r|room|experimental\/room)\/([^/]+)\/?$/.exec(window.location.pathname);
 const experimental = /^\/experimental(?:\/|$)/.test(window.location.pathname);
+const learning = /^\/learn\/?$/.test(window.location.pathname);
 if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
-createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> : <Welcome experimental={experimental} />);
+else if (learning) document.title = "Learn to play · Azul with friends";
+createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> :
+  learning ? <Tutorial /> : <Welcome experimental={experimental} />);

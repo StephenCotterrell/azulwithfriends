@@ -1,0 +1,506 @@
+{
+  "opening": {
+    "factories": [
+      [
+        "blue",
+        "blue",
+        "blue",
+        "yellow"
+      ],
+      [
+        "red",
+        "red",
+        "red",
+        "yellow"
+      ],
+      [],
+      [],
+      []
+    ],
+    "center": [],
+    "markerInCenter": true,
+    "player": {
+      "score": 0,
+      "lines": [
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "white",
+          "count": 4
+        }
+      ],
+      "wall": [
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      ],
+      "floor": [],
+      "bonus": {
+        "rows": 0,
+        "columns": 0,
+        "colors": 0
+      }
+    }
+  },
+  "choice": {
+    "factories": [
+      [],
+      [],
+      [],
+      [],
+      []
+    ],
+    "center": [
+      "yellow",
+      "yellow"
+    ],
+    "markerInCenter": true,
+    "player": {
+      "score": 0,
+      "lines": [
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "blue",
+          "count": 3
+        },
+        {
+          "color": "",
+          "count": 0
+        },
+        {
+          "color": "white",
+          "count": 4
+        }
+      ],
+      "wall": [
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        [
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      ],
+      "floor": [],
+      "bonus": {
+        "rows": 0,
+        "columns": 0,
+        "colors": 0
+      }
+    }
+  },
+  "fit": {
+    "beforeScoring": {
+      "factories": [
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "center": [],
+      "markerInCenter": false,
+      "player": {
+        "score": 0,
+        "lines": [
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "yellow",
+            "count": 2
+          },
+          {
+            "color": "blue",
+            "count": 3
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "white",
+            "count": 4
+          }
+        ],
+        "wall": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ],
+        "floor": [
+          "first"
+        ],
+        "bonus": {
+          "rows": 0,
+          "columns": 0,
+          "colors": 0
+        }
+      }
+    },
+    "scored": {
+      "factories": [
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "center": [],
+      "markerInCenter": false,
+      "player": {
+        "score": 2,
+        "lines": [
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "white",
+            "count": 4
+          }
+        ],
+        "wall": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ],
+        "floor": [],
+        "bonus": {
+          "rows": 0,
+          "columns": 0,
+          "colors": 0
+        }
+      }
+    },
+    "points": {
+      "wall": 3,
+      "penalty": 1
+    }
+  },
+  "spill": {
+    "beforeScoring": {
+      "factories": [
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "center": [],
+      "markerInCenter": false,
+      "player": {
+        "score": 0,
+        "lines": [
+          {
+            "color": "yellow",
+            "count": 1
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "blue",
+            "count": 3
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "white",
+            "count": 4
+          }
+        ],
+        "wall": [
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ],
+        "floor": [
+          "first",
+          "yellow"
+        ],
+        "bonus": {
+          "rows": 0,
+          "columns": 0,
+          "colors": 0
+        }
+      }
+    },
+    "scored": {
+      "factories": [
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "center": [],
+      "markerInCenter": false,
+      "player": {
+        "score": 0,
+        "lines": [
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "",
+            "count": 0
+          },
+          {
+            "color": "white",
+            "count": 4
+          }
+        ],
+        "wall": [
+          [
+            false,
+            true,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            true,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          [
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        ],
+        "floor": [],
+        "bonus": {
+          "rows": 0,
+          "columns": 0,
+          "colors": 0
+        }
+      }
+    },
+    "points": {
+      "wall": 2,
+      "penalty": 2
+    }
+  }
+}

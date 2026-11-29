@@ -97,7 +97,7 @@ func staticFiles(dir http.Dir) http.HandlerFunc {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		}
-		if name == "/" || name == "/experimental" || name == "/experimental/" || isInvitation {
+		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation {
 			name = "/index.html"
 		}
 		file, err := dir.Open(name)
