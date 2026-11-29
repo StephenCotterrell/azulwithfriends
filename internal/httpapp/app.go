@@ -57,6 +57,7 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 	mux.HandleFunc("POST /api/rooms/{id}/bot", a.setRoomBot)
 	mux.HandleFunc("POST /api/rooms/{id}/start", a.startGame)
 	mux.HandleFunc("POST /api/rooms/{id}/rematch", a.rematchGame)
+	mux.HandleFunc("POST /api/rooms/{id}/rematch-offer", a.respondToRematch)
 	mux.HandleFunc("POST /api/rooms/{id}/close", a.closeBotGame)
 	mux.HandleFunc("POST /api/rooms/{id}/moves", a.playMove)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
