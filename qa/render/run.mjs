@@ -286,7 +286,7 @@ async function main() {
         counts[result.status]++;
         counts.missing--;
         completed++;
-        if ((result.status === 'error' || result.status === 'fail') && counts.fail + counts.error <= 8) {
+        if ((result.status === 'error' || result.status === 'fail') && counts[result.status] <= 8) {
           const reason = result.error || result.findings.find(f => f.severity === 'fail')?.message;
           console.error(`[${result.status}] ${cell.id}: ${reason}`);
         }
