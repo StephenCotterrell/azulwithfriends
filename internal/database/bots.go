@@ -15,7 +15,8 @@ var (
 )
 
 // SetRoomBot competes for the same open seat as a guest joining by link or lobby.
-// An omitted level keeps a seated bot's level and starts a new bot on Competitive.
+// An omitted level preserves an existing bot. New bots default to Competitive
+// on Classic boards and Beginner on experimental boards.
 func SetRoomBot(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, enabled bool, level game.BotLevel) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNotHost
@@ -32,11 +33,8 @@ func SetRoomBot(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	if room.Game != nil {
 		return Room{}, ErrGameStarted
 	}
-	if enabled && room.Variant != game.ClassicSize {
-		if level != "" && level != game.BotBeginner {
-			return Room{}, ErrExperimentalBot
-		}
-		level = game.BotBeginner
+	if enabled && level != "" && !level.AvailableForVariant(room.Variant) {
+		return Room{}, ErrExperimentalBot
 	}
 	occupied := len(room.Seats) == roomCapacity
 	if occupied && !room.Seats[1].IsBot {
@@ -55,6 +53,9 @@ func SetRoomBot(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	default:
 		if level == "" {
 			level = game.BotCompetitive
+			if room.Variant != game.ClassicSize {
+				level = game.BotBeginner
+			}
 		}
 		err = insertBotSeat(ctx, tx, room.ID, level)
 	}

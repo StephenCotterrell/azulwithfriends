@@ -26,6 +26,20 @@ func (level BotLevel) Valid() bool {
 	return false
 }
 
+// AvailableForVariant reports which personalities players can choose on a board.
+func (level BotLevel) AvailableForVariant(size int) bool {
+	switch size {
+	case ClassicSize:
+		return level.Valid()
+	case 4:
+		return level == BotBeginner
+	case 6, 7:
+		return level == BotBeginner || level == BotIntermediate
+	default:
+		return false
+	}
+}
+
 // BotMove preserves the original bot's two-draft search and tie breaking.
 func (s State) BotMove() (Move, bool) {
 	return s.BotMoveAtLevel(BotCompetitive)

@@ -1,4 +1,4 @@
-import { botPersonalities, isExperimentalVariant, type BotLevel, type ExperimentalVariant } from "./api";
+import { botPersonalities, experimentalBotLevels, isExperimentalVariant, type BotLevel, type ExperimentalVariant } from "./api";
 
 export type SoloAttempt = { id: string; level: BotLevel; variant?: ExperimentalVariant };
 const classicKey = "azul.solo-attempt.v1";
@@ -15,14 +15,18 @@ export function newSoloId(): string {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
+export function findSoloAttempt(attempts: SoloAttempt[], variant: ExperimentalVariant | undefined, level: BotLevel) {
+  return attempts.find(attempt => attempt.variant === variant && (!variant || attempt.level === level));
+}
+
 export function savedAttempts(experimental: boolean, fallback: SoloAttempt[] = []): SoloAttempt[] {
   try {
     const stored = JSON.parse(sessionStorage.getItem(experimental ? experimentalKey : classicKey) ?? "null");
-    // Classic stores a single recoverable request. Experiments can have one per board size.
+    // Classic stores a single recoverable request. Experiments can have one per board size and difficulty.
     const candidates = Array.isArray(stored) && experimental ? stored : [stored];
     return candidates.filter((value): value is SoloAttempt => {
       if (!value || typeof value.id !== "string" || !idPattern.test(value.id)) return false;
-      return experimental ? value.level === "beginner" && isExperimentalVariant(value.variant)
+      return experimental ? isExperimentalVariant(value.variant) && experimentalBotLevels(value.variant).includes(value.level)
         : value.variant === undefined && typeof value.level === "string" && Object.hasOwn(botPersonalities, value.level);
     });
   } catch { return fallback; }
