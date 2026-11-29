@@ -57,6 +57,7 @@
 .floor-action { padding: 3px 9px; min-height: 28px; font-size: .78rem; }
 .floor { display: flex; gap: clamp(3px,.55vw,8px); padding: 0; margin: 1px 0 0; list-style: none; }
 .floor li { display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: .68rem; color: var(--penalty-text); font-variant-numeric: tabular-nums; }
+.floor-cost { white-space: nowrap; }
 .round-score { display: flex; align-items: baseline; gap: 10px; border-top: 1px solid var(--border-subtle); margin: 9px 0 0; padding-top: 6px; font-size: .8rem; font-weight: 650; color: var(--text-muted); }
 .round-score span { font-weight: 400; }
 .results { max-width: 640px; border: 1px solid var(--border); border-left: 5px solid var(--winner-accent); background: var(--surface); padding: 17px 20px; border-radius: 7px; margin-bottom: 15px; }
@@ -295,40 +296,42 @@
   .match-layout .own .board-grid { row-gap: 2px; }
   .match-layout .own .board-player { max-width: 100%; }
 }
-/* Short portrait screens can share one row between the opponent and the supply. */
+/* Keep the compact side-by-side layout for computer matches. */
 @media (max-width: 640px) and (height < 700px) and (orientation: portrait) {
-  .match-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .match-layout .match-main, .opponent-overview { display: contents; }
-  .player-board.compact {
-    --tile-size: clamp(10px, 3.2vw, 15px);
-    grid-column: 1;
-    grid-row: 2;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 2px 3px;
-    padding-inline: 4px;
+  :where(.match-layout:not(.human-match)) {
+    &.match-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    &.match-layout .match-main, .opponent-overview { display: contents; }
+    .player-board.compact {
+      --tile-size: clamp(10px, 3.2vw, 15px);
+      grid-column: 1;
+      grid-row: 2;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 2px 3px;
+      padding-inline: 4px;
+    }
+    .compact .board-player { display: block; }
+    .compact .opponent-label { font-size: .55rem; line-height: 1; }
+    .compact .board-grid { grid-column: 1 / -1; grid-row: auto; column-gap: 3px; }
+    .compact .floor-caption { grid-column: 1; grid-row: auto; align-self: center; margin: 0; }
+    .compact .board-heading { font-size: .59rem; }
+    .compact .floor { grid-column: 2; grid-row: auto; grid-template-columns: repeat(7, auto); gap: 1px; }
+    .compact .floor li { font-size: .55rem; }
+    &.match-layout .supply {
+      --factory-size: 58px;
+      --tile-size: clamp(15px, 4.6vw, 20px);
+      grid-column: 2;
+      grid-row: 2;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 1px 0;
+      padding: 1px;
+    }
+    &.match-layout .table-center { flex-direction: column; gap: 0; }
+    &.match-layout .center-groups { gap: 0; }
+    &.match-layout .center-groups .tile-group { min-width: 24px; min-height: 24px; }
+    &.match-layout .boards { grid-column: 1 / -1; grid-row: 3; margin-top: 0; }
+    &.match-layout :is(.supply, .own, .supply button, .own button) { scroll-margin-top: 0; }
   }
-  .compact .board-player { display: block; }
-  .compact .opponent-label { font-size: .55rem; line-height: 1; }
-  .compact .board-grid { grid-column: 1 / -1; grid-row: auto; column-gap: 3px; }
-  .compact .floor-caption { grid-column: 1; grid-row: auto; align-self: center; margin: 0; }
-  .compact .board-heading { font-size: .59rem; }
-  .compact .floor { grid-column: 2; grid-row: auto; grid-template-columns: repeat(7, auto); gap: 1px; }
-  .compact .floor li { font-size: .55rem; }
-  .match-layout .supply {
-    --factory-size: 58px;
-    --tile-size: clamp(15px, 4.6vw, 20px);
-    grid-column: 2;
-    grid-row: 2;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 1px 0;
-    padding: 1px;
-  }
-  .match-layout .table-center { flex-direction: column; gap: 0; }
-  .match-layout .center-groups { gap: 0; }
-  .match-layout .center-groups .tile-group { min-width: 24px; min-height: 24px; }
-  .match-layout .boards { grid-column: 1 / -1; grid-row: 3; margin-top: 0; }
-  .match-layout :is(.supply, .own, .supply button, .own button) { scroll-margin-top: 0; }
 }
 @media (max-width: 375px) and (max-height: 725px), (min-width: 540px) and (max-width: 960px) and (max-height: 390px) and (orientation: landscape) {
   .playing .room-header :is(a, button) { min-height: 36px; }
