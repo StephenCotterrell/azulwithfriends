@@ -3,6 +3,25 @@ import test from 'node:test';
 import { webkit } from 'playwright';
 import { auditGeometry } from './geometry.mjs';
 
+test('the last-draft recap remains outside the final results card', async () => {
+  const browser = await webkit.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 667, height: 375 }, offline: true });
+    await page.setContent(`<style>
+      .finished-table { display: grid; grid-template-columns: 2fr 3fr; }
+      .results { grid-area: 1 / 1; }
+      .compact-recap { grid-area: 1 / 2; margin: 0; }
+    </style><main class="finished-table"><section class="results"><h2>You win!</h2></section>
+      <p class="compact-recap">Last draft: 3 purple</p></main>`);
+    assert.deepEqual((await auditGeometry(page)).findings, []);
+    await page.locator('.compact-recap').evaluate(recap => { recap.style.gridColumn = '1 / -1'; });
+    const { findings } = await auditGeometry(page);
+    assert.deepEqual(findings.map(finding => finding.check), ['results-recap-overlap']);
+  } finally {
+    await browser.close();
+  }
+});
+
 test('a wrapped link exposes each painted fragment to hit and overlap checks', async () => {
   const browser = await webkit.launch();
   try {

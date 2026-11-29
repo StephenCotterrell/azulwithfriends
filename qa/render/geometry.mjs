@@ -297,6 +297,16 @@ function measureGeometry() {
     }
     if (issue) add('text-clipped', label, 'Visible label text extends beyond its horizontal clipping boundary.', issue);
   }
+  for (const table of scope.querySelectorAll('.finished-table')) {
+    const results = table.querySelector('.results');
+    const recap = table.querySelector('.compact-recap');
+    if (!results || !recap || !rendered(results) || !rendered(recap)) continue;
+    const region = intersect(results.getBoundingClientRect(), recap.getBoundingClientRect());
+    if (width(region) > tolerance && height(region) > tolerance) {
+      add('results-recap-overlap', recap, 'The last-draft recap overlaps the results card.',
+        { other: describe(results), region: box(region) });
+    }
+  }
   for (const header of scope.querySelectorAll('.board-header, .game-heading')) {
     const labels = [...header.querySelectorAll('h1, h2, .opponent-label, .points, .turn')];
     for (let a = 0; a < labels.length; a++) for (let b = a + 1; b < labels.length; b++) {
