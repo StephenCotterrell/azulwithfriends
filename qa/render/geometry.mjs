@@ -11,7 +11,9 @@ function measureGeometry() {
   const viewport = { left: 0, top: 0, right: root.clientWidth, bottom: root.clientHeight };
   const dialogs = [...document.querySelectorAll('dialog:modal')];
   const modal = document.activeElement?.closest('dialog:modal') || dialogs.at(-1);
-  const scope = modal || document.body;
+  // The open disclosure deliberately covers some lobby controls; the closed
+  // lobby case measures those separately.
+  const scope = modal || document.querySelector('#player-settings:not([hidden])')?.parentElement || document.body;
   const findings = [];
   const metrics = {
     viewport: { width: viewport.right, height: viewport.bottom },

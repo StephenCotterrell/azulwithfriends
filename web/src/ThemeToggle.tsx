@@ -13,7 +13,7 @@ function themePreference(value: string | null | undefined) {
   return value === "light" || value === "dark" ? value : "system";
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ appearance = false }: { appearance?: boolean }) {
   const [preference, setPreference] = useState(() => themePreference(document.documentElement.dataset.theme));
   const systemDark = useSyncExternalStore(subscribeToSystemScheme, () => systemScheme.matches);
   const dark = preference === "system" ? systemDark : preference === "dark";
@@ -58,7 +58,8 @@ export function ThemeToggle() {
   }
 
   return (
-    <button className="theme-toggle" type="button" onClick={toggle} aria-label={label} title={label}>
+    <button className={appearance ? "appearance-toggle" : "theme-toggle"} type="button" onClick={toggle} aria-label={appearance ? `Appearance: ${dark ? "dark" : "light"}. ${label}` : label} title={label}>
+      {appearance && <>Appearance <small>{dark ? "Dark" : "Light"}</small></>}
       <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
         {dark ? <>
           <circle cx="12" cy="12" r="4.5" />

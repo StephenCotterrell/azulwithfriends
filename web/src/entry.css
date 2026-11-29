@@ -150,3 +150,27 @@
   .entry-sheet form { padding-top: 17px; }
   .entry-sheet form::before { display: none; }
 }
+
+.player-menu { position: relative; }
+.player-menu-trigger {
+  display: flex; align-items: center; gap: 7px; min-width: 48px; padding: 0;
+  color: var(--text-muted); background: transparent; border: 0;
+}
+.player-menu-trigger:hover { background: var(--hover); }
+.player-chevron { width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.player-menu-trigger[aria-expanded="true"] .player-chevron { transform: rotate(225deg); }
+#player-settings {
+  position: absolute; z-index: 5; inset: calc(100% + 4px) auto auto 0;
+  width: min(280px, calc(100vw - 40px)); max-height: 72dvh; overflow: auto;
+  padding: 6px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface); box-shadow: 0 4px 16px #0002;
+}
+.player-menu .name-editor { margin: 0; }
+.player-menu .name-editor > button, .appearance-toggle {
+  width: 100%; display: flex; align-items: center; gap: 8px; text-align: start;
+  background: transparent; color: var(--text-heading); padding: 8px 12px;
+  font-size: 1rem; font-weight: 550; text-decoration: none;
+}
+.player-menu .name-editor > button:hover, .appearance-toggle:hover { background: var(--hover); }
+.appearance-toggle small { margin-inline-start: auto; color: var(--text-muted); }
+.appearance-toggle svg { width: 16px; }

@@ -4,6 +4,7 @@ import { Ceramic, TilePatterns } from "./Ceramic";
 import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { EntrySheet, type EntryChoice } from "./EntrySheet";
 import { GuestPanel } from "./GuestPanel";
+import { PlayerMenu } from "./PlayerMenu";
 import { Lobby, type ResumeGame } from "./Lobby";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
@@ -140,9 +141,9 @@ function Welcome({ experimental }: { experimental: boolean }) {
       <TilePatterns />
       <header>
         <div className="masthead">
-          {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <Ceramic color="blue" />}
+          {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <PlayerMenu disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
           <span className="masthead-rule" />
-          <ThemeToggle />
+          {experimental && <ThemeToggle />}
         </div>
         <h1>{experimental ? <>Experimental <em>boards</em></> : <>Azul <em>with friends</em></>}</h1>
       </header>
@@ -197,7 +198,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
       </details>}
       <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
         onJoin={joinRoom} onOpenPublic={() => createRoom(true, true)} onResumeGame={setResumeGame} />
-      <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />
+      {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
       {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
         pendingLevel={soloAttempt?.level} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
