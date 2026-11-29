@@ -5,7 +5,7 @@ type Session = { player: { displayName: string } | null };
 
 type Props = {
   disabled?: boolean;
-  onSaved?: () => void;
+  onSaved?: (displayName: string) => void;
   onSaving?: (saving: boolean) => void;
 };
 
@@ -57,9 +57,9 @@ export function GuestPanel({ disabled, onSaved, onSaving }: Props) {
     setSaving(true);
     onSaving?.(true);
     try {
-      await postJSON<Session>("/api/session", { displayName });
+      const { player } = await postJSON<{ player: { displayName: string } }>("/api/session", { displayName });
       setSaved(true);
-      onSaved?.();
+      onSaved?.(player.displayName);
       close();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Your name couldn’t be saved. Try again.");
