@@ -11,7 +11,8 @@ Each entry in `variants` is a complete synthetic match keyed by its board size (
 | Key | Contents |
 | --- | --- |
 | `rooms.waiting` | Host alone with an open second seat. |
-| `rooms.opening` | Both seats occupied, before the first draft. |
+| `rooms.opening` | Both human seats occupied, before the first draft. |
+| `soloOpenings` | The host’s first playable board and its recorded history for every supported difficulty. A bot that wins the first turn drafts from the seeded deal before the host sees the room. |
 | `rooms.active` | The host can draft. The center marker and last factory both remain available. |
 | `rooms.afterActive` | The actual next revision after committing `picks.active`. |
 | `rooms.afterFloor` | An alternate next revision after sending the same group from the active board to the floor with `picks.floor`. Its full replay is `historyAfterFloor`. |

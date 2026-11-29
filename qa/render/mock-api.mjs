@@ -4,11 +4,6 @@ const copy = value => structuredClone(value);
 export const sizeWords = {4: 'four', 5: 'five', 6: 'six', 7: 'seven'};
 export const fixtureSlug = size => `amber-${sizeWords[size]}-tile-table`;
 export const fixtureID = size => `a2100000-0000-4000-8000-00000000000${size}`;
-const classicBotLevels = ['noob', 'beginner', 'intermediate', 'competitive', 'tactical', 'advanced', 'master'];
-function allowedBotLevel(size, level) {
-  if (size === 5) return classicBotLevels.includes(level);
-  return level === 'beginner' || ([6,7].includes(size) && level === 'intermediate');
-}
 const botSeat = level => ({number: 2, displayName: 'Azul Bot', isBot: true, botLevel: level});
 const unavailable = 'Temporarily unavailable. Try again.';
 const samePick = (a, b) => a && b && a.source === b.source && a.color === b.color && a.row === b.row;
@@ -18,7 +13,7 @@ export async function installMockApi(page, baseURL, screen, data) {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname)) throw Error('Render fixtures require a loopback origin');
   const size = screen.variant;
   const family = data.variants[size];
-  if (data.version !== 1 || !family) throw Error(`Missing render fixture version 1 for size ${size}`);
+  if (data.version !== 1 || !family?.soloOpenings) throw Error(`Regenerate the render fixtures for size ${size}`);
   const spec = screen.fixture;
   let stage = spec.stage || 'waiting';
   let room = copy(family.rooms[stage]);
@@ -42,7 +37,13 @@ export async function installMockApi(page, baseURL, screen, data) {
     room.listed = previous.listed;
     room.yourSeat = previous.yourSeat;
   }
+  function startGame() {
+    loadStage('opening');
+    const opponent = room.seats[1];
+    if (opponent.isBot) room.game = copy(family.soloOpenings[opponent.botLevel].game);
+  }
   function history() {
+    if (stage === 'opening' && room.seats[1]?.isBot) return family.soloOpenings[room.seats[1].botLevel].history;
     if (stage === 'afterFloor') return family.historyAfterFloor;
     const count = family.eventCounts[stage];
     requireState(room.game && count > 0, 'History requested for a room without a match');
@@ -82,13 +83,13 @@ export async function installMockApi(page, baseURL, screen, data) {
     if (method === 'POST' && (path === '/api/rooms' || path === '/api/solo-games')) {
       requireState((body.variant ?? 5) === size, 'Wrong board size submitted from entry');
       if (path === '/api/solo-games') {
-        requireState(typeof body.id === 'string' && body.id && allowedBotLevel(size, body.level), 'Invalid solo attempt or bot level');
+        requireState(typeof body.id === 'string' && body.id && Object.hasOwn(family.soloOpenings, body.level), 'Invalid solo attempt or bot level');
         if (spec.failedSoloLevel) {
           requireState(body.level === spec.failedSoloLevel, 'Retry must retain the selected difficulty');
           return json(503, {error: unavailable});
         }
         room.seats[1] = botSeat(body.level);
-        loadStage('opening');
+        startGame();
       } else {
         requireState(typeof body.listed === 'boolean' && (!body.listed || size === 5), 'Invalid room visibility');
         room.listed = body.listed;
@@ -120,14 +121,14 @@ export async function installMockApi(page, baseURL, screen, data) {
         break;
       case 'start':
         requireState(!room.game && room.yourSeat === 1 && room.seats.length === 2, 'Expected two ready seats');
-        loadStage('opening');
+        startGame();
         break;
       case 'bot':
         requireState(!room.game && room.yourSeat === 1, 'Bot setup requires waiting host');
         requireState(!room.seats[1] || room.seats[1].isBot, 'Bot setup requires an open or bot seat');
         if (body.enabled) {
           const level = body.level || room.seats[1]?.botLevel || (size === 5 ? 'competitive' : 'beginner');
-          requireState(allowedBotLevel(size, level), 'Invalid bot level for this waiting room');
+          requireState(Object.hasOwn(family.soloOpenings, level), 'Invalid bot level for this waiting room');
           room.seats[1] = botSeat(level);
         } else room.seats.length = 1;
         break;

@@ -18,13 +18,19 @@ import (
 
 var output = flag.String("output", "", "write render fixtures to this JSON file")
 
+type soloOpening struct {
+	Game    database.RoomGame     `json:"game"`
+	History database.MatchHistory `json:"history"`
+}
+
 type variantFixture struct {
-	Rooms             map[string]database.Room `json:"rooms"`
-	History           database.MatchHistory    `json:"history"`
-	HistoryAfterFloor database.MatchHistory    `json:"historyAfterFloor"`
-	EventCounts       map[string]int           `json:"eventCounts"`
-	Picks             map[string]game.Move     `json:"picks"`
-	Landmarks         map[string]int           `json:"landmarks"`
+	SoloOpenings      map[game.BotLevel]soloOpening `json:"soloOpenings"`
+	Rooms             map[string]database.Room      `json:"rooms"`
+	History           database.MatchHistory         `json:"history"`
+	HistoryAfterFloor database.MatchHistory         `json:"historyAfterFloor"`
+	EventCounts       map[string]int                `json:"eventCounts"`
+	Picks             map[string]game.Move          `json:"picks"`
+	Landmarks         map[string]int                `json:"landmarks"`
 }
 
 // Run as a Go test to seed the actual game constructor through Go's test-only
@@ -98,6 +104,7 @@ func playFixture(t *testing.T, size int, word string) variantFixture {
 		f.EventCounts[stage] = len(f.History.Events)
 	}
 	capture("opening")
+	f.captureSoloOpenings(t, s, size)
 	for !s.Finished {
 		if revision > 1000 {
 			t.Fatal("fixture match exceeded 1000 drafts")
@@ -156,19 +163,45 @@ func playFixture(t *testing.T, size int, word string) variantFixture {
 	return f
 }
 
+// A solo start commits the bot's opening draft before returning control to its host.
+func (f *variantFixture) captureSoloOpenings(t *testing.T, opening game.State, size int) {
+	t.Helper()
+	f.SoloOpenings = make(map[game.BotLevel]soloOpening)
+	for _, level := range []game.BotLevel{game.BotNoob, game.BotBeginner, game.BotIntermediate,
+		game.BotCompetitive, game.BotTactical, game.BotAdvanced, game.BotMaster} {
+		if !level.AvailableForVariant(size) {
+			continue
+		}
+		state := cloneState(t, opening)
+		history := f.History
+		history.Events = slices.Clone(history.Events)
+		history.Revision = 1
+		if state.Turn == 2 {
+			move, ok := state.BotMoveAtLevel(level)
+			if !ok {
+				t.Fatalf("%s has no opening draft", level)
+			}
+			events, err := state.ApplyRecorded(2, move)
+			if err != nil {
+				t.Fatal(err)
+			}
+			history.Events = append(history.Events, events...)
+			history.Revision++
+		}
+		g := database.RoomGame{Revision: history.Revision, MatchID: history.MatchID, View: state.View()}
+		if g.Turn != 1 || len(g.LegalMoves) == 0 || !reflect.DeepEqual(g.Table, history.Events[len(history.Events)-1].Table) {
+			t.Fatalf("invalid host position or history after %s opening", level)
+		}
+		f.SoloOpenings[level] = soloOpening{Game: g, History: history}
+	}
+}
+
 // Preserve the active game and replay while taking the same group to the floor
 // in a second, legal timeline. Load the fork like a saved game to detach all
 // its mutable slices from the match that will continue to the final screen.
 func (f *variantFixture) captureFloorBranch(t *testing.T, state game.State, room database.Room, revision int, move game.Move) {
 	t.Helper()
-	saved, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var branch game.State
-	if err := json.Unmarshal(saved, &branch); err != nil {
-		t.Fatal(err)
-	}
+	branch := cloneState(t, state)
 	move.Row = 0
 	f.Picks["floor"] = move
 	events, err := branch.ApplyRecorded(branch.Turn, move)
@@ -181,6 +214,19 @@ func (f *variantFixture) captureFloorBranch(t *testing.T, state game.State, room
 	f.HistoryAfterFloor = history
 	room.Game = &database.RoomGame{Revision: history.Revision, MatchID: history.MatchID, View: branch.View()}
 	f.Rooms["afterFloor"] = room
+}
+
+func cloneState(t *testing.T, state game.State) game.State {
+	t.Helper()
+	saved, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var branch game.State
+	if err := json.Unmarshal(saved, &branch); err != nil {
+		t.Fatal(err)
+	}
+	return branch
 }
 
 // Choose a marker-bearing center draft that both fills a pattern line and

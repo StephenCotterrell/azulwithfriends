@@ -36,9 +36,10 @@ async function chooseIntermediate(p) {
 async function showBoard(p, game) {
   await visible(p, `.game-table[data-game-revision="${game.revision}"][data-turn="${game.turn}"]`);
 }
-async function showSoloOpening(p, game, size, level) {
-  await showBoard(p,game); await p.waitForURL(url => url.pathname === roomPath(size));
+async function showSoloOpening(p, fixtures, size, level) {
+  await showBoard(p,fixtures.soloOpenings[level.toLowerCase()].game); await p.waitForURL(url => url.pathname === roomPath(size));
   await p.locator('.opponent-overview').getByRole('heading',{name:'Azul Bot (' + level + ')',exact:true}).waitFor();
+  await textVisible(p,'Your turn'); await visible(p,'button.tile-group[data-source]:enabled');
 }
 async function chooseGroup(p, move) {
   const selector = `button[data-source="${move.source}"][data-color="${move.color}"]`;
@@ -141,7 +142,7 @@ for (const n of [5, 4, 6, 7]) {
     if (large) {
       const entry = p.url();
       await p.locator('.entry-solo').click();
-      await showSoloOpening(p,d.rooms.opening.game,n,'Beginner');
+      await showSoloOpening(p,d,n,'Beginner');
       await p.goto(entry,{waitUntil:'domcontentloaded'}); await chooseSize(p,n);
       await chooseIntermediate(p);
     }
@@ -149,7 +150,7 @@ for (const n of [5, 4, 6, 7]) {
     if (n === 5) {
       await p.locator('label:has(input[value="beginner"])').click(); await button(p,'Start against Beginner').click();
     }
-    await showSoloOpening(p,d.rooms.opening.game,n,large ? 'Intermediate' : 'Beginner');
+    await showSoloOpening(p,d,n,large ? 'Intermediate' : 'Beginner');
   });
   atBoard('your-turn', 'two friends, your turn', 'Match', active, async (p,d) => {
     await showBoard(p,d.rooms.active.game); await textVisible(p,'Your turn'); await visible(p,'.tile-group:enabled');
