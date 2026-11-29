@@ -13,6 +13,14 @@
   font-size: .81rem; line-height: 1.32; font-weight: 700;
 }
 .history-entry .table-icon, .open-replay .table-icon { width: 17px; height: 17px; }
+@media (min-width: 540px) and (max-width: 960px) and (max-height: 390px) and (orientation: landscape) {
+  /* The compact grid puts the interruption notice directly above the recap.
+     Keep History's full hit area below the notice and its Retry button. */
+  .update-notice ~ .game-table .history-entry {
+    margin-block-start: 0;
+    padding-block: 0 var(--hit-extra);
+  }
+}
 @media (max-width: 640px) {
   .history-entry.text-button { padding-inline: 0; }
   .history-entry .table-icon { display: none; }
