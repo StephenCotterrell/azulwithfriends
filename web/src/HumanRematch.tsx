@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { roomPath, type RematchResponse, type Room } from "./api";
+import { isExperimentalVariant, roomPath, type ExperimentalVariant, type RematchResponse, type Room } from "./api";
 import "./human-rematch.css";
 
 export type HumanRematchActions = {
@@ -8,8 +8,9 @@ export type HumanRematchActions = {
   onRespond: (response: RematchResponse, attempt: number) => void;
 };
 
-function RematchInvitation({ opponent, busy, networkPaused, error, onAccept, onDecline, onDismiss }: {
+function RematchInvitation({ opponent, variant, busy, networkPaused, error, onAccept, onDecline, onDismiss }: {
   opponent: string;
+  variant?: ExperimentalVariant;
   busy: boolean;
   networkPaused: boolean;
   error: string;
@@ -32,7 +33,7 @@ function RematchInvitation({ opponent, busy, networkPaused, error, onAccept, onD
       if (!busy) onDismiss();
     }}>
     <h2 ref={heading} tabIndex={-1} id="rematch-heading">Rematch offered</h2>
-    <p id="rematch-description">{opponent} wants to play again.</p>
+    <p id="rematch-description">{opponent} wants to play again{variant && ` on a ${variant} × ${variant} board`}.</p>
     {error && <p className="game-error" role="alert">{error}</p>}
     <div className="actions">
       <button type="button" className="text-button" disabled={busy} onClick={onDismiss}>Decide later</button>
@@ -51,7 +52,8 @@ export function HumanRematchControls({ room, busy, networkPaused, dialogBlocked,
   const activeAttempt = useRef(0);
   const proposal = room.humanRematch;
   const status = proposal?.status;
-  const rematchPath = proposal?.status === "ready" ? roomPath(proposal.roomSlug) : null;
+  const variant = isExperimentalVariant(room.variant) ? room.variant : undefined;
+  const rematchPath = proposal?.status === "ready" ? roomPath(proposal.roomSlug, variant) : null;
   const attempt = proposal?.attempt ?? 0;
   const offeredByYou = proposal?.offeredBy === room.yourSeat;
   const opponent = room.seats.find(seat => seat.number !== room.yourSeat)?.displayName ?? "Your opponent";
@@ -86,7 +88,7 @@ export function HumanRematchControls({ room, busy, networkPaused, dialogBlocked,
       status !== "offered" ? <button type="button" disabled={busy || networkPaused} onClick={() => respond("offer", attempt + 1)}>Offer rematch</button> :
       offeredByYou ? <button type="button" className="secondary" disabled={busy || networkPaused} onClick={() => respond("cancel", attempt)}>Cancel offer</button> :
       <button type="button" className="secondary" aria-haspopup="dialog" onClick={() => setDismissedAttempt(0)}>Respond to rematch</button>}
-    {promptOpen && <RematchInvitation opponent={opponent} busy={busy} networkPaused={networkPaused} error={error}
+    {promptOpen && <RematchInvitation opponent={opponent} variant={variant} busy={busy} networkPaused={networkPaused} error={error}
       onAccept={() => respond("accept", attempt)} onDecline={() => respond("decline", attempt)}
       onDismiss={() => setDismissedAttempt(attempt)} />}
   </div>;

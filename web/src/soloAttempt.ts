@@ -1,27 +1,44 @@
-import { botPersonalities, type BotLevel } from "./api";
+import { botPersonalities, isExperimentalVariant, type BotLevel, type ExperimentalVariant } from "./api";
 
-export type SoloAttempt = { id: string; level: BotLevel };
-const attemptKey = "azul.solo-attempt.v1";
+export type SoloAttempt = { id: string; level: BotLevel; variant?: ExperimentalVariant };
+const classicKey = "azul.solo-attempt.v1";
+const experimentalKey = "azul.experimental.solo-attempt.v1";
+const idPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export function savedAttempt(fallback: SoloAttempt | null = null): SoloAttempt | null {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(attemptKey) ?? "null");
-    if (value && typeof value.id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.id)
-      && typeof value.level === "string" && Object.hasOwn(botPersonalities, value.level)) {
-      return { id: value.id, level: value.level };
-    }
-  } catch { return fallback; }
-  return null;
+export function newSoloId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // Local Wi-Fi previews can use HTTP. getRandomValues remains available there.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
-export function storeAttempt(attempt: SoloAttempt | null) {
+export function savedAttempts(experimental: boolean, fallback: SoloAttempt[] = []): SoloAttempt[] {
   try {
-    if (attempt) sessionStorage.setItem(attemptKey, JSON.stringify(attempt));
-    else sessionStorage.removeItem(attemptKey);
+    const stored = JSON.parse(sessionStorage.getItem(experimental ? experimentalKey : classicKey) ?? "null");
+    // Classic stores a single recoverable request. Experiments can have one per board size.
+    const candidates = Array.isArray(stored) && experimental ? stored : [stored];
+    return candidates.filter((value): value is SoloAttempt => {
+      if (!value || typeof value.id !== "string" || !idPattern.test(value.id)) return false;
+      return experimental ? value.level === "beginner" && isExperimentalVariant(value.variant)
+        : value.variant === undefined && typeof value.level === "string" && Object.hasOwn(botPersonalities, value.level);
+    });
+  } catch { return fallback; }
+}
+
+export function storeAttempts(attempts: SoloAttempt[], experimental: boolean) {
+  try {
+    const key = experimental ? experimentalKey : classicKey;
+    if (attempts.length) sessionStorage.setItem(key, JSON.stringify(experimental ? attempts : attempts[0]));
+    else sessionStorage.removeItem(key);
     return true;
   } catch { return false; }
 }
 
-export function forgetRecoveredAttempt(roomId: string) {
-  if (savedAttempt()?.id === roomId) storeAttempt(null);
+export function forgetRecoveredAttempt(roomId: string, experimental: boolean) {
+  const attempts = savedAttempts(experimental);
+  const remaining = attempts.filter(attempt => attempt.id !== roomId);
+  if (remaining.length !== attempts.length) storeAttempts(remaining, experimental);
 }

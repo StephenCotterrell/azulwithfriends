@@ -1,0 +1,106 @@
+/* Each size uses the same table and keyboard targets as Classic. */
+[data-variant="4"] { --board-size: 4; --rack-tracks: 4; }
+[data-variant="6"] { --board-size: 6; --rack-tracks: 6; }
+[data-variant="7"] { --board-size: 7; --rack-tracks: 8; }
+.game-table[data-variant] .game-heading h1 { min-inline-size: 0; max-inline-size: 100%; flex-shrink: 1; }
+.game-size { display: inline-block; margin-inline-start: .6em; font: 600 .73rem/1.2 system-ui, sans-serif; letter-spacing: 0; color: var(--text-muted); }
+
+.game-table[data-variant] .factory-rack, .history-board-view[data-variant] .history-factories {
+  grid-template-columns: repeat(var(--board-size), minmax(0, 1fr));
+}
+.game-table[data-variant] .match-layout .factory-rack .plate {
+  container-type: inline-size; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 0; align-items: stretch; justify-items: stretch;
+}
+/* Every quadrant remains tappable all the way out to the edge of its factory. */
+.game-table[data-variant] .match-layout .plate .tile-group {
+  --tile-size: min(36cqi, 36px); width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; place-items: center;
+}
+.game-table[data-variant] .player-board { container-type: inline-size; }
+.game-table[data-variant] .aligned-floor-grid {
+  --tile-size: min(var(--board-piece-size), (100cqi - 3.1rem - 16px) / (2 * var(--board-size)) - var(--pattern-gap));
+  --line-span: calc(var(--board-size) * (var(--tile-size) + var(--pattern-gap)) - var(--pattern-gap));
+  grid-template-columns: minmax(0, 1fr) var(--line-span);
+}
+.game-table[data-variant] .aligned-floor-strip,
+.game-table[data-variant] .match-layout .own .board-grid > .aligned-floor-action { grid-row: calc(var(--board-size) + 1); }
+.game-table[data-variant] .aligned-floor-strip .floor { inline-size: var(--line-span); }
+.game-table[data-variant] .compact .board-grid, .game-table[data-variant] .finished-table .board-grid {
+  --tile-size: min(var(--board-piece-limit, 33px), (100cqi - 1.1rem - 14px) / (2 * var(--board-size)) - 2px);
+}
+.game-table[data-variant] .compact .board-grid { --board-piece-limit: 19px; }
+.game-table[data-variant] .finished-table .floor { flex-wrap: wrap; min-inline-size: 0; max-inline-size: 100%; }
+.history-board-view[data-variant] .history-position {
+  --replay-gap: clamp(1px, .5cqw, 3px);
+  --tile-size: min(33px, (100cqw - 3.7rem - 18px) / (2 * var(--board-size)) - var(--replay-gap));
+}
+
+@media (max-width: 1024px) and (orientation: portrait) {
+  /* Within the established rack, center three factories above four in the seven-color game. */
+  .game-table[data-variant] .match-layout .factory-rack {
+    display: grid; grid-template-columns: repeat(var(--rack-tracks), minmax(0, 1fr)); gap: 2px;
+  }
+  .game-table[data-variant] .match-layout .factory-rack .plate:nth-child(n) { grid-column: span 2; margin: 0; }
+  .game-table[data-variant="7"] .match-layout .factory-rack .plate:first-child { grid-column: 2 / span 2; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  .game-table[data-variant] .game-heading { flex-wrap: wrap; }
+  /* Keep the opponent label and score on one line only while they both fit at the player's text size. */
+  .game-table[data-variant] .compact .board-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 3px; }
+  .game-table[data-variant] .compact .points {
+    order: 1; margin-inline-start: auto; max-inline-size: 100%; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere;
+  }
+  .game-table[data-variant] .compact .board-header h2 { order: 2; flex: 1 1 100%; min-inline-size: 0; }
+
+  .game-table[data-variant] .compact .board-grid {
+    --tile-size: min(19px, (53cqi - 16px) / (2 * var(--board-size)) - 1px);
+    column-gap: 4px;
+  }
+  .game-table[data-variant] .match-layout .own .board-grid { row-gap: 1px; }
+  .game-table[data-variant] .match-layout .own .pattern-row { min-block-size: max(var(--tile-size) + 3px, 1.6rem); }
+  .game-table[data-variant] .match-layout .compact .pattern-row { min-block-size: calc(var(--tile-size) + 2px); }
+  .game-table[data-variant] .match-layout .plate .tile-group { --tile-size: min(38cqi, 35px); }
+  .game-table[data-variant] .finished-table .board-grid { --board-piece-limit: 25px; }
+  .game-table[data-variant] .finished-table .board-grid .pattern-row { min-height: calc(var(--tile-size) + 2px); }
+  @container (max-width: 20rem) {
+    .game-table[data-variant] .match-layout .own .aligned-floor-strip {
+      grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr);
+    }
+    .game-table[data-variant] .aligned-floor-strip .board-heading { grid-column: 1; grid-row: 1; justify-self: start; inline-size: auto; }
+    .game-table[data-variant] .match-layout .aligned-floor-strip .floor { grid-column: 2; grid-row: 1; inline-size: min(100%, 8.5rem); }
+    .game-table[data-variant] .match-layout .own .board-grid > .aligned-floor-action { grid-row: calc(var(--board-size) + 2); }
+  }
+}
+@media (max-width: 640px) and (min-height: 700px) and (orientation: portrait) {
+  .game-table[data-variant] .match-layout .own .pattern-row { min-block-size: max(var(--tile-size) + 3px, min(44px, 28svh / var(--board-size)), 1.6rem); }
+}
+@media (min-width: 360px) and (max-width: 640px) and (min-height: 700px) and (orientation: portrait) {
+  .game-table[data-variant] .finished-table .board-grid {
+    --tile-size: min(26px, (66cqi - 12px) / (2 * var(--board-size)) - 1px);
+  }
+}
+@media (max-width: 640px) and (height < 700px) and (orientation: portrait) {
+  .game-table[data-variant] .human-match .factory-rack { grid-template-columns: repeat(var(--board-size), minmax(0, 1fr)); }
+  .game-table[data-variant] .human-match .factory-rack .plate:nth-child(n) { grid-column: auto; width: min(100%, 72px); }
+  .game-table[data-variant] .human-match .center-groups { grid-template-columns: repeat(calc(var(--board-size) + 1), minmax(0, 1fr)); max-width: none; }
+  .game-table[data-variant] .human-match .center-groups .tile-group { width: 100%; min-width: 0; }
+}
+@media (min-width: 351px) and (max-width: 640px) and (height < 700px) and (orientation: portrait) {
+  .game-table[data-variant] .match-layout:not(.human-match) .compact .board-grid {
+    --tile-size: min(15px, (100cqi - 15px) / (2 * var(--board-size)) - 1px);
+  }
+  .game-table[data-variant] .match-layout:not(.human-match) .supply .center-groups {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; width: 100%;
+  }
+  .game-table[data-variant] .match-layout:not(.human-match) .supply .center-groups .tile-group { min-width: 0; width: 100%; min-height: 26px; }
+}
+@media (min-width: 540px) and (max-width: 960px) and (max-height: 540px) and (orientation: landscape) {
+  /* In landscape the floor shares the compact card's width with the two grids. */
+  .game-table[data-variant] .compact .board-grid { container-type: inline-size; }
+  .game-table[data-variant] .compact .board-row {
+    --tile-size: min(15px, (100cqi - 1rem - 18px) / (2 * var(--board-size)) - 1px);
+  }
+  .game-table[data-variant] .match-layout .supply { grid-template-columns: repeat(var(--board-size), minmax(0, 1fr)); }
+  .game-table[data-variant] .match-layout .center-groups { grid-template-columns: repeat(calc(var(--board-size) + 1), minmax(0, 1fr)); gap: 1px; min-width: 0; }
+  .game-table[data-variant] .match-layout .center-groups .tile-group { width: 100%; min-width: 0; }
+}

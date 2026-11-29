@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { colors, type Board, type HistoricalTable, type HistoryEvent, type MatchHistory, type Tile } from "./api";
+import { colorsForVariant, type Board, type Color, type HistoricalTable, type HistoryEvent, type MatchHistory, type Tile } from "./api";
 import { Ceramic } from "./Ceramic";
 import { historyDraftEffects } from "./historyDraft";
 import { TableIcon } from "./TableActions";
@@ -46,7 +46,7 @@ function BoardTile({ color, label, ghost, added }: { color?: Tile; label: string
   </span>;
 }
 
-function RecordedBoard({ board, previous }: { board: Board; previous?: Board }) {
+function RecordedBoard({ board, palette, previous }: { board: Board; palette: readonly Color[]; previous?: Board }) {
   return <>
     <div className="history-mosaic">
       <span className="history-board-label">Pattern lines</span><span className="history-board-label">Wall</span>
@@ -65,7 +65,7 @@ function RecordedBoard({ board, previous }: { board: Board; previous?: Board }) 
           </div>
           <div className="history-wall">
             {board.wall[row].map((filled, column) => {
-              const color = colors[(column - row + colors.length) % colors.length];
+              const color = palette[(column - row + palette.length) % palette.length];
               return <BoardTile key={column} color={color} ghost={!filled} label={`Wall row ${length}, ${color}, ${filled ? "filled" : "empty"}`}
                 added={!!previous && filled && !previous.wall[row][column]} />;
             })}
@@ -93,7 +93,7 @@ function RecordedSupply({ table, expanded }: { table: HistoricalTable; expanded:
       </div>)}</div>
     <div className="history-center"><strong>Center</strong>
       {table.markerInCenter && <span role="img" aria-label="First-player marker"><Ceramic color="first" /></span>}
-      {colors.map(color => {
+      {colorsForVariant(table.variant).map(color => {
         const count = table.center.filter(tile => tile === color).length;
         return count > 0 && <span role="img" aria-label={`${count} ${color}`} key={color}><Ceramic color={color} /><span aria-hidden="true">×{count}</span></span>;
       })}
@@ -138,6 +138,8 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   if (!event) return <section className="history-board-view" data-history-board>{back}<p>No positions have been recorded.</p></section>;
 
   const table = event.table;
+  const palette = colorsForVariant(table.variant);
+  const experimental = palette.length !== 5;
   const seat = chosenSeat ?? (event.kind === "draft" && table.lastMove ? table.lastMove.seat : table.winners[0] || table.turn || table.lastMove?.seat || 1);
   const description = describeEvent(event, previous, names);
   const moveNo = list.slice(0, index + 1).filter(item => item.kind === "draft").length;
@@ -150,10 +152,10 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
     viewport.current?.scrollTo({ top: 0 });
   }
 
-  return <section className="history-board-view" data-history-board data-history-index={index} data-history-kind={event.kind} aria-labelledby={titleId}>
+  return <section className="history-board-view" data-history-board data-variant={experimental ? palette.length : undefined} data-history-index={index} data-history-kind={event.kind} aria-labelledby={titleId}>
     <nav className="history-board-nav" aria-label="Match review">{back}<span>Read-only</span></nav>
     <div className="history-board-scroll" tabIndex={0} ref={viewport} role="region" aria-label="Recorded position">
-      <header className="history-board-title"><h2 id={titleId}>{title}</h2><p>{finished ? "Completed match" : "Match in progress"}</p></header>
+      <header className="history-board-title"><h2 id={titleId}>{title}</h2><p>{finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p></header>
       {!history.complete && event.kind !== "baseline" && <p className="history-partial">Only recorded moves are numbered.</p>}
       <div className="history-draft-caption">{description.color && <span className="history-draft-tile"><Ceramic color={description.color} /></span>}
         <div><p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>
@@ -165,7 +167,7 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
             title={names[i]} aria-label={`${names[i]}, seat ${i + 1}, ${player.score} points`} onClick={() => setChosenSeat(i + 1)}>
             <span>{names[i]}</span><span className="history-score"><b>{player.score}</b> pts</span></button>)}
         </div>
-        <RecordedBoard board={table.players[seat - 1]} previous={comparedBoard} />
+        <RecordedBoard board={table.players[seat - 1]} palette={palette} previous={comparedBoard} />
         <BoardNote event={event} seat={seat} previous={comparedBoard} />
       </section>
       <RecordedSupply key={index} table={table} expanded={!full || event.kind === "opening" || event.kind === "refill"} />

@@ -3,29 +3,37 @@ import { createRoot } from "react-dom/client";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { EntrySheet, type EntryChoice } from "./EntrySheet";
 import { GuestPanel } from "./GuestPanel";
-import { Lobby } from "./Lobby";
+import { Lobby, type ResumeGame } from "./Lobby";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
-import { savedAttempt, storeAttempt, type SoloAttempt } from "./soloAttempt";
+import { newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
 import { ThemeToggle } from "./ThemeToggle";
-import { APIError, postJSON, requestJSON, roomName, roomPath, type BotLevel, type Color, type Room } from "./api";
+import { APIError, colorsForVariant, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type Color, type ExperimentalVariant, type Room } from "./api";
 import "./styles.css";
 import "./entry.css";
 
 const entryTiles: Color[] = ["blue", "yellow", "white", "red", "yellow", "black"];
+const paletteNotes: Record<ExperimentalVariant, string> = {
+  4: "The four-color board leaves out the white tiles from Classic.",
+  6: "Green joins the five Classic colors.",
+  7: "Green and purple join the five Classic colors.",
+};
 
-function Welcome() {
+function Welcome({ experimental }: { experimental: boolean }) {
   const [sheet, setSheet] = useState<EntryChoice | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
   const [createError, setCreateError] = useState("");
   const [soloError, setSoloError] = useState("");
   const roomWrite = useRef(false);
-  const [soloAttempt, setSoloAttempt] = useState(() => savedAttempt());
+  const [soloAttempts, setSoloAttempts] = useState(() => savedAttempts(experimental));
+  const [selectedVariant, setSelectedVariant] = useState<ExperimentalVariant>(soloAttempts[0]?.variant ?? 4);
+  const variant = experimental ? selectedVariant : undefined;
+  const soloAttempt = soloAttempts.find(attempt => attempt.variant === variant);
   const attemptStored = useRef(true);
   const [joinError, setJoinError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
-  const [resumeGame, setResumeGame] = useState<string | null>(null);
+  const [resumeGame, setResumeGame] = useState<ResumeGame | null>(null);
   const busy = entering !== null || savingName;
 
   useEffect(() => {
@@ -34,16 +42,18 @@ function Welcome() {
         roomWrite.current = false;
         setEntering(null);
         setSheet(null);
-        if (attemptStored.current) setSoloAttempt(previous => savedAttempt(previous));
+        if (attemptStored.current) setSoloAttempts(previous => savedAttempts(experimental, previous));
       }
     }
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
-  }, []);
+  }, [experimental]);
 
   function beginEntry(target: string) {
     if (busy || roomWrite.current) return false;
     roomWrite.current = true;
+    setCreateError("");
+    setSoloError("");
     setEntering(target);
     return true;
   }
@@ -53,27 +63,27 @@ function Welcome() {
     setEntering(null);
   }
 
-  function rememberAttempt(attempt: SoloAttempt | null) {
-    setSoloAttempt(attempt);
-    attemptStored.current = storeAttempt(attempt);
+  function rememberAttempts(attempts: SoloAttempt[]) {
+    setSoloAttempts(attempts);
+    attemptStored.current = storeAttempts(attempts, experimental);
   }
 
-  async function playComputer(level: BotLevel) {
-    if (!beginEntry("solo")) return;
-    setSoloError("");
+  async function playComputer(level: BotLevel, boardSize = variant) {
+    if (!beginEntry(boardSize ? `solo-${boardSize}` : "solo")) return;
+    const otherAttempts = soloAttempts.filter(attempt => attempt.variant !== boardSize);
     let submitted = false;
     try {
       // Establish the host cookie before the request that commits the board.
       await postJSON("/api/session/guest");
-      const attempt = soloAttempt ?? { id: crypto.randomUUID(), level };
-      rememberAttempt(attempt);
+      const attempt = soloAttempts.find(pending => pending.variant === boardSize) ?? { id: newSoloId(), level, variant: boardSize };
+      rememberAttempts([...otherAttempts, attempt]);
       submitted = true;
       const room = await postJSON<Room>("/api/solo-games", attempt);
-      rememberAttempt(null);
-      window.location.assign(roomPath(room.slug));
+      rememberAttempts(otherAttempts);
+      window.location.assign(roomPath(room.slug, room.variant));
     } catch (cause) {
       // A lost reply or temporary failure can follow a committed game.
-      if (submitted && cause instanceof APIError && (cause.status === 400 || cause.status === 409)) rememberAttempt(null);
+      if (submitted && cause instanceof APIError && (cause.status === 400 || cause.status === 409)) rememberAttempts(otherAttempts);
       setSoloError(cause instanceof Error ? cause.message : "Couldn’t start the game. Try again.");
       finishEntry();
     }
@@ -84,8 +94,8 @@ function Welcome() {
     const reportError = fromLobby ? setJoinError : setCreateError;
     reportError("");
     try {
-      const room = await postJSON<Room>("/api/rooms", { listed });
-      window.location.assign(roomPath(room.slug));
+      const room = await postJSON<Room>("/api/rooms", { listed, variant });
+      window.location.assign(roomPath(room.slug, room.variant));
     } catch (cause) {
       reportError(cause instanceof Error ? cause.message : "Couldn’t create the room. Try again.");
       finishEntry();
@@ -115,51 +125,75 @@ function Welcome() {
   }
 
   return (
-    <main className="entry-home">
+    <main className={experimental ? "entry-home experimental-home" : "entry-home"}>
       <TilePatterns />
       <header>
         <div className="masthead">
-          <Ceramic color="blue" />
+          {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <Ceramic color="blue" />}
           <span className="masthead-rule" />
           <ThemeToggle />
         </div>
-        <h1>Azul <em>with friends</em></h1>
+        <h1>{experimental ? <>Experimental <em>boards</em></> : <>Azul <em>with friends</em></>}</h1>
       </header>
       <section className="entry-choices" aria-label="Play options">
-        {resumeGame && <a className="entry-resume" href={busy ? undefined : roomPath(resumeGame)} aria-disabled={busy || undefined}>
+        {resumeGame && <a className="entry-resume" href={busy ? undefined : roomPath(resumeGame.slug, resumeGame.variant)} aria-disabled={busy || undefined}>
           <TableIcon name="history" />
-          <span className="entry-choice-text"><strong>Resume game</strong><small>{roomName(resumeGame)}</small></span>
+          <span className="entry-choice-text"><strong>Resume {resumeGame.variant && `${resumeGame.variant} × ${resumeGame.variant} `}game</strong><small>{roomName(resumeGame.slug)}</small></span>
           <TableIcon name="forward" />
         </a>}
-        <button type="button" className="entry-create" aria-haspopup="dialog" disabled={busy}
-          onClick={event => { setCreateError(""); setSheet({ mode: "create", trigger: event.currentTarget }); }}>
+        {variant && <fieldset className="board-size-picker" disabled={busy}>
+          <legend>Board size</legend>
+          <div className="board-size-options">{experimentalVariants.map(size => <label key={size}>
+            <input type="radio" name="board-size" value={size} checked={size === variant} onChange={() => setSelectedVariant(size)} />
+            <span>{size} × {size}</span>
+          </label>)}</div>
+          <p>{variant} colors · {variant} factories · {variant} pattern lines</p>
+        </fieldset>}
+        <button type="button" className="entry-create" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
+          onClick={event => {
+            if (experimental) { void createRoom(false); return; }
+            setCreateError(""); setSheet({ mode: "create", trigger: event.currentTarget });
+          }}>
           <span className="entry-plus" aria-hidden="true">+</span>
-          <span className="entry-create-title">Create a game</span>
-          <span className="entry-create-copy">Invite a friend or open a seat to the public.</span>
+          <span className="entry-create-title">{experimental ? entering === "create" ? "Creating game…" : "Invite a friend" : "Create a game"}</span>
+          <span className="entry-create-copy">{variant ? `Create a private ${variant} × ${variant} game.` : "Invite a friend or open a seat to the public."}</span>
           <span className="entry-mosaic" aria-hidden="true">
-            {entryTiles.map((color, i) => <Ceramic color={color} key={i} />)}
+            {(variant ? colorsForVariant(variant) : entryTiles).map((color, i) => <Ceramic color={color} key={i} />)}
           </span>
         </button>
-        <button type="button" className="entry-solo" aria-haspopup="dialog" disabled={busy}
-          onClick={event => { if (!soloAttempt) setSoloError(""); setSheet({ mode: "solo", trigger: event.currentTarget }); }}>
+        <button type="button" className="entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
+          onClick={event => {
+            if (experimental) { void playComputer("beginner"); return; }
+            if (!soloAttempt) setSoloError(""); setSheet({ mode: "solo", trigger: event.currentTarget });
+          }}>
           <span className="entry-bot-mark" aria-hidden="true">
             <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
               <path d="M12 3v3m-7 3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM3 12v3m18-3v3M9 12h.01M15 12h.01M10 16h4" />
             </svg>
           </span>
-          <span className="entry-choice-text"><strong>Play the computer</strong><small>Choose from seven opponents.</small></span>
+          <span className="entry-choice-text"><strong>{variant && entering === `solo-${variant}` ? "Starting game…" : variant && soloAttempt ? `Retry ${variant} × ${variant} computer game` : "Play the computer"}</strong>
+            <small>{variant ? `Against Beginner on a ${variant} × ${variant} board.` : "Choose from seven opponents."}</small></span>
           <TableIcon name="forward" />
         </button>
+        {experimental && soloAttempts.filter(attempt => attempt.variant !== variant).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
+          onClick={() => void playComputer(attempt.level, attempt.variant)}>Retry {attempt.variant} × {attempt.variant} computer game</button>)}
       </section>
-      <Lobby entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
+      {experimental && (createError || soloError) && <p role="alert" className="error">{createError || soloError}</p>}
+      {variant && <details className="board-size-rules"><summary>Board rules</summary>
+        <p>{paletteNotes[variant]} The bag starts with 20 tiles of each color. Each factory holds four tiles. Completing a wall row triggers final scoring at the end of that round.</p>
+      </details>}
+      <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
         onJoin={joinRoom} onOpenPublic={() => createRoom(true, true)} onResumeGame={setResumeGame} />
       <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />
+      {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
         pendingLevel={soloAttempt?.level} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
     </main>
   );
 }
 
-const route = /^\/(?:r|room)\/([^/]+)\/?$/.exec(window.location.pathname);
+const route = /^\/(?:r|room|experimental\/room)\/([^/]+)\/?$/.exec(window.location.pathname);
+const experimental = /^\/experimental(?:\/|$)/.test(window.location.pathname);
 if (route) document.title = "Room · Azul with friends";
-createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} /> : <Welcome />);
+else if (experimental) document.title = "Experimental boards · Azul with friends";
+createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> : <Welcome experimental={experimental} />);

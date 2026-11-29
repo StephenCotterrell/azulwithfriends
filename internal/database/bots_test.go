@@ -16,7 +16,7 @@ func TestBotCompetesWithGuestForLastSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	host, guest := guestSession(), guestSession()
-	room, _, err := database.CreateRoom(ctx, pool, host, true)
+	room, _, err := database.CreateRoom(ctx, pool, host, true, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestBotClosesOneRoundAndStartsTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := guestSession()
-	room, _, err := database.CreateRoom(ctx, pool, host, false)
+	room, _, err := database.CreateRoom(ctx, pool, host, false, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,13 +62,12 @@ func TestBotClosesOneRoundAndStartsTheNext(t *testing.T) {
 	}
 	// After the host empties the last factory, the bot must take red and
 	// the marker, then open the next round before returning control.
-	state := game.State{
-		Table: game.Table{
-			Round: 1, Turn: 1, MarkerInCenter: true,
-			Factories: [5][]string{{"blue", "blue", "blue", "blue"}}, Center: []string{"red"},
-		},
-		FirstSeat: 1, Bag: []string{"yellow", "red", "blue", "white", "black", "blue", "white", "red"},
-	}
+	state := game.New()
+	state.Turn, state.FirstSeat = 1, 1
+	clear(state.Factories)
+	state.Factories[0] = []string{"blue", "blue", "blue", "blue"}
+	state.Center = []string{"red"}
+	state.Bag = []string{"yellow", "red", "blue", "white", "black", "blue", "white", "red"}
 	encoded, err := json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)

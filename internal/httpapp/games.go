@@ -29,8 +29,9 @@ func (a *app) getHistory(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		ID    string          `json:"id"`
-		Level json.RawMessage `json:"level"`
+		ID      string          `json:"id"`
+		Level   json.RawMessage `json:"level"`
+		Variant json.RawMessage `json:"variant"`
 	}
 	if !a.readJSON(w, r, &input) {
 		return
@@ -39,12 +40,23 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "Send a valid game request ID.")
 		return
 	}
+	variant, ok := readVariant(w, input.Variant)
+	if !ok {
+		return
+	}
 	var level game.BotLevel
 	if input.Level == nil {
 		// Older clients sent only the request ID and started against Noob.
 		level = game.BotNoob
+		if variant != game.ClassicSize {
+			level = game.BotBeginner
+		}
 	} else if json.Unmarshal(input.Level, &level) != nil || !level.Valid() {
 		problem(w, http.StatusBadRequest, "Choose a valid bot personality.")
+		return
+	}
+	if variant != game.ClassicSize && level != game.BotBeginner {
+		problem(w, http.StatusBadRequest, database.ErrExperimentalBot.Error())
 		return
 	}
 	if !a.allowRoomWrite(w) {
@@ -54,7 +66,7 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	cookie, hash := a.newGuestCookie()
 	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires}
-	room, newSession, err := database.CreateSoloGame(ctx, a.db, input.ID, level, session)
+	room, newSession, err := database.CreateSoloGame(ctx, a.db, input.ID, level, session, variant)
 	if err != nil {
 		roomError(w, err)
 		return
@@ -62,7 +74,7 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	if newSession {
 		http.SetCookie(w, cookie)
 	}
-	w.Header().Set("Location", "/room/"+room.Slug)
+	w.Header().Set("Location", roomLocation(room))
 	writeJSON(w, http.StatusCreated, room)
 }
 

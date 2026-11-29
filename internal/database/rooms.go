@@ -14,11 +14,16 @@ import (
 
 const roomCapacity = 2
 
-var ErrRoomFull = errors.New("room is full")
+var (
+	ErrRoomFull            = errors.New("room is full")
+	ErrExperimentalListing = errors.New("Experimental rooms are link only.")
+	ErrExperimentalBot     = errors.New("Experimental games use the Beginner bot.")
+)
 
 type Room struct {
 	ID           string        `json:"id"`
 	Slug         string        `json:"slug"`
+	Variant      int           `json:"variant"`
 	Listed       bool          `json:"listed"`
 	Seats        []Seat        `json:"seats"`
 	YourSeat     int           `json:"yourSeat"`
@@ -100,7 +105,7 @@ func roomKeyColumn(key string) string {
 
 func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte) (roomSnapshot, error) {
 	rows, err := db.Query(ctx, `
-		SELECT r.id::text, r.slug, COALESCE(`+listingActive+`, false),
+		SELECT r.id::text, r.slug, r.variant, COALESCE(`+listingActive+`, false),
 		       seat.number, COALESCE(p.display_name, ''),
 		       CASE WHEN seat.is_bot THEN COALESCE(seat.bot_level, $3) ELSE '' END,
 		       s.player_id IS NOT NULL, r.game_revision, r.rematch_from_revision,
@@ -128,7 +133,7 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		var ownsSeat bool
 		var state *game.State
 		var proposal *HumanRematch
-		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &state, &proposal); err != nil {
+		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &state, &proposal); err != nil {
 			return roomSnapshot{}, err
 		}
 		snapshot.room.Seats = append(snapshot.room.Seats, seatLabel(number, name, level))
@@ -151,16 +156,19 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 	return snapshot, nil
 }
 
-func CreateRoom(ctx context.Context, pool *pgxpool.Pool, session RoomSession, listed bool) (Room, bool, error) {
+func CreateRoom(ctx context.Context, pool *pgxpool.Pool, session RoomSession, listed bool, variant int) (Room, bool, error) {
+	if listed && variant != game.ClassicSize {
+		return Room{}, false, ErrExperimentalListing
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return Room{}, false, err
 	}
 	defer tx.Rollback(ctx)
-	room := Room{Listed: listed}
+	room := Room{Listed: listed, Variant: variant}
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO rooms (listed_at) VALUES (CASE WHEN $1::boolean THEN statement_timestamp() END)
-		RETURNING id::text, slug`, listed).Scan(&room.ID, &room.Slug); err != nil {
+		INSERT INTO rooms (listed_at, variant) VALUES (CASE WHEN $1::boolean THEN statement_timestamp() END, $2)
+		RETURNING id::text, slug`, listed, variant).Scan(&room.ID, &room.Slug); err != nil {
 		return Room{}, false, err
 	}
 	return seatAndCommit(ctx, tx, room, session)
@@ -180,6 +188,9 @@ func JoinRoom(ctx context.Context, pool *pgxpool.Pool, id string, session RoomSe
 	room, err := GetRoom(ctx, tx, id, session.ExistingHash)
 	if err != nil {
 		return Room{}, false, err
+	}
+	if fromLobby && room.Variant != game.ClassicSize {
+		return Room{}, false, ErrNotListed
 	}
 	if room.YourSeat != 0 {
 		return room, false, nil

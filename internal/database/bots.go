@@ -32,6 +32,12 @@ func SetRoomBot(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	if room.Game != nil {
 		return Room{}, ErrGameStarted
 	}
+	if enabled && room.Variant != game.ClassicSize {
+		if level != "" && level != game.BotBeginner {
+			return Room{}, ErrExperimentalBot
+		}
+		level = game.BotBeginner
+	}
 	occupied := len(room.Seats) == roomCapacity
 	if occupied && !room.Seats[1].IsBot {
 		return Room{}, ErrRoomFull

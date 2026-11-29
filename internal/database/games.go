@@ -32,22 +32,25 @@ const (
 )
 
 // CreateSoloGame commits the guest, both seats and a playable board together.
-func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession) (Room, bool, error) {
+func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int) (Room, bool, error) {
+	if variant != game.ClassicSize && level != game.BotBeginner {
+		return Room{}, false, ErrExperimentalBot
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return Room{}, false, err
 	}
 	defer tx.Rollback(ctx)
 
-	room := Room{ID: id}
-	err = tx.QueryRow(ctx, "INSERT INTO rooms (id) VALUES ($1) ON CONFLICT (id) DO NOTHING RETURNING slug", id).Scan(&room.Slug)
+	room := Room{ID: id, Variant: variant}
+	err = tx.QueryRow(ctx, "INSERT INTO rooms (id, variant) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING slug", id, variant).Scan(&room.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A retry can recover the board only with the original host's cookie.
 		room, err := GetRoom(ctx, tx, id, session.ExistingHash)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return Room{}, false, err
 		}
-		if room.YourSeat != 1 || room.Game == nil || len(room.Seats) != roomCapacity || !room.Seats[1].IsBot {
+		if room.Variant != variant || room.YourSeat != 1 || room.Game == nil || len(room.Seats) != roomCapacity || !room.Seats[1].IsBot {
 			return Room{}, false, ErrSoloStartConflict
 		}
 		return room, false, nil
@@ -63,7 +66,10 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 		return Room{}, false, err
 	}
 	room.Seats = append(room.Seats, seatLabel(2, "", level))
-	state := game.New()
+	state, err := game.NewWithVariant(variant)
+	if err != nil {
+		return Room{}, false, err
+	}
 	snapshot := roomSnapshot{room: room, state: &state}
 	started, err := commitGame(ctx, tx, snapshot, true, historyWrite{})
 	return started, newSession, err
@@ -150,7 +156,10 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		}
 	}
 	if action != draft {
-		state := game.New()
+		state, err := game.NewWithVariant(snapshot.room.Variant)
+		if err != nil {
+			return Room{}, err
+		}
 		snapshot.state = &state
 	}
 	return commitGame(ctx, tx, snapshot, isBotGame, history)

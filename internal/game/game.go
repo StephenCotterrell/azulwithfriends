@@ -1,4 +1,4 @@
-// Package game implements a two-player game on Azul's standard colored wall.
+// Package game implements a two-player game on Azul's cyclic colored wall.
 package game
 
 import (
@@ -10,10 +10,8 @@ import (
 
 const firstMarker = "first"
 
-var colors = [...]string{"blue", "yellow", "red", "black", "white"}
-
-// Source zero selects the center, and sources 1–5 select the factories.
-// Row zero selects the floor, and rows 1–5 select the pattern lines.
+// Source zero selects the center, and positive sources select a factory.
+// Row zero selects the floor, and positive rows select a pattern line.
 type Move struct {
 	Source int    `json:"source"`
 	Color  string `json:"color"`
@@ -32,11 +30,11 @@ type Line struct {
 }
 
 type Player struct {
-	Score int        `json:"score"`
-	Lines [5]Line    `json:"lines"`
-	Wall  [5][5]bool `json:"wall"`
-	Floor []string   `json:"floor"`
-	Bonus Bonus      `json:"bonus"`
+	Score int      `json:"score"`
+	Lines []Line   `json:"lines"`
+	Wall  [][]bool `json:"wall"`
+	Floor []string `json:"floor"`
+	Bonus Bonus    `json:"bonus"`
 }
 
 // Bonuses are points already awarded at the end of the game.
@@ -57,10 +55,11 @@ type RoundResult struct {
 }
 
 type Table struct {
+	Variant        int          `json:"variant"`
 	Round          int          `json:"round"`
 	Turn           int          `json:"turn"`
 	Finished       bool         `json:"finished"`
-	Factories      [5][]string  `json:"factories"`
+	Factories      [][]string   `json:"factories"`
 	Center         []string     `json:"center"`
 	MarkerInCenter bool         `json:"markerInCenter"`
 	Players        [2]Player    `json:"players"`
@@ -91,14 +90,29 @@ type HistoryEvent struct {
 }
 
 func New() State {
+	return newRandomGame(ClassicSize)
+}
+
+func NewWithVariant(size int) (State, error) {
+	if !ValidVariant(size) {
+		return State{}, errors.New("choose a board size from four through seven")
+	}
+	return newRandomGame(size), nil
+}
+
+func newRandomGame(size int) State {
 	var seed [32]byte
 	rand.Read(seed[:])
-	return newWithSeed(seed)
+	return newVariantWithSeed(size, seed)
 }
 
 func newWithSeed(seed [32]byte) State {
-	s := State{ShuffleSeed: seed}
-	for _, color := range colors {
+	return newVariantWithSeed(ClassicSize, seed)
+}
+
+func newVariantWithSeed(size int, seed [32]byte) State {
+	s := State{Table: newTable(size), ShuffleSeed: seed}
+	for _, color := range colors[:size] {
 		for range 20 {
 			s.Bag = append(s.Bag, color)
 		}
@@ -143,10 +157,13 @@ func (s *State) PublicTable() Table {
 	t := s.Table
 	t.Center = append([]string{}, t.Center...)
 	t.Winners = append([]int{}, t.Winners...)
+	t.Factories = slices.Clone(t.Factories)
 	for i, factory := range t.Factories {
 		t.Factories[i] = append([]string{}, factory...)
 	}
 	for i, p := range t.Players {
+		t.Players[i].Lines = slices.Clone(p.Lines)
+		t.Players[i].Wall = cloneWall(p.Wall)
 		t.Players[i].Floor = append([]string{}, p.Floor...)
 	}
 	if t.LastRound != nil {
@@ -161,7 +178,11 @@ func (s *State) PublicTable() Table {
 }
 
 func (s State) View() View {
-	view := View{Table: s.PublicTable(), LegalMoves: s.legalMoves()}
+	view := View{Table: s.PublicTable(), LegalMoves: []Move{}}
+	if !s.Table.validBoard() {
+		return view
+	}
+	view.LegalMoves = s.legalMoves()
 	for i, p := range s.Players {
 		view.AnticipatedScores[i] = p.Score
 		if !s.Finished {
@@ -180,13 +201,13 @@ func (s *State) source(n int) []string {
 
 func (s *State) legalMoves() []Move {
 	moves := []Move{}
-	if s.Finished {
+	if s.Finished || s.Turn < 1 || s.Turn > 2 || !ValidVariant(s.Variant) {
 		return moves
 	}
 	p := &s.Players[s.Turn-1]
 	for source := 0; source <= len(s.Factories); source++ {
 		tiles := s.source(source)
-		for index, color := range colors {
+		for index, color := range colors[:s.Variant] {
 			if !slices.Contains(tiles, color) {
 				continue
 			}
@@ -205,10 +226,10 @@ func (p *Player) canPlace(color, row int) bool {
 		return true
 	}
 	line := p.Lines[row-1]
-	return line.Count < row && (line.Count == 0 || line.Color == colors[color]) && !p.Wall[row-1][wallColumn(row-1, color)]
+	return line.Count < row && (line.Count == 0 || line.Color == colors[color]) && !p.Wall[row-1][wallColumn(row-1, color, len(p.Wall))]
 }
 
-func wallColumn(row, color int) int { return (row + color) % len(colors) }
+func wallColumn(row, color, size int) int { return (row + color) % size }
 
 // Apply validates the entire draft before changing any part of the state.
 func (s *State) Apply(seat int, m Move) error {
@@ -230,6 +251,9 @@ func (s *State) record(events *[]HistoryEvent, kind string) {
 }
 
 func (s *State) apply(seat int, m Move, events *[]HistoryEvent) error {
+	if !s.Table.validBoard() {
+		return errors.New("invalid game board")
+	}
 	if s.Finished {
 		return errors.New("the game has finished")
 	}
@@ -240,7 +264,7 @@ func (s *State) apply(seat int, m Move, events *[]HistoryEvent) error {
 	if m.Source < 0 || m.Source > len(s.Factories) || m.Row < 0 || m.Row > len(p.Lines) {
 		return errors.New("choose a valid source and destination")
 	}
-	index := slices.Index(colors[:], m.Color)
+	index := slices.Index(colors[:s.Variant], m.Color)
 	if index < 0 || !slices.Contains(s.source(m.Source), m.Color) {
 		return errors.New("that source has no tiles of this color")
 	}

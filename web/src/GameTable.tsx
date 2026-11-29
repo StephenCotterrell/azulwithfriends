@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { colors, seatName, type Board, type Color, type Game, type Move, type Room, type RoundScore } from "./api";
+import { colorsForVariant, isExperimentalVariant, seatName, type Board, type Color, type Game, type Move, type Room, type RoundScore } from "./api";
 import { Ceramic } from "./Ceramic";
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
 import { ScoreHistory } from "./ScoreHistory";
@@ -7,6 +7,7 @@ import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
 import "./table.css";
 import { TableIcon } from "./TableActions";
 import "./match-controls.css";
+import "./variant-game.css";
 
 const placementPrompt = "Choose a pattern line or the floor";
 const floorCosts = [1, 1, 2, 2, 2, 3, 3];
@@ -39,9 +40,9 @@ function PickSummary({ count, color, source, markerNote }: {
   </div>;
 }
 
-function Supply({ game, active, selected, onPick, showHint, markerNote, onChange }: {
+function Supply({ game, palette, active, selected, onPick, showHint, markerNote, onChange }: {
   showHint: boolean; markerNote: string; onChange: (keyboard: boolean) => void;
-  game: Game; active: boolean; selected: Pick | null; onPick: (pick: Pick, button: HTMLButtonElement) => void;
+  game: Game; palette: readonly Color[]; active: boolean; selected: Pick | null; onPick: (pick: Pick, button: HTMLButtonElement) => void;
 }) {
   function draftButton(source: number, color: Color, tiles: Color[], index: number) {
     const count = tiles.filter(tile => tile === color).length;
@@ -82,7 +83,7 @@ function Supply({ game, active, selected, onPick, showHint, markerNote, onChange
       <div className="center-groups">
         <span className={`first-marker${game.markerInCenter ? "" : " draft-sizer"}`} aria-hidden={!game.markerInCenter || undefined}
           role="img" aria-label="First-player marker" title="The first center draft takes this marker"><Ceramic color="first" /></span>
-        {colors.map(color => game.center.includes(color) ? draftButton(0, color, game.center, 0) :
+        {palette.map(color => game.center.includes(color) ? draftButton(0, color, game.center, 0) :
           <span key={color} className="tile-group draft-sizer" aria-hidden="true"><Ceramic color={color} /></span>)}
         {!game.center.length && !game.markerInCenter && <span className="empty-plate">Empty</span>}
       </div>
@@ -90,8 +91,8 @@ function Supply({ game, active, selected, onPick, showHint, markerNote, onChange
   </section>;
 }
 
-function PlayerBoard({ player, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false }: {
-  player: Board; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: Pick | null; legalMoves: Move[];
+function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false }: {
+  player: Board; palette: readonly Color[]; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: Pick | null; legalMoves: Move[];
   previewMarker: boolean; busy: boolean;
   onPlace: (row: number, clickCount: number) => void; instruction?: string; saving: boolean; previous?: RoundScore; round?: number; compact?: boolean; alignedFloor?: boolean;
 }) {
@@ -158,7 +159,7 @@ function PlayerBoard({ player, anticipatedScore, seat, own, name, selected, prev
           </button> : <div className="pattern-row" role="img" aria-label={description}><span className="row-note">{row}</span>{slots}</div>}
           <div className="wall-row" role="group" aria-label={`Wall row ${row}`}>
             {wall.map((filled, col) => {
-              const color = colors[(col - index + 5) % 5];
+              const color = palette[(col - index + palette.length) % palette.length];
               const pending = !filled && line.count === row && line.color === color;
               return <span key={col} role="img" aria-label={`${color}, ${filled ? "filled" : pending ? "pending until end of round" : "empty"}`}
                 title={pending ? "Completed pattern line: this tile will move here at the end of the round." : undefined}>
@@ -224,7 +225,7 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
     {rematchControls}
     <div className="actions">
       {rematch && <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>}
-      <a href="/">Create another room</a>
+      <a href={isExperimentalVariant(game.variant) ? "/experimental" : "/"}>Create another room</a>
     </div>
   </section>;
 }
@@ -248,6 +249,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     const seat = room.seats.find(player => player.number === number);
     return seat ? seatName(seat) : `Player ${number}`;
   };
+  const palette = colorsForVariant(game.variant);
+  const experimental = palette.length !== 5;
   const humanMatch = room.seats.length === 2 && room.seats.every(seat => !seat.isBot);
   const yourTurn = !game.finished && game.turn === room.yourSeat;
   const locked = busy || networkPaused;
@@ -341,16 +344,16 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     ].filter(Boolean).join(" ");
   }
   const renderBoard = (seat: number, compact = false) =>
-    <PlayerBoard key={seat} seat={seat} name={name(seat)} own={seat === room.yourSeat} player={game.players[seat - 1]}
+    <PlayerBoard key={seat} palette={palette} seat={seat} name={name(seat)} own={seat === room.yourSeat} player={game.players[seat - 1]}
       anticipatedScore={game.finished ? undefined : game.anticipatedScores?.[seat - 1]} alignedFloor={!game.finished && seat === room.yourSeat}
       selected={seat === room.yourSeat ? selected : null} previewMarker={seat === room.yourSeat && takesMarker} legalMoves={game.legalMoves}
       busy={locked} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
-  return <div ref={table} className="game-table" data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
+  return <div ref={table} className="game-table" data-variant={experimental ? palette.length : undefined} data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
     onKeyDown={event => {
       // Holding Enter to pick must not also activate the newly focused destination.
       if (event.key === "Enter" && event.repeat) event.preventDefault();
     }}>
-    <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}</h1>
+    <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
       {!game.finished && <p className="turn" role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>}
     </div>
     {!game.finished && <div className="history-recap" data-keep-draft>
@@ -372,7 +375,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           {resultHistory && <button type="button" className="open-replay" aria-haspopup="dialog"
             onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
         </Results> :
-          <Supply game={game} active={active} selected={selected} showHint={active && draftHints} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
+          <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
             sourceButton.current = button;
             setPick(nextPick);
           }} />}
@@ -387,13 +390,13 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   </div>;
 }
 
-export function PlayGuide() {
+export function PlayGuide({ variant = 5 }: { variant?: number }) {
   return <div className="play-guide">
       <ol>
         <li>Take every tile of one color from a factory or the center. A factory’s other tiles move to the center. The first center draft also puts the start marker on your floor and gives you first turn next round.</li>
         <li>Choose one pattern line or the floor. A line holds one color and its wall row must still have room for that color. Extra tiles go to the floor.</li>
         <li>When the displays empty, each full line adds one tile to your wall. An isolated tile scores one point. Otherwise, score the length of each connected horizontal and vertical run through it. Floor spaces deduct the printed points.</li>
-        <li>A complete wall row ends the game after scoring that round. Each full row earns 2 bonus points, each full column 7, and five tiles of one color 10. Tied scores go to the player with more complete rows, then to a shared win.</li>
+        <li>A complete wall row ends the game after scoring that round. Each full row earns 2 bonus points, each full column 7, and {variant === 5 ? "five" : variant} tiles of one color 10. Tied scores go to the player with more complete rows, then to a shared win.</li>
         <li>The score in brackets includes end-game bonuses from tiles already on your wall, but not pending placements or floor penalties.</li>
       </ol>
       <a href="https://cdn.svc.asmodee.net/production-nextmove/uploads/sites/4/2024/06/EN-Azul-Rules-Next-Move-web.pdf" target="_blank" rel="noreferrer">Publisher’s rulebook</a>

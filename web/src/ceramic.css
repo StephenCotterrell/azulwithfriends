@@ -13,4 +13,6 @@
 .ceramic.red { --glaze: #b9503b; --motif: #ffe8c9; }
 .ceramic.black { --glaze: #36454a; --motif: #d8e2d7; }
 .ceramic.white { --glaze: #fff9e8; --motif: #427b7c; }
+.ceramic.green { --glaze: #3f7c44; --motif: #f4f8cd; }
+.ceramic.purple { --glaze: #954282; --motif: #fff0dc; }
 .ceramic.first { --glaze: #70458d; --motif: #fff4dc; }

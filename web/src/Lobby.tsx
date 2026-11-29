@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
-import { requestJSON, roomName, roomPath, type LobbyRoom } from "./api";
+import { isExperimentalVariant, requestJSON, roomName, roomPath, type ExperimentalVariant, type LobbyRoom } from "./api";
 import { recentGame } from "./recentGame";
 
+export type ResumeGame = { slug: string; variant?: ExperimentalVariant };
+
 type Props = {
+  experimental: boolean;
   entering: string | null;
   disabled: boolean;
   joinError: string;
   refreshKey: number;
   onJoin: (slug: string) => void;
   onOpenPublic: () => void;
-  onResumeGame: (slug: string | null) => void;
+  onResumeGame: (game: ResumeGame | null) => void;
 };
 
-export function Lobby({ entering, disabled, joinError, refreshKey, onJoin, onOpenPublic, onResumeGame }: Props) {
+export function Lobby({ experimental, entering, disabled, joinError, refreshKey, onJoin, onOpenPublic, onResumeGame }: Props) {
   const [rooms, setRooms] = useState<LobbyRoom[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -27,20 +30,23 @@ export function Lobby({ entering, disabled, joinError, refreshKey, onJoin, onOpe
       const controller = new AbortController();
       request = controller;
       try {
-        const preferred = recentGame();
-        const data = await requestJSON<{ rooms: LobbyRoom[]; resumeGame?: string }>("/api/lobby", {
+        const preferred = recentGame(experimental);
+        const endpoint = experimental ? "/api/experimental/resume" : "/api/lobby";
+        const data = await requestJSON<{ rooms?: LobbyRoom[]; resumeGame?: string; resumeVariant?: ExperimentalVariant }>(endpoint, {
           signal: controller.signal,
           headers: preferred ? { "X-Recent-Game": preferred } : undefined,
         });
         if (controller.signal.aborted) return;
-        setRooms(data.rooms);
-        onResumeGame(data.resumeGame ?? null);
+        setRooms(data.rooms ?? []);
+        const variant = data.resumeVariant;
+        onResumeGame(data.resumeGame && (!experimental || isExperimentalVariant(variant)) ? { slug: data.resumeGame, variant } : null);
         setLoadError(false);
       } catch {
         if (controller.signal.aborted) return;
         setLoadError(true);
         onResumeGame(null);
       }
+      if (experimental) return; // There is no public directory to poll on the private boards page.
       if (Date.now() < deadline) timer = window.setTimeout(read, 15000);
       else setPaused(true);
     }
@@ -74,7 +80,9 @@ export function Lobby({ entering, disabled, joinError, refreshKey, onJoin, onOpe
       window.removeEventListener("pageshow", onShow);
       window.removeEventListener("online", resume);
     };
-  }, [attempt, refreshKey, onResumeGame]);
+  }, [attempt, refreshKey, onResumeGame, experimental]);
+
+  if (experimental) return loadError ? <p className="error" role="status">Couldn’t check for an unfinished game. <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p> : null;
 
   return (
     <section className="lobby" aria-labelledby="lobby-title">

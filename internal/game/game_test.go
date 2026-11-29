@@ -7,8 +7,14 @@ import (
 	"testing"
 )
 
+func classicTable(round, turn int, marker bool) Table {
+	table := newTable(ClassicSize)
+	table.Round, table.Turn, table.MarkerInCenter = round, turn, marker
+	return table
+}
+
 func TestTakeFromFactoryThenCenter(t *testing.T) {
-	s := State{Table: Table{Round: 1, Turn: 1, MarkerInCenter: true}, FirstSeat: 1}
+	s := State{Table: classicTable(1, 1, true), FirstSeat: 1}
 	s.Factories[0] = []string{"red", "blue", "red", "blue"}
 	s.Factories[1] = []string{"white"} // Keep this round in progress.
 	s.Center = []string{"yellow"}
@@ -34,7 +40,7 @@ func TestTakeFromFactoryThenCenter(t *testing.T) {
 }
 
 func TestInvalidMoveDoesNotChangeState(t *testing.T) {
-	s := State{Table: Table{Round: 1, Turn: 1, MarkerInCenter: true}}
+	s := State{Table: classicTable(1, 1, true)}
 	s.Factories[0] = []string{"red", "yellow"}
 	p := &s.Players[0]
 	p.Lines[0] = Line{"red", 1}
@@ -65,7 +71,7 @@ func TestInvalidMoveDoesNotChangeState(t *testing.T) {
 }
 
 func TestWallOrderAndFloorPenalties(t *testing.T) {
-	s := State{Table: Table{Round: 1, Turn: 1}, FirstSeat: 2, Bag: []string{"black"}}
+	s := State{Table: classicTable(1, 1, false), FirstSeat: 2, Bag: []string{"black"}}
 	p := &s.Players[0]
 	p.Score = 10
 	p.Wall[0][1] = true
@@ -95,7 +101,7 @@ func TestWallOrderAndFloorPenalties(t *testing.T) {
 }
 
 func TestFullFloorOverflowAndStartPrivilege(t *testing.T) {
-	s := State{Table: Table{Round: 1, Turn: 2, MarkerInCenter: true}, FirstSeat: 1}
+	s := State{Table: classicTable(1, 2, true), FirstSeat: 1}
 	s.Factories[0] = []string{"blue"}
 	s.Center = []string{"red", "red"}
 	s.Players[1].Floor = []string{"white", "white", "white", "white", "white", "white", "white"}
@@ -115,7 +121,7 @@ func TestFullFloorOverflowAndStartPrivilege(t *testing.T) {
 }
 
 func TestNoCenterDraftRetainsStartingSeat(t *testing.T) {
-	s := State{Table: Table{Round: 1, Turn: 1, MarkerInCenter: true}, FirstSeat: 2}
+	s := State{Table: classicTable(1, 1, true), FirstSeat: 2}
 	s.Factories[0] = []string{"white"}
 	apply(t, &s, 1, Move{1, "white", 0})
 	if s.Round != 2 || s.Turn != 2 || !s.MarkerInCenter {
@@ -124,7 +130,7 @@ func TestNoCenterDraftRetainsStartingSeat(t *testing.T) {
 }
 
 func TestFinalScoringAndBonuses(t *testing.T) {
-	s := State{Table: Table{Round: 7, Turn: 2}, FirstSeat: 1}
+	s := State{Table: classicTable(7, 2, false), FirstSeat: 1}
 	p := &s.Players[0]
 	p.Score = 5
 	for i := range 4 {
@@ -262,17 +268,17 @@ func checkTotal(t *testing.T, s State) {
 			}
 			for c, filled := range p.Wall[r] {
 				if filled {
-					count[colors[(c-r+5)%5]]++
+					count[colors[(c-r+s.Variant)%s.Variant]]++
 				}
 			}
 		}
 	}
-	for _, color := range colors {
+	for _, color := range colors[:s.Variant] {
 		if count[color] != 20 {
 			t.Fatalf("expected 20 of each color: %v", count)
 		}
 	}
-	if len(count) != 5 {
+	if len(count) != s.Variant {
 		t.Fatalf("unexpected colored tiles: %v", count)
 	}
 }
@@ -294,7 +300,7 @@ func encoded(t *testing.T, v any) string {
 }
 
 func TestAnticipatedScores(t *testing.T) {
-	s := State{Table: Table{Round: 5, Turn: 1}}
+	s := State{Table: classicTable(5, 1, false)}
 	p, other := &s.Players[0], &s.Players[1]
 	p.Score, other.Score = 5, 4
 	for i := range 5 {

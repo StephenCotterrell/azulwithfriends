@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -23,25 +24,31 @@ type LobbyRoom struct {
 	IsHost   bool   `json:"isHost"`
 }
 
-// The browser's last-opened slug only ranks games the current guest can resume.
-func FindResumableGame(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte, preferredSlug string) (string, error) {
+type ResumableGame struct {
+	Slug    string `json:"resumeGame,omitempty"`
+	Variant int    `json:"resumeVariant,omitempty"`
+}
+
+// The browser's last-opened slug only ranks the guest's games in this section.
+func FindResumableGame(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte, preferredSlug string, experimental bool) (ResumableGame, error) {
 	if len(sessionHash) == 0 {
-		return "", nil
+		return ResumableGame{}, nil
 	}
-	var slug string
+	var found ResumableGame
 	err := pool.QueryRow(ctx, `
-		SELECT r.slug
+		SELECT r.slug, r.variant
 		FROM sessions s
 		JOIN room_seats seat ON seat.player_id = s.player_id
 		JOIN rooms r ON r.id = seat.room_id
 		WHERE s.token_hash = $1 AND s.expires_at > now()
+		  AND (r.variant <> 5) = $3
 		  AND r.game_revision > 0 AND r.game_state->>'finished' = 'false'
 		ORDER BY (r.slug = $2) DESC, r.created_at DESC, r.id
-		LIMIT 1`, sessionHash, preferredSlug).Scan(&slug)
+		LIMIT 1`, sessionHash, preferredSlug, experimental).Scan(&found.Slug, &found.Variant)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return ResumableGame{}, nil
 	}
-	return slug, err
+	return found, err
 }
 
 func ListLobby(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte) ([]LobbyRoom, error) {
@@ -51,7 +58,7 @@ func ListLobby(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte) ([]L
 		JOIN room_seats host ON host.room_id = r.id AND host.number = 1
 		JOIN players p ON p.id = host.player_id
 		LEFT JOIN sessions s ON s.player_id = p.id AND s.token_hash = $1 AND s.expires_at > now()
-		WHERE `+listingActive+` AND r.game_revision = 0
+		WHERE r.variant = 5 AND `+listingActive+` AND r.game_revision = 0
 		  AND NOT EXISTS (SELECT 1 FROM room_seats guest WHERE guest.room_id = r.id AND guest.number = 2)
 		ORDER BY r.listed_at DESC, r.id LIMIT 50`, sessionHash)
 	if err != nil {
@@ -83,6 +90,9 @@ func SetRoomListing(ctx context.Context, pool *pgxpool.Pool, key string, session
 	room, err := lockHostRoom(ctx, tx, key, sessionHash)
 	if err != nil {
 		return Room{}, err
+	}
+	if listed && room.Variant != game.ClassicSize {
+		return Room{}, ErrExperimentalListing
 	}
 	if listed && (len(room.Seats) == roomCapacity || room.Game != nil) {
 		return Room{}, ErrRoomFull
