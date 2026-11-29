@@ -45,6 +45,10 @@ jobs:
         run: |
           set -o pipefail
           { npm ci --prefix web && npm ci --prefix qa/render; } 2>&1 | tee "$RUNNER_TEMP/render-evidence/install.log"
+      - name: Check the audit and reporting tools
+        run: |
+          set -o pipefail
+          node --test qa/render/*.test.mjs 2>&1 | tee "$RUNNER_TEMP/render-evidence/tool-tests.log"
       - name: Capture screens
         env:
           RENDER_CELL: ${{ inputs.cell }}

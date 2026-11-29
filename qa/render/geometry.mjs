@@ -112,16 +112,21 @@ function measureGeometry() {
     return clipCache.get(target);
   }
   const paintRects = new Map();
-  function visibleRect(target) {
+  function fragments(target) {
     if (paintRects.has(target)) return paintRects.get(target);
-    let rect = intersect(target.getBoundingClientRect(), viewport);
+    const clip = { ...viewport };
     for (const { el, overflowX, overflowY } of clips(target)) {
       const bounds = inside(el);
-      if (overflowX !== 'visible') { rect.left = Math.max(rect.left, bounds.left); rect.right = Math.min(rect.right, bounds.right); }
-      if (overflowY !== 'visible') { rect.top = Math.max(rect.top, bounds.top); rect.bottom = Math.min(rect.bottom, bounds.bottom); }
+      if (overflowX !== 'visible') { clip.left = Math.max(clip.left, bounds.left); clip.right = Math.min(clip.right, bounds.right); }
+      if (overflowY !== 'visible') { clip.top = Math.max(clip.top, bounds.top); clip.bottom = Math.min(clip.bottom, bounds.bottom); }
     }
-    paintRects.set(target, rect);
-    return rect;
+    // A wrapped inline action has one painted box per line. Its bounding rectangle
+    // also contains whitespace belonging to the paragraph and adjacent links.
+    const boxes = [...target.getClientRects()].filter(rect => rect.width && rect.height);
+    if (!boxes.length) boxes.push(target.getBoundingClientRect());
+    const result = boxes.map(rect => ({ rect, visible: intersect(rect, clip) }));
+    paintRects.set(target, result);
+    return result;
   }
   const originalScroll = new Map();
   function move(el, left, top) {
@@ -130,13 +135,13 @@ function measureGeometry() {
     el.scrollTo({ left, top, behavior: 'instant' });
     paintRects.clear();
   }
-  function reveal(target, fraction) {
+  function reveal(target, index, fraction) {
     metrics.scrollProbes++;
     const items = clips(target).filter(({ overflowX, overflowY }) => scrollable(overflowX) || scrollable(overflowY));
     if (!modal) items.push({ el: pageScroller, overflowX: 'visible', overflowY: 'auto' });
     for (const { el, overflowX, overflowY } of items) {
       const bounds = el === pageScroller ? viewport : inside(el);
-      const rect = target.getBoundingClientRect();
+      const { rect } = fragments(target)[index];
       const dx = scrollable(overflowX) && el.scrollWidth > el.clientWidth
         ? (rect.left + rect.right - bounds.left - bounds.right) / 2 : 0;
       const dy = scrollable(overflowY) && el.scrollHeight > el.clientHeight
@@ -149,8 +154,8 @@ function measureGeometry() {
     for (let el = hit; el; el = el.parentElement) if (actionFor.has(el)) return { key: actionFor.get(el), hit };
     return { hit };
   }
-  function probe(target, key) {
-    const rect = target.getBoundingClientRect(), visible = visibleRect(target);
+  function probe(target, key, index) {
+    const { rect, visible } = fragments(target)[index];
     let hits = 0, centerHit = false;
     const blockers = new Set();
     if (width(visible) >= 1 && height(visible) >= 1) {
@@ -171,43 +176,65 @@ function measureGeometry() {
     if (hits > 0) {
       for (const [other, otherKey] of actionFor) {
         if (otherKey === key || target.contains(other) || other.contains(target)) continue;
-        const region = intersect(visible, visibleRect(other));
-        if (width(region) <= tolerance || height(region) <= tolerance) continue;
-        const hit = actionAt((region.left + region.right) / 2, (region.top + region.bottom) / 2);
-        if (hit.key === key || hit.key === otherKey) overlaps.push({ other: describe(other), region: box(region), otherKey });
+        for (const piece of fragments(other)) {
+          const region = intersect(visible, piece.visible);
+          if (width(region) <= tolerance || height(region) <= tolerance) continue;
+          const hit = actionAt((region.left + region.right) / 2, (region.top + region.bottom) / 2);
+          if (hit.key === key || hit.key === otherKey) {
+            overlaps.push({ other: describe(other), region: box(region), otherKey });
+            break;
+          }
+        }
       }
     }
     return { rect, visible, hits, centerHit, clipped, overlaps, blockers: [...blockers] };
+  }
+  function bestScrollPosition(target, key, index) {
+    let best, bestScore = Infinity;
+    for (const position of [null, .5, .23, .77]) {
+      if (position !== null) reveal(target, index, position);
+      const sample = probe(target, key, index);
+      const score = (!sample.centerHit || sample.hits < 7 ? 100 : 0) + (sample.clipped ? 10 : 0) + sample.overlaps.length + (9 - sample.hits) / 10;
+      if (score < bestScore) { best = sample; bestScore = score; }
+      if (!score) break;
+    }
+    return { sample: best, score: bestScore };
   }
   const overlapPairs = new Map();
   try {
     for (const [key, group] of groups) {
       if (group.source) metrics.sourceGroups++;
       if (group.placement) metrics.placementTargets++;
-      let best = null, bestTarget, bestScore = Infinity;
+      let bestPieces, bestTarget, bestScore = Infinity;
       for (const target of group.targets) {
-        for (const position of [null, .5, .23, .77]) {
-          if (position !== null) reveal(target, position);
-          const sample = probe(target, key);
-          const score = (!sample.centerHit || sample.hits < 7 ? 100 : 0) + (sample.clipped ? 10 : 0) + sample.overlaps.length + (9 - sample.hits) / 10;
-          if (score < bestScore) { best = sample; bestTarget = target; bestScore = score; }
-          if (!score) break;
+        // Every painted piece must work, but equivalent copies of one tile group
+        // can provide alternative targets for that same move.
+        const pieces = fragments(target).map((_, index) => bestScrollPosition(target, key, index));
+        const worstScore = Math.max(...pieces.map(piece => piece.score));
+        if (worstScore < bestScore) {
+          bestPieces = pieces.map(piece => piece.sample);
+          bestTarget = target;
+          bestScore = worstScore;
         }
         if (!bestScore) break;
       }
-      const details = { bounds: box(best.rect), visible: box(best.visible), clearSamples: best.hits, samples: 9,
-        centerHit: best.centerHit, blockers: best.blockers, equivalentTargets: group.targets.length };
-      if (!best.centerHit || best.hits < 7) add('control-covered', bestTarget, 'The center or more than two of nine sampled points cannot reach this action after scrolling.', details);
-      if (best.clipped) add('control-clipped', bestTarget, 'The control remains clipped after scrolling its available scrollports.', details);
-      for (const { other, region, otherKey } of best.overlaps) {
-        if (overlapPairs.get(otherKey)?.has(key) || overlapPairs.get(key)?.has(otherKey)) continue;
-        if (!overlapPairs.has(key)) overlapPairs.set(key, new Set());
-        overlapPairs.get(key).add(otherKey);
-        add('control-overlap', bestTarget, 'Two different actions share a painted hit area.', { other, region });
+      for (const [index, best] of bestPieces.entries()) {
+        const details = { bounds: box(best.rect), visible: box(best.visible), clearSamples: best.hits, samples: 9,
+          centerHit: best.centerHit, blockers: best.blockers, equivalentTargets: group.targets.length };
+        if (bestPieces.length > 1) Object.assign(details, { fragment: index + 1, fragments: bestPieces.length });
+        if (!best.centerHit || best.hits < 7) add('control-covered', bestTarget, 'The center or more than two of nine sampled points cannot reach this action after scrolling.', details);
+        if (best.clipped) add('control-clipped', bestTarget, 'The control remains clipped after scrolling its available scrollports.', details);
+        for (const { other, region, otherKey } of best.overlaps) {
+          if (overlapPairs.get(otherKey)?.has(key) || overlapPairs.get(key)?.has(otherKey)) continue;
+          if (!overlapPairs.has(key)) overlapPairs.set(key, new Set());
+          overlapPairs.get(key).add(otherKey);
+          add('control-overlap', bestTarget, 'Two different actions share a painted hit area.', { other, region });
+        }
       }
       const metric = group.source ? 'smallestSource' : group.placement ? 'smallestPlacement' : null;
       if (metric) {
-        const size = { width: round(best.rect.width), height: round(best.rect.height), element: describe(bestTarget) };
+        const rect = bestTarget.getBoundingClientRect();
+        const size = { width: round(rect.width), height: round(rect.height), element: describe(bestTarget) };
         if (!metrics[metric] || size.width * size.height < metrics[metric].width * metrics[metric].height) metrics[metric] = size;
       }
     }

@@ -22,6 +22,8 @@ Run the full matrix, list its cells, or reproduce one cell. The runner prints it
 
 Use `--screen`, `--device`, or `--browser` to select a subset; use `--jobs` to set concurrency. The wrapper rebuilds the frontend and regenerates the fixture file on every capture run. Use `./qa/render/check.sh --help` for the remaining options.
 
+Run `node --test qa/render/*.test.mjs` to verify the geometry checker and the handling of incomplete evidence. These regressions use synthetic markup and temporary output.
+
 ## Run in GitHub Actions
 
 Open **Actions → Responsive render audit → Run workflow**. Select a ref containing the suite. Leave the cell input empty for the complete matrix or paste one `screen@device` pair from `--list`. GitHub enables the dispatch control after the workflow reaches the default branch.
