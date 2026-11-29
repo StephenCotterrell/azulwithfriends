@@ -55,7 +55,7 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "Choose a valid bot personality.")
 		return
 	}
-	if variant != game.ClassicSize && level != game.BotBeginner {
+	if !level.AvailableForVariant(variant) {
 		problem(w, http.StatusBadRequest, database.ErrExperimentalBot.Error())
 		return
 	}

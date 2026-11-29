@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Ceramic, TilePatterns } from "./Ceramic";
+import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { EntrySheet, type EntryChoice } from "./EntrySheet";
 import { GuestPanel } from "./GuestPanel";
 import { Lobby, type ResumeGame } from "./Lobby";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
-import { newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
+import { findSoloAttempt, newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
 import { ThemeToggle } from "./ThemeToggle";
-import { APIError, colorsForVariant, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type Color, type ExperimentalVariant, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type Color, type ExperimentalVariant, type Room } from "./api";
 import "./styles.css";
 import "./entry.css";
 
@@ -19,6 +20,11 @@ const paletteNotes: Record<ExperimentalVariant, string> = {
   7: "Green and purple join the five Classic colors.",
 };
 
+function retryLabel(attempt: SoloAttempt) {
+  if (attempt.variant === 4) return "Retry 4 × 4 computer game";
+  return `Retry ${attempt.variant} × ${attempt.variant} against ${botPersonalities[attempt.level].name}`;
+}
+
 function Welcome({ experimental }: { experimental: boolean }) {
   const [sheet, setSheet] = useState<EntryChoice | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
@@ -27,9 +33,13 @@ function Welcome({ experimental }: { experimental: boolean }) {
   const [soloError, setSoloError] = useState("");
   const roomWrite = useRef(false);
   const [soloAttempts, setSoloAttempts] = useState(() => savedAttempts(experimental));
-  const [selectedVariant, setSelectedVariant] = useState<ExperimentalVariant>(soloAttempts[0]?.variant ?? 4);
+  const latestAttempt = soloAttempts.at(-1);
+  const [selectedVariant, setSelectedVariant] = useState<ExperimentalVariant>(latestAttempt?.variant ?? 4);
+  const [selectedLevel, setSelectedLevel] = useState<BotLevel>(latestAttempt?.level ?? "beginner");
   const variant = experimental ? selectedVariant : undefined;
-  const soloAttempt = soloAttempts.find(attempt => attempt.variant === variant);
+  const levels = variant && experimentalBotLevels(variant);
+  const level = levels?.includes(selectedLevel) ? selectedLevel : "beginner";
+  const soloAttempt = findSoloAttempt(soloAttempts, variant, level);
   const attemptStored = useRef(true);
   const [joinError, setJoinError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -69,13 +79,14 @@ function Welcome({ experimental }: { experimental: boolean }) {
   }
 
   async function playComputer(level: BotLevel, boardSize = variant) {
-    if (!beginEntry(boardSize ? `solo-${boardSize}` : "solo")) return;
-    const otherAttempts = soloAttempts.filter(attempt => attempt.variant !== boardSize);
+    if (!beginEntry(boardSize ? `solo-${boardSize}-${level}` : "solo")) return;
+    const pending = findSoloAttempt(soloAttempts, boardSize, level);
+    const otherAttempts = soloAttempts.filter(attempt => attempt !== pending);
     let submitted = false;
     try {
       // Establish the host cookie before the request that commits the board.
       await postJSON("/api/session/guest");
-      const attempt = soloAttempts.find(pending => pending.variant === boardSize) ?? { id: newSoloId(), level, variant: boardSize };
+      const attempt = pending ?? { id: newSoloId(), level, variant: boardSize };
       rememberAttempts([...otherAttempts, attempt]);
       submitted = true;
       const room = await postJSON<Room>("/api/solo-games", attempt);
@@ -144,7 +155,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
         {variant && <fieldset className="board-size-picker" disabled={busy}>
           <legend>Board size</legend>
           <div className="board-size-options">{experimentalVariants.map(size => <label key={size}>
-            <input type="radio" name="board-size" value={size} checked={size === variant} onChange={() => setSelectedVariant(size)} />
+            <input type="radio" name="board-size" value={size} checked={size === variant} onChange={() => { setSoloError(""); setSelectedVariant(size); }} />
             <span>{size} × {size}</span>
           </label>)}</div>
           <p>{variant} colors · {variant} factories · {variant} pattern lines</p>
@@ -161,9 +172,11 @@ function Welcome({ experimental }: { experimental: boolean }) {
             {(variant ? colorsForVariant(variant) : entryTiles).map((color, i) => <Ceramic color={color} key={i} />)}
           </span>
         </button>
+        {levels && levels.length > 1 && <ExperimentalBotPicker levels={levels} value={level} disabled={busy}
+          onChange={next => { setSoloError(""); setSelectedLevel(next); }} />}
         <button type="button" className="entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
           onClick={event => {
-            if (experimental) { void playComputer("beginner"); return; }
+            if (experimental) { void playComputer(level); return; }
             if (!soloAttempt) setSoloError(""); setSheet({ mode: "solo", trigger: event.currentTarget });
           }}>
           <span className="entry-bot-mark" aria-hidden="true">
@@ -171,12 +184,12 @@ function Welcome({ experimental }: { experimental: boolean }) {
               <path d="M12 3v3m-7 3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM3 12v3m18-3v3M9 12h.01M15 12h.01M10 16h4" />
             </svg>
           </span>
-          <span className="entry-choice-text"><strong>{variant && entering === `solo-${variant}` ? "Starting game…" : variant && soloAttempt ? `Retry ${variant} × ${variant} computer game` : "Play the computer"}</strong>
-            <small>{variant ? `Against Beginner on a ${variant} × ${variant} board.` : "Choose from seven opponents."}</small></span>
+          <span className="entry-choice-text"><strong>{variant && entering === `solo-${variant}-${level}` ? "Starting game…" : variant && soloAttempt ? retryLabel(soloAttempt) : "Play the computer"}</strong>
+            <small>{variant ? `Against ${botPersonalities[level].name} on a ${variant} × ${variant} board.` : "Choose from seven opponents."}</small></span>
           <TableIcon name="forward" />
         </button>
-        {experimental && soloAttempts.filter(attempt => attempt.variant !== variant).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
-          onClick={() => void playComputer(attempt.level, attempt.variant)}>Retry {attempt.variant} × {attempt.variant} computer game</button>)}
+        {experimental && soloAttempts.filter(attempt => attempt !== soloAttempt).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
+          onClick={() => void playComputer(attempt.level, attempt.variant)}>{retryLabel(attempt)}</button>)}
       </section>
       {experimental && (createError || soloError) && <p role="alert" className="error">{createError || soloError}</p>}
       {variant && <details className="board-size-rules"><summary>Board rules</summary>

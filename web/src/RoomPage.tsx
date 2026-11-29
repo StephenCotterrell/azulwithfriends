@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, colorsForVariant, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
 import { Ceramic, TilePatterns } from "./Ceramic";
+import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { GuestPanel } from "./GuestPanel";
 import { forgetRecoveredAttempt } from "./soloAttempt";
 import { rememberGame } from "./recentGame";
@@ -155,7 +156,10 @@ function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: () =
 function Seats({ room, pending, onBot, onStart, onRefresh }: {
   room: Room; pending: RoomAction | null; onBot: (setup: BotSetup) => void; onStart: () => void; onRefresh: () => void;
 }) {
-  const experimental = isExperimentalVariant(room.variant);
+  const levels = isExperimentalVariant(room.variant) ? experimentalBotLevels(room.variant) : undefined;
+  const experimental = levels !== undefined;
+  const [chosenLevel, setChosenLevel] = useState<BotLevel>("beginner");
+  const addLevel = levels?.includes(chosenLevel) ? chosenLevel : "beginner";
   return (
     <section className="seats" data-experimental={experimental || undefined} aria-labelledby="players-heading">
       <div className="seats-inner">
@@ -180,7 +184,17 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
                     {pending?.name === "bot" && !pending.body.enabled ? "Removing…" : "Remove bot"}
                   </button>}
                 </div>
-                {canEdit && !seat && (experimental ? <div className="seat-settings"><button type="button" className="secondary" disabled={!!pending} onClick={() => onBot({ enabled: true, level: "beginner" })}>Add Beginner bot</button></div> : <AddPlayer pending={pending} onAdd={() => onBot({ enabled: true, level: "noob" })} />)}
+                {canEdit && levels && (!seat || seat.isBot) && <div className="seat-settings">
+                  {levels.length > 1 && <ExperimentalBotPicker levels={levels} value={seat ? level : addLevel} disabled={!!pending}
+                    onChange={next => {
+                      setChosenLevel(next);
+                      if (seat) onBot({ enabled: true, level: next });
+                    }} />}
+                  {!seat && <button type="button" className="secondary" disabled={!!pending} onClick={() => onBot({ enabled: true, level: addLevel })}>
+                    Add {botPersonalities[addLevel].name} bot
+                  </button>}
+                </div>}
+                {canEdit && !experimental && !seat && <AddPlayer pending={pending} onAdd={() => onBot({ enabled: true, level: "noob" })} />}
                 {canEdit && seat?.isBot && !experimental && (
                   <div className="seat-settings">
                     <label className="field-label" htmlFor="bot-level">Personality</label>
@@ -419,7 +433,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   return (
     <main className={room?.game ? "room-page playing" : "room-page"}>
       <TilePatterns />
-      <header className="room-header" data-keep-draft>
+      <header className="room-header" data-waiting-size={room?.game ? undefined : variant} data-keep-draft>
         <a href={sectionHome} aria-label={sectionHome === "/experimental" ? "Experimental boards home" : "Azul with friends home"}><Ceramic color="blue" />Azul <em>with friends</em></a>
         <ThemeToggle />
         {room?.game && <button type="button" ref={more} id="table-more" className="secondary table-more" aria-haspopup="dialog"

@@ -33,7 +33,7 @@ const (
 
 // CreateSoloGame commits the guest, both seats and a playable board together.
 func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int) (Room, bool, error) {
-	if variant != game.ClassicSize && level != game.BotBeginner {
+	if !level.AvailableForVariant(variant) {
 		return Room{}, false, ErrExperimentalBot
 	}
 	tx, err := pool.Begin(ctx)
