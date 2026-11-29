@@ -77,6 +77,13 @@ export type Room = {
 
 export type LobbyRoom = { slug: string; hostName: string; isHost: boolean };
 
+const beginnerOnly = ["beginner"] as const;
+const largerBoardLevels = ["beginner", "intermediate"] as const;
+
+export function experimentalBotLevels(variant: ExperimentalVariant): readonly BotLevel[] {
+  return variant === 4 ? beginnerOnly : largerBoardLevels;
+}
+
 export function roomPath(slug: string, variant?: Variant) {
   const section = isExperimentalVariant(variant) ? "/experimental" : "";
   return `${section}/room/${encodeURIComponent(slug)}`;

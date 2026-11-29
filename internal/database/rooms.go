@@ -17,7 +17,7 @@ const roomCapacity = 2
 var (
 	ErrRoomFull            = errors.New("room is full")
 	ErrExperimentalListing = errors.New("Experimental rooms are link only.")
-	ErrExperimentalBot     = errors.New("Experimental games use the Beginner bot.")
+	ErrExperimentalBot     = errors.New("That bot difficulty is unavailable for this board size.")
 )
 
 type Room struct {

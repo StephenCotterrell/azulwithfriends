@@ -31,13 +31,25 @@ func TestVariantCreationRejectsInvalidSettingsBeforeWriting(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/rooms":                               `{"variant":4,"listed":true}`,
-		"/api/solo-games":                          `{"id":"` + id + `","variant":7,"level":"master"}`,
 		"/api/rooms/quiet-blue-tile-table/start":   `{"variant":7}`,
 		"/api/rooms/quiet-blue-tile-table/join":    `{"variant":6}`,
 		"/api/rooms/quiet-blue-tile-table/rematch": `{"revision":15,"variant":4}`,
 	} {
 		if r := sendRequest(handler, "POST", path, body, nil); r.Code != http.StatusBadRequest {
 			t.Fatalf("%s accepted settings %s: %d", path, body, r.Code)
+		}
+	}
+	for _, size := range []int{4, 6, 7} {
+		rejected := []game.BotLevel{game.BotNoob, game.BotCompetitive, game.BotTactical, game.BotAdvanced, game.BotMaster}
+		if size == 4 {
+			rejected = append(rejected, game.BotIntermediate)
+		}
+		for _, level := range rejected {
+			body := fmt.Sprintf(`{"id":%q,"variant":%d,"level":%q}`, id, size, level)
+			r := sendRequest(handler, "POST", "/api/solo-games", body, nil)
+			if r.Code != http.StatusBadRequest || len(r.Result().Cookies()) != 0 {
+				t.Fatalf("size %d accepted %s: %d", size, level, r.Code)
+			}
 		}
 	}
 }
@@ -89,6 +101,20 @@ func TestPrivateVariantInvitesAndRematches(t *testing.T) {
 			bot := readGameRoom(t, sendRequest(handler, "POST", path+"/bot", `{"enabled":true}`, host))
 			if bot.Seats[1].BotLevel != game.BotBeginner {
 				t.Fatal("waiting-room bot is not Beginner")
+			}
+			harder := sendRequest(handler, "POST", path+"/bot", `{"enabled":true,"level":"intermediate"}`, host)
+			if size == 4 {
+				if harder.Code != http.StatusConflict {
+					t.Fatalf("four-color waiting room accepted Intermediate: %d", harder.Code)
+				}
+			} else {
+				if readGameRoom(t, harder).Seats[1].BotLevel != game.BotIntermediate {
+					t.Fatal("waiting-room bot did not switch to Intermediate")
+				}
+				repeated := sendRequest(handler, "POST", path+"/bot", `{"enabled":true}`, host)
+				if readGameRoom(t, repeated).Seats[1].BotLevel != game.BotIntermediate {
+					t.Fatal("repeat add without a level changed the selected bot")
+				}
 			}
 			readGameRoom(t, sendRequest(handler, "POST", path+"/bot", `{"enabled":false}`, host))
 			joined := sendRequest(handler, "POST", path+"/join", "{}", nil)
@@ -163,6 +189,38 @@ func checkLegacyRematchRollback(t *testing.T, pool *pgxpool.Pool, sourceID strin
 	}
 }
 
+func TestExperimentalSoloDifficultyOptions(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	handler := New(pool, t.TempDir(), true)
+	for _, size := range []int{4, 6, 7} {
+		levels := []game.BotLevel{"", game.BotBeginner}
+		if size != 4 {
+			levels = append(levels, game.BotIntermediate)
+		}
+		for index, level := range levels {
+			id := fmt.Sprintf("d06873e1-f6c4-47af-8554-%012d", size*10+index)
+			request := map[string]any{"id": id, "variant": size}
+			want := level
+			if level == "" {
+				want = game.BotBeginner
+			} else {
+				request["level"] = level
+			}
+			body, err := json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := sendRequest(handler, "POST", "/api/solo-games", string(body), nil)
+			room := readGameRoom(t, r)
+			host := r.Result().Cookies()[0]
+			reloaded := readGameRoom(t, sendRequest(handler, "GET", "/api/rooms/"+room.Slug, "", host))
+			if reloaded.Game == nil || reloaded.Game.Variant != size || !reloaded.Seats[1].IsBot || reloaded.Seats[1].BotLevel != want {
+				t.Fatalf("size %d, level %q reloaded with seats %+v", size, level, reloaded.Seats)
+			}
+		}
+	}
+}
+
 func TestExperimentalSoloRetriesResumeAndRematch(t *testing.T) {
 	pool := openTestDB(t, dbtest.IsolatedDSN(t))
 	handler := New(pool, t.TempDir(), true)
@@ -171,11 +229,11 @@ func TestExperimentalSoloRetriesResumeAndRematch(t *testing.T) {
 	classicReply := sendRequest(handler, "POST", create, `{"id":"eb06cb19-b9cb-4180-a879-c0acd7fd71e1","level":"beginner"}`, nil)
 	classic := readGameRoom(t, classicReply)
 	host := classicReply.Result().Cookies()[0]
-	body := `{"id":"` + id + `","variant":7}`
+	body := `{"id":"` + id + `","variant":7,"level":"intermediate"}`
 	reply := sendRequest(handler, "POST", create, body, host)
 	seven := readGameRoom(t, reply)
 	assertBoardSize(t, seven, 7)
-	if seven.Seats[1].BotLevel != game.BotBeginner || reply.Header().Get("Location") != "/experimental/room/"+seven.Slug {
+	if seven.Seats[1].BotLevel != game.BotIntermediate || reply.Header().Get("Location") != "/experimental/room/"+seven.Slug {
 		t.Fatal("wrong experimental solo settings")
 	}
 	for _, retry := range []string{`{"id":"` + id + `"}`, `{"id":"` + id + `","variant":6}`} {
@@ -183,8 +241,10 @@ func TestExperimentalSoloRetriesResumeAndRematch(t *testing.T) {
 			t.Fatalf("cross-variant retry %s returned %d", retry, r.Code)
 		}
 	}
-	if r := readGameRoom(t, sendRequest(handler, "POST", create, body, host)); r.ID != seven.ID || r.Variant != 7 {
-		t.Fatal("same-variant retry lost room")
+	// The committed seat wins if a retry carries a different valid selection.
+	retry := sendRequest(handler, "POST", create, `{"id":"`+id+`","variant":7,"level":"beginner"}`, host)
+	if r := readGameRoom(t, retry); r.ID != seven.ID || r.Game.MatchID != seven.Game.MatchID || r.Seats[1].BotLevel != game.BotIntermediate {
+		t.Fatal("same-variant retry lost the match or changed its opponent")
 	}
 
 	applied := sendRequest(handler, "GET", "/api/lobby", "", host)
@@ -211,7 +271,7 @@ func TestExperimentalSoloRetriesResumeAndRematch(t *testing.T) {
 	}
 	rematch := readGameRoom(t, sendRequest(handler, "POST", path+"/rematch", fmt.Sprintf(`{"revision":%d}`, final.Revision), host))
 	assertBoardSize(t, rematch, 7)
-	if rematch.ID != seven.ID || rematch.Game.MatchID == final.MatchID || rematch.Game.Round != 1 {
+	if rematch.ID != seven.ID || rematch.Game.MatchID == final.MatchID || rematch.Game.Round != 1 || rematch.Seats[1].BotLevel != game.BotIntermediate {
 		t.Fatal("bot rematch failed")
 	}
 	if history := getHistory(t, handler, path, host, rematch.Game); history.Events[0].Table.Variant != 7 {

@@ -24,7 +24,7 @@ In a waiting room, the host can add an AI to the open seat and set its personali
 
 ## Experimental boards
 
-Classic uses five colors. To try a different size, open **Experimental** from the lobby, or visit `/experimental`. Choose a size there, then invite a friend to a private game or play against Beginner. An invitation, saved game, replay and rematch all use the original room’s size. Experimental rooms are link-only.
+Classic uses five colors. To try a different size, open **Experimental boards** from the lobby, or visit `/experimental`. Choose a size, then invite a friend or play the computer. Beginner is the default. On 6 × 6 and 7 × 7 you can also choose **Intermediate**, which weighs projected points and unfinished lines. A solo rematch keeps your chosen opponent. An invitation, saved game, replay and rematch all use the original room’s size. Experimental rooms are link-only.
 
 | Board | Colors | Tiles in bag at setup | Factories | Tiles in a full deal |
 | --- | --- | ---: | ---: | ---: |
