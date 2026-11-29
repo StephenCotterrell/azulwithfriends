@@ -15,6 +15,7 @@ import (
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/httpapp"
+	"github.com/StephenCotterrell/azulwithfriends/internal/turnpush"
 )
 
 func main() {
@@ -72,12 +73,24 @@ func run(ctx context.Context, args []string) error {
 	if port == "" {
 		port = "8080"
 	}
+	var push *turnpush.Service
+	if os.Getenv("WEB_PUSH_ENABLED") == "true" {
+		push, err = turnpush.New(pool, os.Getenv("WEB_PUSH_VAPID_PRIVATE_KEY"), os.Getenv("WEB_PUSH_CONTACT"))
+		if err != nil {
+			slog.Warn("turn alerts disabled", "reason", err)
+		} else {
+			workerCtx, stopWorker := context.WithCancel(ctx)
+			workerDone := make(chan struct{})
+			go func() { defer close(workerDone); push.Run(workerCtx) }()
+			defer func() { stopWorker(); <-workerDone }()
+		}
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort("", port))
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Handler:           httpapp.New(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true"),
+		Handler:           httpapp.WithTurnAlerts(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true", push),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

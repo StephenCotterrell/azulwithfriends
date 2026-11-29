@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
+	"github.com/StephenCotterrell/azulwithfriends/internal/turnpush"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -25,6 +26,7 @@ import (
 const sessionLifetime = 30 * 24 * time.Hour
 
 type app struct {
+	push          *turnpush.Service
 	db            *pgxpool.Pool
 	secureCookies bool
 	cookieName    string
@@ -35,7 +37,11 @@ type app struct {
 }
 
 func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
-	a := &app{db: db, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
+	return WithTurnAlerts(db, dist, secureCookies, nil)
+}
+
+func WithTurnAlerts(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service) http.Handler {
+	a := &app{db: db, push: push, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}
@@ -46,6 +52,12 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 	})
 	mux.HandleFunc("POST /api/session", a.saveSession)
 	mux.HandleFunc("POST /api/session/guest", a.ensureGuestSession)
+	mux.HandleFunc("GET /api/turn-alerts/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"publicKey": push.PublicKey()})
+	})
+	mux.HandleFunc("POST /api/turn-alerts/status", a.turnAlertStatus)
+	mux.HandleFunc("POST /api/turn-alerts/unsubscribe", a.turnAlertStatus)
+	mux.HandleFunc("POST /api/rooms/{id}/turn-alerts", a.subscribeTurns)
 	mux.HandleFunc("GET /api/me", a.me)
 	mux.HandleFunc("GET /api/lobby", a.lobby)
 	mux.HandleFunc("GET /api/experimental/resume", a.experimentalResume)

@@ -5,6 +5,7 @@ import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { EntrySheet, type EntryChoice } from "./EntrySheet";
 import { GuestPanel } from "./GuestPanel";
 import { PlayerMenu } from "./PlayerMenu";
+import { HomeScreenApp } from "./HomeScreenApp";
 import { Lobby, type ResumeGame } from "./Lobby";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
@@ -200,6 +201,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
         onJoin={joinRoom} onOpenPublic={() => createRoom(true, true)} onResumeGame={setResumeGame} />
       {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
       {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
+      <HomeScreenApp disabled={busy} />
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
         pendingLevel={soloAttempt?.level} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
     </main>

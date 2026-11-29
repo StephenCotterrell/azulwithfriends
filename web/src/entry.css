@@ -174,3 +174,8 @@
 .player-menu .name-editor > button:hover, .appearance-toggle:hover { background: var(--hover); }
 .appearance-toggle small { margin-inline-start: auto; color: var(--text-muted); }
 .appearance-toggle svg { width: 16px; }
+
+.home-screen-app { margin-top: 12px; border-top: 1px solid var(--border-subtle); }
+.home-screen-app summary { cursor: pointer; padding: 12px 0; min-height: 44px; color: var(--link); }
+.home-screen-app form { display: grid; gap: 8px; margin: 12px 0; }
+.home-screen-app form button { justify-self: start; }

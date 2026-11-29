@@ -163,10 +163,12 @@ func (a *app) playMove(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	move := game.Move{Source: *input.Source, Color: input.Color, Row: *input.Row}
+	started := time.Now()
 	room, err := database.PlayMove(ctx, a.db, id, a.sessionHash(r), input.Revision, move)
 	if err != nil {
 		roomError(w, err)
 		return
 	}
+	a.push.AfterMove(room, started)
 	writeJSON(w, http.StatusOK, room)
 }

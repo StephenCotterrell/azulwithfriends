@@ -22,6 +22,8 @@ Go validates each draft against the current turn and board revision, then commit
 
 In a waiting room, the host can add an AI to the open seat and set its personality before starting. The **First-timer** personality looks for a line it can finish. **Beginner** tries to place larger groups. **Intermediate** evaluates its own projected score and unfinished lines. **Competitive** also considers the opponent’s strongest immediate reply and plays like the original bot. **Tactical**, **Advanced**, and **Master** search progressively further through the visible drafts, with Master able to play out the rest of a round when its search budget allows. All seven use the public table. The personalities and setup flow are adapted from [Dom Wilson’s Tiles](https://domwil.co.uk/games/tiles/). The deeper searches use the iterative deepening and alpha-beta pruning described in [his AI write-up](https://domwil.co.uk/posts/azul-ai/).
 
+Install Azul from Safari to play from the iPhone Home Screen. Seated guests can opt in to turn alerts when the server enables Web Push. [Installation, turn alerts and staging checklist](docs/turn-alerts.md)
+
 ## Experimental boards
 
 Classic uses five colors. To try a different size, open **Experimental boards** from the lobby, or visit `/experimental`. Choose a size, then invite a friend or play the computer. Beginner is the default. On 6 × 6 and 7 × 7 you can also choose **Intermediate**, which weighs projected points and unfinished lines. A solo rematch keeps your chosen opponent. An invitation, saved game, replay and rematch all use the original room’s size. Experimental rooms are link-only.

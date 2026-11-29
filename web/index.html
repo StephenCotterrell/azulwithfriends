@@ -12,6 +12,8 @@
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
       } catch { /* System colors also work when storage is unavailable. */ }
     </script>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/tile-180.png" />
     <link rel="icon" href="/tile.svg" type="image/svg+xml" />
     <title>Azul with friends</title>
   </head>
