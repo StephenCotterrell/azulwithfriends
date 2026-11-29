@@ -35,7 +35,7 @@ func TestRecordedMatch(t *testing.T) {
 			t.Fatalf("incorrect draft identity on move %d", drafts)
 		}
 		for i := range draft.Players {
-			if draft.Players[i].Score != before.Players[i].Score || draft.Players[i].Wall != before.Players[i].Wall {
+			if draft.Players[i].Score != before.Players[i].Score || !reflect.DeepEqual(draft.Players[i].Wall, before.Players[i].Wall) {
 				t.Fatalf("draft includes premature scoring on move %d", drafts)
 			}
 		}
@@ -81,7 +81,9 @@ func TestRecordedMatch(t *testing.T) {
 }
 
 func TestHistoryIsPublicAndIndependent(t *testing.T) {
-	s := State{Table: Table{Round: 2, Turn: 1, Center: []string{"white"}, LastRound: &RoundResult{Round: 1}}}
+	s := State{Table: classicTable(2, 1, false)}
+	s.Center = []string{"white"}
+	s.LastRound = &RoundResult{Round: 1}
 	s.Factories[0] = []string{"red", "red", "blue"}
 	s.Factories[1] = []string{"black"}
 	events, err := s.ApplyRecorded(1, Move{1, "red", 1})
@@ -102,6 +104,8 @@ func TestHistoryIsPublicAndIndependent(t *testing.T) {
 	board.Center[0] = "changed"
 	board.Factories[1][0] = "changed"
 	board.Players[0].Floor[0] = "changed"
+	board.Players[0].Lines[0] = Line{}
+	board.Players[0].Wall[0][0] = true
 	board.LastMove.Count = 0
 	board.LastRound.Round = 0
 	if encoded(t, s) != before {

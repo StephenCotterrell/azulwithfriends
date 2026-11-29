@@ -6,7 +6,7 @@ import (
 )
 
 func TestBotAccountsForOverflowWhenScoringTheLastDraft(t *testing.T) {
-	s := State{Table: Table{Round: 3, Turn: 2, MarkerInCenter: true}, FirstSeat: 1}
+	s := State{Table: classicTable(3, 2, true), FirstSeat: 1}
 	s.Center = []string{"red", "red", "red"}
 	p := &s.Players[1]
 	p.Score = 10
@@ -19,12 +19,12 @@ func TestBotAccountsForOverflowWhenScoringTheLastDraft(t *testing.T) {
 }
 
 func TestBotDeniesOpponentAWinningReply(t *testing.T) {
-	s := State{Table: Table{Round: 5, Turn: 1, MarkerInCenter: true}, FirstSeat: 1}
+	s := State{Table: classicTable(5, 1, true), FirstSeat: 1}
 	s.Factories[0] = []string{"blue"}
 	s.Factories[1] = []string{"red"}
 	// Blue scores more immediately for us, but red lets the opponent finish.
 	s.Players[0].Wall[1][0] = true
-	s.Players[1].Wall[0] = [5]bool{true, true, false, true, true}
+	s.Players[1].Wall[0] = []bool{true, true, false, true, true}
 	intermediate, ok := s.BotMoveAtLevel(BotIntermediate)
 	if !ok || intermediate.Color != "blue" {
 		t.Fatalf("intermediate chose %+v, want to draft blue for its own wall", intermediate)
@@ -77,7 +77,7 @@ func TestBotPlaysThroughAFinishedGame(t *testing.T) {
 }
 
 func TestBotLevelChangesDraftPriorities(t *testing.T) {
-	s := State{Table: Table{Round: 2, Turn: 1, MarkerInCenter: true}}
+	s := State{Table: classicTable(2, 1, true)}
 	s.Factories[0] = []string{"blue"}
 	s.Factories[1] = []string{"red", "red"}
 	s.Players[0].Wall[1][0] = true // Blue on line 1 scores two wall points.
@@ -96,7 +96,7 @@ func TestBotLevelChangesDraftPriorities(t *testing.T) {
 }
 
 func TestNoobPrioritizesCompletionOverWaste(t *testing.T) {
-	s := State{Table: Table{Turn: 1}}
+	s := State{Table: classicTable(0, 1, false)}
 	s.Factories[0] = []string{"blue", "blue"}
 	s.Players[0].Wall[1][1] = true // Blue is unavailable on line 2.
 	// Line 1 completes with one overflow tile. Line 3 fits both tiles.
@@ -108,11 +108,11 @@ func TestNoobPrioritizesCompletionOverWaste(t *testing.T) {
 }
 
 func TestStrongerBotsFindAForcedWinThreeDraftsAhead(t *testing.T) {
-	s := State{Table: Table{Round: 5, Turn: 1, MarkerInCenter: true}}
+	s := State{Table: classicTable(5, 1, true)}
 	s.Factories[0], s.Factories[1], s.Factories[2] = []string{"blue"}, []string{"yellow"}, []string{"red"}
 	ours, theirs := &s.Players[0], &s.Players[1]
 	ours.Score, theirs.Score = 5, 11
-	ours.Wall[0] = [5]bool{true, true, false, true, true}
+	ours.Wall[0] = []bool{true, true, false, true, true}
 	ours.Lines[0] = Line{"red", 1} // This is the last round.
 	ours.Lines[2], theirs.Lines[2] = Line{"blue", 2}, Line{"yellow", 2}
 	theirs.Wall[1][2], theirs.Wall[2][2] = true, true
@@ -124,15 +124,15 @@ func TestStrongerBotsFindAForcedWinThreeDraftsAhead(t *testing.T) {
 		}
 		// Competitive takes blue now. Denying red first lets the bot win
 		// whatever the opponent does. Verify by playing out the real rules.
-		afterFirst := s
+		afterFirst := State{Table: s.PublicTable()}
 		apply(t, &afterFirst, 1, first)
 		canForceWin := true
 		for _, reply := range afterFirst.legalMoves() {
-			afterReply := afterFirst
+			afterReply := State{Table: afterFirst.PublicTable()}
 			apply(t, &afterReply, 2, reply)
 			canWin := false
 			for _, last := range afterReply.legalMoves() {
-				result := afterReply
+				result := State{Table: afterReply.PublicTable()}
 				apply(t, &result, 1, last)
 				if result.Finished && slices.Equal(result.Winners, []int{1}) {
 					canWin = true
@@ -147,5 +147,37 @@ func TestStrongerBotsFindAForcedWinThreeDraftsAhead(t *testing.T) {
 		if canForceWin != (level != BotCompetitive) {
 			t.Errorf("%s chose %+v, forced win = %v", level, first, canForceWin)
 		}
+	}
+}
+
+func TestVariantBotsCanCompleteTheLastLineFromTheLastFactory(t *testing.T) {
+	for _, size := range []int{4, 6, 7} {
+		s := State{Table: newTable(size)}
+		s.Round, s.Turn = 3, 1
+		color := colors[size-1]
+		s.Factories[size-1] = []string{color}
+		p := &s.Players[0]
+		for row := 0; row < size-1; row++ {
+			p.Wall[row][wallColumn(row, size-1, size)] = true
+		}
+		p.Lines[size-1] = Line{Color: color, Count: size - 1}
+		before := encoded(t, s)
+		want := Move{Source: size, Color: color, Row: size}
+		for _, level := range []BotLevel{BotNoob, BotBeginner, BotIntermediate, BotCompetitive, BotTactical, BotAdvanced, BotMaster} {
+			if move, ok := s.BotMoveAtLevel(level); !ok || move != want {
+				t.Errorf("size %d %s chose %+v, want %+v", size, level, move, want)
+			}
+			if before != encoded(t, s) {
+				t.Fatalf("size %d %s changed the live game", size, level)
+			}
+		}
+	}
+}
+
+func TestBotRejectsIncompleteWall(t *testing.T) {
+	s := newVariantWithSeed(7, [32]byte{1})
+	s.Players[s.Turn-1].Wall[6] = nil
+	if _, ok := s.BotMoveAtLevel(BotMaster); ok {
+		t.Fatal("bot offered a move from an incomplete wall")
 	}
 }

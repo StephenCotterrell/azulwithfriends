@@ -19,7 +19,13 @@ func TestRoomLinksAndInvalidRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(nil, dist, true)
-	for _, path := range []string{"/r/bad-link", "/r/bad-link/", "/room/quiet-blue-tile-table", "/room/quiet-blue-tile-table/"} {
+	for _, path := range []string{"/experimental", "/experimental/"} {
+		rec := sendRequest(handler, "GET", path, "", nil)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Room</title>") {
+			t.Errorf("GET %s: experimental entry did not serve the app shell", path)
+		}
+	}
+	for _, path := range []string{"/r/bad-link", "/r/bad-link/", "/room/quiet-blue-tile-table", "/room/quiet-blue-tile-table/", "/experimental/room/quiet-blue-tile-table", "/experimental/room/quiet-blue-tile-table/"} {
 		invite := sendRequest(handler, "GET", path, "", nil)
 		if invite.Code != 200 || !strings.Contains(invite.Body.String(), "<title>Room</title>") ||
 			invite.Header().Get("Referrer-Policy") != "no-referrer" || invite.Header().Get("X-Robots-Tag") != "noindex, nofollow" ||
@@ -27,7 +33,7 @@ func TestRoomLinksAndInvalidRequests(t *testing.T) {
 			t.Errorf("GET %s should serve the private link's shell without creating a guest", path)
 		}
 	}
-	for _, path := range []string{"/assets/missing.js", "/somewhere-else", "/api/rooms/not-a-uuid"} {
+	for _, path := range []string{"/assets/missing.js", "/somewhere-else", "/experimental/unknown", "/api/rooms/not-a-uuid"} {
 		rec := sendRequest(handler, "GET", path, "", nil)
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s: got %d", path, rec.Code)
@@ -93,6 +99,7 @@ func TestAnonymousRoomInvitation(t *testing.T) {
 	type view struct {
 		ID       string          `json:"id"`
 		Slug     string          `json:"slug"`
+		Variant  int             `json:"variant"`
 		Listed   bool            `json:"listed"`
 		Seats    []seat          `json:"seats"`
 		YourSeat int             `json:"yourSeat"`
@@ -103,7 +110,7 @@ func TestAnonymousRoomInvitation(t *testing.T) {
 		var v view
 		decoder := json.NewDecoder(rec.Body)
 		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&v); err != nil || rec.Code != status || v.YourSeat != yourSeat ||
+		if err := decoder.Decode(&v); err != nil || rec.Code != status || v.YourSeat != yourSeat || v.Variant != 5 ||
 			!roomIDPattern.MatchString(v.ID) || !roomSlugPattern.MatchString(v.Slug) || v.Listed ||
 			!slices.Equal(v.Seats, wantSeats) || string(v.Game) != "null" ||
 			rec.Header().Get("Cache-Control") != "no-store" {

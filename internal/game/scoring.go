@@ -39,9 +39,9 @@ func (s *State) tileWall(p *Player) RoundPoints {
 		if line.Count != row+1 {
 			continue
 		}
-		column := wallColumn(row, colorIndex(line.Color))
+		column := wallColumn(row, colorIndex(line.Color), len(p.Wall))
 		p.Wall[row][column] = true
-		points.Wall += placementScore(&p.Wall, row, column)
+		points.Wall += placementScore(p.Wall, row, column)
 		for range line.Count - 1 {
 			s.Discard = append(s.Discard, line.Color)
 		}
@@ -69,10 +69,10 @@ func colorIndex(color string) int {
 	panic("invalid tile in a completed pattern line")
 }
 
-func placementScore(wall *[5][5]bool, row, column int) int {
+func placementScore(wall [][]bool, row, column int) int {
 	count := func(dr, dc int) int {
 		n := 0
-		for r, c := row+dr, column+dc; r >= 0 && r < 5 && c >= 0 && c < 5 && wall[r][c]; r, c = r+dr, c+dc {
+		for r, c := row+dr, column+dc; r >= 0 && r < len(wall) && c >= 0 && c < len(wall[r]) && wall[r][c]; r, c = r+dr, c+dc {
 			n++
 		}
 		return n
@@ -87,25 +87,26 @@ func placementScore(wall *[5][5]bool, row, column int) int {
 }
 
 func (p *Player) wallBonus() Bonus {
-	var rows, columns, sets [5]int
+	size := len(p.Wall)
+	var rows, columns, sets [len(colors)]int
 	for r, row := range p.Wall {
 		for c, filled := range row {
 			if filled {
 				rows[r]++
 				columns[c]++
-				sets[(c-r+5)%5]++
+				sets[(c-r+size)%size]++
 			}
 		}
 	}
 	var bonus Bonus
-	for i := range rows {
-		if rows[i] == 5 {
+	for i := range size {
+		if rows[i] == size {
 			bonus.Rows += 2
 		}
-		if columns[i] == 5 {
+		if columns[i] == size {
 			bonus.Columns += 7
 		}
-		if sets[i] == 5 {
+		if sets[i] == size {
 			bonus.Colors += 10
 		}
 	}

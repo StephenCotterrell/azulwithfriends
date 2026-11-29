@@ -40,6 +40,9 @@ var matchHistoryMigration string
 //go:embed migrations/010_human_rematch.sql
 var humanRematchMigration string
 
+//go:embed migrations/011_room_variant.sql
+var roomVariantMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -84,6 +87,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{8, botRematchMigration},
 		{9, matchHistoryMigration},
 		{10, humanRematchMigration},
+		{11, roomVariantMigration},
 	} {
 		var applied bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
@@ -105,7 +109,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err := pool.Exec(ctx, `
 		SELECT p.id, p.display_name, s.token_hash, s.expires_at, r.id, r.game_revision, r.game_state, r.rematch_from_revision,
-		       r.slug, r.listed_at, seat.number, seat.is_bot, seat.bot_level, h.revision, h.events, proposal.attempt, proposal.offered_by, proposal.status, proposal.new_room_id
+		       r.slug, r.listed_at, r.variant, seat.number, seat.is_bot, seat.bot_level, h.revision, h.events, proposal.attempt, proposal.offered_by, proposal.status, proposal.new_room_id
 		FROM players p JOIN sessions s ON s.player_id = p.id
 		JOIN room_seats seat ON seat.player_id = p.id JOIN rooms r ON r.id = seat.room_id
 		LEFT JOIN room_history h ON h.room_id = r.id

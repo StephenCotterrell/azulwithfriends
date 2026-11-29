@@ -48,6 +48,7 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 	mux.HandleFunc("POST /api/session/guest", a.ensureGuestSession)
 	mux.HandleFunc("GET /api/me", a.me)
 	mux.HandleFunc("GET /api/lobby", a.lobby)
+	mux.HandleFunc("GET /api/experimental/resume", a.experimentalResume)
 	mux.HandleFunc("POST /api/solo-games", a.createSoloGame)
 	mux.HandleFunc("POST /api/rooms", a.saveRoom)
 	mux.HandleFunc("GET /api/rooms/{id}", a.getRoom)
@@ -68,6 +69,10 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 	mux.Handle("GET /room/{id}/{$}", files)
 	mux.Handle("GET /r/{id}", files)
 	mux.Handle("GET /r/{id}/{$}", files)
+	mux.Handle("GET /experimental", files)
+	mux.Handle("GET /experimental/{$}", files)
+	mux.Handle("GET /experimental/room/{id}", files)
+	mux.Handle("GET /experimental/room/{id}/{$}", files)
 	mux.Handle("GET /", files)
 	return mux
 }
@@ -80,7 +85,7 @@ func staticFiles(dir http.Dir) http.HandlerFunc {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		}
-		if name == "/" || isInvitation {
+		if name == "/" || name == "/experimental" || name == "/experimental/" || isInvitation {
 			name = "/index.html"
 		}
 		file, err := dir.Open(name)

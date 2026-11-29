@@ -162,7 +162,8 @@ func TestHistoryForGamesStartedBeforeRecording(t *testing.T) {
 		state := game.New()
 		state.Round, state.Turn, state.FirstSeat = 3, 1, 2
 		state.MarkerInCenter = false
-		state.Factories = [5][]string{{"red", "blue"}}
+		clear(state.Factories)
+		state.Factories[0] = []string{"red", "blue"}
 		if finished {
 			for turns := 0; !state.Finished; turns++ {
 				if turns > 600 {

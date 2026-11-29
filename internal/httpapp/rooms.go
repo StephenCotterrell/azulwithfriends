@@ -33,18 +33,33 @@ func (a *app) lobby(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "The lobby is temporarily unavailable. Please try again.")
 		return
 	}
-	preferred := r.Header.Get("X-Recent-Game")
-	if !roomSlugPattern.MatchString(preferred) {
-		preferred = ""
-	}
-	resumeGame, err := database.FindResumableGame(ctx, a.db, hash, preferred)
+	resumeGame, err := database.FindResumableGame(ctx, a.db, hash, preferredGame(r), false)
 	if err != nil {
 		slog.Error("resume game database request failed", "error", err)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Rooms      []database.LobbyRoom `json:"rooms"`
 		ResumeGame string               `json:"resumeGame,omitempty"`
-	}{rooms, resumeGame})
+	}{rooms, resumeGame.Slug})
+}
+
+func preferredGame(r *http.Request) string {
+	if preferred := r.Header.Get("X-Recent-Game"); roomSlugPattern.MatchString(preferred) {
+		return preferred
+	}
+	return ""
+}
+
+func (a *app) experimentalResume(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	resume, err := database.FindResumableGame(ctx, a.db, a.sessionHash(r), preferredGame(r), true)
+	if err != nil {
+		slog.Error("experimental resume database request failed", "error", err)
+		problem(w, http.StatusServiceUnavailable, "Your game could not be loaded. Please try again.")
+		return
+	}
+	writeJSON(w, http.StatusOK, resume)
 }
 
 func (a *app) getRoom(w http.ResponseWriter, r *http.Request) {
@@ -67,11 +82,13 @@ func (a *app) getRoom(w http.ResponseWriter, r *http.Request) {
 // after the seat and session have been committed together.
 func (a *app) saveRoom(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	option := "listed"
-	if id != "" {
-		option = "fromLobby"
+	var enabled, ok bool
+	var variant int
+	if id == "" {
+		enabled, variant, ok = a.readCreateOptions(w, r)
+	} else {
+		enabled, ok = a.readBoolOption(w, r, "fromLobby", false)
 	}
-	enabled, ok := a.readBoolOption(w, r, option, false)
 	if !ok {
 		return
 	}
@@ -91,7 +108,7 @@ func (a *app) saveRoom(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := http.StatusOK
 	if id == "" {
-		room, newSession, err = database.CreateRoom(ctx, a.db, session, enabled)
+		room, newSession, err = database.CreateRoom(ctx, a.db, session, enabled, variant)
 		status = http.StatusCreated
 	} else {
 		room, newSession, err = database.JoinRoom(ctx, a.db, id, session, enabled)
@@ -104,9 +121,59 @@ func (a *app) saveRoom(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, cookie)
 	}
 	if status == http.StatusCreated {
-		w.Header().Set("Location", "/room/"+room.Slug)
+		w.Header().Set("Location", roomLocation(room))
 	}
 	writeJSON(w, status, room)
+}
+
+func roomLocation(room database.Room) string {
+	if room.Variant != game.ClassicSize {
+		return "/experimental/room/" + room.Slug
+	}
+	return "/room/" + room.Slug
+}
+
+func readVariant(w http.ResponseWriter, raw json.RawMessage) (int, bool) {
+	if raw == nil {
+		return game.ClassicSize, true
+	}
+	var variant int
+	if json.Unmarshal(raw, &variant) != nil || !game.ValidVariant(variant) || variant == game.ClassicSize {
+		problem(w, http.StatusBadRequest, "Choose 4, 6 or 7 colors for an experimental game.")
+		return 0, false
+	}
+	return variant, true
+}
+
+func (a *app) readCreateOptions(w http.ResponseWriter, r *http.Request) (bool, int, bool) {
+	var input map[string]json.RawMessage
+	if !a.readJSON(w, r, &input) {
+		return false, 0, false
+	}
+	if input == nil {
+		problem(w, http.StatusBadRequest, "Send a JSON object with the room settings.")
+		return false, 0, false
+	}
+	for key := range input {
+		if key != "listed" && key != "variant" {
+			problem(w, http.StatusBadRequest, "Unknown room setting.")
+			return false, 0, false
+		}
+	}
+	variant, ok := readVariant(w, input["variant"])
+	if !ok {
+		return false, 0, false
+	}
+	var listed *bool
+	if raw := input["listed"]; raw != nil && (json.Unmarshal(raw, &listed) != nil || listed == nil) {
+		problem(w, http.StatusBadRequest, "Send a boolean listed field.")
+		return false, 0, false
+	}
+	if listed != nil && *listed && variant != game.ClassicSize {
+		problem(w, http.StatusBadRequest, database.ErrExperimentalListing.Error())
+		return false, 0, false
+	}
+	return listed != nil && *listed, variant, true
 }
 
 func (a *app) allowRoomWrite(w http.ResponseWriter) bool {
@@ -172,8 +239,8 @@ func (a *app) setRoomBot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, room)
 }
 
-// Each route takes a single boolean. An omitted option on create/join keeps
-// the original link-only behavior. Reject explicit nulls and unrelated keys.
+// The optional lobby flag on join defaults to joining by invitation.
+// The listing route requires an explicit boolean.
 func (a *app) readBoolOption(w http.ResponseWriter, r *http.Request, name string, required bool) (bool, bool) {
 	var input map[string]*bool
 	if !a.readJSON(w, r, &input) {
@@ -210,7 +277,7 @@ func roomError(w http.ResponseWriter, err error) {
 		problem(w, http.StatusConflict, "Both seats in this room are taken.")
 	case errors.Is(err, database.ErrNoSeat), errors.Is(err, database.ErrNotHost), errors.Is(err, database.ErrStartRequiresHost):
 		problem(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, database.ErrNotListed), errors.Is(err, database.ErrNeedPlayers), errors.Is(err, database.ErrNotStarted),
+	case errors.Is(err, database.ErrExperimentalListing), errors.Is(err, database.ErrExperimentalBot), errors.Is(err, database.ErrNotListed), errors.Is(err, database.ErrNeedPlayers), errors.Is(err, database.ErrNotStarted),
 		errors.Is(err, database.ErrStaleMove), errors.Is(err, database.ErrIllegalMove), errors.Is(err, database.ErrGameStarted),
 		errors.Is(err, database.ErrNeedBotGame), errors.Is(err, database.ErrRematchUnavailable), errors.Is(err, database.ErrStaleRematch),
 		errors.Is(err, database.ErrSoloStartConflict), errors.Is(err, database.ErrHumanRematchUnavailable):

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,8 +125,13 @@ func TestHostCanPlayABotToCompletion(t *testing.T) {
 		t.Fatalf("rematch did not create a playable first round: %+v", fresh)
 	}
 	for _, player := range fresh.Players {
-		if player.Score != 0 || player.Bonus != (game.Bonus{}) || player.Wall != ([5][5]bool{}) {
+		if player.Score != 0 || player.Bonus != (game.Bonus{}) {
 			t.Fatalf("rematch kept points or tiles from the previous game: %+v", player)
+		}
+		for _, row := range player.Wall {
+			if slices.Contains(row, true) {
+				t.Fatalf("rematch kept tiles on the wall: %+v", player.Wall)
+			}
 		}
 	}
 	openingMove := shortRowMove(fresh.LegalMoves)

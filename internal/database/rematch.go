@@ -78,7 +78,7 @@ func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessio
 	switch {
 	case !offeredByYou && (response == OfferRematch || response == AcceptRematch):
 		// Two players offering the same attempt concurrently have both agreed.
-		slug, err := createHumanRematch(ctx, tx, room.ID)
+		slug, err := createHumanRematch(ctx, tx, room)
 		if err != nil {
 			return Room{}, err
 		}
@@ -98,24 +98,27 @@ func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessio
 	return room, tx.Commit(ctx)
 }
 
-func createHumanRematch(ctx context.Context, tx pgx.Tx, previousRoomID string) (string, error) {
-	var room Room
-	if err := tx.QueryRow(ctx, "INSERT INTO rooms DEFAULT VALUES RETURNING id::text, slug").Scan(&room.ID, &room.Slug); err != nil {
+func createHumanRematch(ctx context.Context, tx pgx.Tx, previous Room) (string, error) {
+	room := Room{Variant: previous.Variant}
+	if err := tx.QueryRow(ctx, "INSERT INTO rooms (variant) VALUES ($1) RETURNING id::text, slug", room.Variant).Scan(&room.ID, &room.Slug); err != nil {
 		return "", err
 	}
 	seats, err := tx.Exec(ctx, `
 		INSERT INTO room_seats (room_id, number, player_id)
-		SELECT $1, number, player_id FROM room_seats WHERE room_id = $2 AND NOT is_bot`, room.ID, previousRoomID)
+		SELECT $1, number, player_id FROM room_seats WHERE room_id = $2 AND NOT is_bot`, room.ID, previous.ID)
 	if err != nil {
 		return "", err
 	}
 	if seats.RowsAffected() != roomCapacity {
 		return "", ErrHumanRematchUnavailable
 	}
-	if _, err := tx.Exec(ctx, "UPDATE room_rematches SET status = 'ready', new_room_id = $2 WHERE room_id = $1", previousRoomID, room.ID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE room_rematches SET status = 'ready', new_room_id = $2 WHERE room_id = $1", previous.ID, room.ID); err != nil {
 		return "", err
 	}
-	state := game.New()
+	state, err := game.NewWithVariant(room.Variant)
+	if err != nil {
+		return "", err
+	}
 	// This commits the new room, player seats, opening history and offer together.
 	_, err = commitGame(ctx, tx, roomSnapshot{room: room, state: &state}, false, historyWrite{})
 	return room.Slug, err

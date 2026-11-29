@@ -16,7 +16,7 @@ func TestHistoryAcrossWriterVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	seats := [2]database.RoomSession{guestSession(), guestSession()}
-	room, _, err := database.CreateRoom(ctx, pool, seats[0], false)
+	room, _, err := database.CreateRoom(ctx, pool, seats[0], false, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,14 +38,17 @@ func TestHistoryAcrossWriterVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE rooms SET game_revision = 2, game_state = $2::jsonb WHERE id = $1", room.ID, string(encoded)); err != nil {
+	if _, err := pool.Exec(ctx, "UPDATE rooms SET game_revision = 2, game_state = $2::jsonb - 'variant' WHERE id = $1", room.ID, string(encoded)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE room_history SET events = events #- '{0,table,variant}' WHERE room_id = $1 AND revision = 1", room.ID); err != nil {
 		t.Fatal(err)
 	}
 	gap, err := database.GetHistory(ctx, pool, room.ID, seats[1].NewHash)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gap.Revision != 2 || gap.Complete || len(gap.Events) != 2 || gap.Events[0].Kind != "opening" ||
+	if gap.Revision != 2 || gap.Complete || len(gap.Events) != 2 || gap.Events[0].Kind != "opening" || gap.Events[0].Table.Variant != 5 ||
 		gap.Events[1].Kind != "baseline" || !reflect.DeepEqual(gap.Events[1].Table, oldWriter.PublicTable()) {
 		t.Fatal("the old writer's move should appear as a gap with its actual committed board")
 	}

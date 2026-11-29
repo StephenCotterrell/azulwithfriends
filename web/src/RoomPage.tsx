@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, colors, inviteURL, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { GuestPanel } from "./GuestPanel";
 import { forgetRecoveredAttempt } from "./soloAttempt";
@@ -74,7 +74,7 @@ function CloseRoomDialog({ busy, error, onConfirm, onCancel }: {
   );
 }
 
-function InviteLink({ url }: { url: string }) {
+function InviteLink({ url, variant }: { url: string; variant?: ExperimentalVariant }) {
   const [notice, setNotice] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
@@ -91,7 +91,7 @@ function InviteLink({ url }: { url: string }) {
 
   return (
     <div className="invite">
-      <label className="field-label" htmlFor="invite-link">Invite link</label>
+      <label className="field-label" htmlFor="invite-link">Invite link{variant && ` · ${variant} × ${variant}`}</label>
       <input id="invite-link" type="text" value={url} ref={input} readOnly onFocus={event => event.target.select()} onBlur={() => setNotice("")} />
       <div className="actions">
         <button type="button" onClick={copy}>Copy invite link</button>
@@ -155,12 +155,13 @@ function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: () =
 function Seats({ room, pending, onBot, onStart, onRefresh }: {
   room: Room; pending: RoomAction | null; onBot: (setup: BotSetup) => void; onStart: () => void; onRefresh: () => void;
 }) {
+  const experimental = isExperimentalVariant(room.variant);
   return (
-    <section className="seats" aria-labelledby="players-heading">
+    <section className="seats" data-experimental={experimental || undefined} aria-labelledby="players-heading">
       <div className="seats-inner">
         <div className="roster-heading">
           <h2 id="players-heading">Players</h2>
-          <span className="roster-tiles" aria-hidden="true">{colors.map(color => <Ceramic key={color} color={color} />)}</span>
+          <span className="roster-tiles" aria-hidden="true">{colorsForVariant(room.variant).map(color => <Ceramic key={color} color={color} />)}</span>
           <button className="text-button" onClick={onRefresh} type="button" aria-label="Refresh room">Refresh</button>
         </div>
         <ol aria-label="Players">
@@ -173,14 +174,14 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
               <li key={number} className={seat ? "occupied-seat" : "open-seat"}>
                 <div className="seat-summary">
                   <span className="seat-number" aria-label={`Seat ${number}`}>{number}</span>
-                  <span className="seat-name">{seat ? (canEdit ? seat.displayName : seatName(seat)) : "Open seat"}</span>
+                  <span className="seat-name">{seat ? (canEdit && !experimental ? seat.displayName : seatName(seat)) : "Open seat"}</span>
                   {own && <span className="you">You</span>}
                   {canEdit && seat?.isBot && <button type="button" className="text-button seat-action" disabled={!!pending} onClick={() => onBot({ enabled: false })}>
                     {pending?.name === "bot" && !pending.body.enabled ? "Removing…" : "Remove bot"}
                   </button>}
                 </div>
-                {canEdit && !seat && <AddPlayer pending={pending} onAdd={() => onBot({ enabled: true, level: "noob" })} />}
-                {canEdit && seat?.isBot && (
+                {canEdit && !seat && (experimental ? <div className="seat-settings"><button type="button" className="secondary" disabled={!!pending} onClick={() => onBot({ enabled: true, level: "beginner" })}>Add Beginner bot</button></div> : <AddPlayer pending={pending} onAdd={() => onBot({ enabled: true, level: "noob" })} />)}
+                {canEdit && seat?.isBot && !experimental && (
                   <div className="seat-settings">
                     <label className="field-label" htmlFor="bot-level">Personality</label>
                     <select id="bot-level" value={level} disabled={!!pending} aria-describedby="bot-description"
@@ -196,7 +197,7 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
         </ol>
         {room.yourSeat === 1 && room.seats.length === 2 && (
           <div className="roster-start">
-            <button type="button" onClick={onStart} disabled={!!pending}>{pending?.name === "start" ? "Starting…" : "Start game"}</button>
+            <button type="button" onClick={onStart} disabled={!!pending}>{pending?.name === "start" ? "Starting…" : experimental ? `Start ${room.variant} × ${room.variant} game` : "Start game"}</button>
           </div>
         )}
       </div>
@@ -204,10 +205,12 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
   );
 }
 
-export function RoomPage({ id }: { id: string }) {
+export function RoomPage({ id, experimentalPath }: { id: string; experimentalPath: boolean }) {
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const [room, setRoom] = useState<Room | null>(null);
+  const variant = isExperimentalVariant(room?.variant) ? room.variant : undefined;
+  const sectionHome = (room ? variant !== undefined : experimentalPath) ? "/experimental" : "/";
   const [missing, setMissing] = useState(false);
   const [readError, setReadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -245,27 +248,27 @@ export function RoomPage({ id }: { id: string }) {
   const slug = room?.slug;
   const ownedSoloId = !embedded && room?.game && room.yourSeat === 1 && room.seats[1]?.isBot ? room.id : null;
   useEffect(() => {
-    if (ownedSoloId) forgetRecoveredAttempt(ownedSoloId);
-  }, [ownedSoloId]);
+    if (ownedSoloId) forgetRecoveredAttempt(ownedSoloId, variant !== undefined);
+  }, [ownedSoloId, variant]);
   const activeGameSlug = room?.yourSeat && room.game && !room.game.finished ? room.slug : null;
   useEffect(() => {
     if (!activeGameSlug) return;
     function rememberVisibleGame() {
-      if (activeGameSlug && roomPageVisible()) rememberGame(activeGameSlug);
+      if (activeGameSlug && roomPageVisible()) rememberGame(activeGameSlug, variant !== undefined);
     }
     rememberVisibleGame();
     document.addEventListener("visibilitychange", rememberVisibleGame);
     return () => document.removeEventListener("visibilitychange", rememberVisibleGame);
-  }, [activeGameSlug]);
+  }, [activeGameSlug, variant]);
 
   useEffect(() => {
     if (!slug) return;
-    document.title = `${roomName(slug)} · Azul with friends`;
-    const canonical = roomPath(slug);
+    document.title = `${roomName(slug)} · ${variant ? `${variant} × ${variant} · ` : ""}Azul with friends`;
+    const canonical = roomPath(slug, variant);
     if (window.location.pathname !== canonical) {
       window.history.replaceState(window.history.state, "", canonical + window.location.search + window.location.hash);
     }
-  }, [slug]);
+  }, [slug, variant]);
 
   useEffect(() => {
     if (pending || missing) return;
@@ -323,7 +326,7 @@ export function RoomPage({ id }: { id: string }) {
         if (request.signal.aborted) return;
         if (cause instanceof APIError && cause.status === 404) {
           if (uncertainWrite.current?.name === "close") {
-            window.location.replace("/");
+            window.location.replace(sectionHome);
             return;
           }
           setRoom(null);
@@ -353,7 +356,7 @@ export function RoomPage({ id }: { id: string }) {
       document.removeEventListener("prerenderingchange", resume);
       window.removeEventListener("online", resume);
     };
-  }, [path, embedded, pending, missing, revision]);
+  }, [path, embedded, pending, missing, revision, sectionHome]);
 
   async function act(action: RoomAction) {
     if (writing.current) return;
@@ -371,7 +374,7 @@ export function RoomPage({ id }: { id: string }) {
       if (action.name === "close") {
         const result = await postJSON<{ closed: boolean }>(`${action.roomPath}/close`);
         if (result.closed !== true) throw new Error("Checking whether the room closed…");
-        window.location.replace("/");
+        window.location.replace(sectionHome);
         return;
       }
       const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
@@ -404,7 +407,7 @@ export function RoomPage({ id }: { id: string }) {
   const closeRoomPath = host && bot && room?.game ? `/api/rooms/${encodeURIComponent(room.id)}` : null;
   const finishedBotGame = host && bot && room?.game?.finished ? room.game : null;
   const finishedHumanGame = seated && full && !bot && room?.game?.finished;
-  const roomLink = room ? inviteURL(room.slug) : "";
+  const roomLink = room ? inviteURL(room.slug, variant) : "";
   const title = missing ? "Room not found" : room ? roomName(room.slug) : "Room for two";
   let status = "";
   if (host && !full) status = room?.listed ? "Waiting for a second player." : "Invite a friend or add a bot to the open seat.";
@@ -417,16 +420,17 @@ export function RoomPage({ id }: { id: string }) {
     <main className={room?.game ? "room-page playing" : "room-page"}>
       <TilePatterns />
       <header className="room-header" data-keep-draft>
-        <a href="/" aria-label="Azul with friends home"><Ceramic color="blue" />Azul <em>with friends</em></a>
+        <a href={sectionHome} aria-label={sectionHome === "/experimental" ? "Experimental boards home" : "Azul with friends home"}><Ceramic color="blue" />Azul <em>with friends</em></a>
         <ThemeToggle />
         {room?.game && <button type="button" ref={more} id="table-more" className="secondary table-more" aria-haspopup="dialog"
           aria-expanded={menuOpen} aria-controls={menuOpen ? "table-actions" : undefined}
           onClick={() => setMenuOpen(true)}><TableIcon name="more" />More</button>}
       </header>
       {menuOpen && room?.game && <TableActions trigger={more} busy={!!pending || checkingMove} hints={draftHints} onHints={setDraftHints} onDone={closeMenu}
-        help={<PlayGuide />} settings={<div className="match-settings">
+        help={<PlayGuide variant={room.variant} />} settings={<div className="match-settings">
           <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
-          {!bot && <InviteLink url={roomLink} />}
+          {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
+          {!bot && <InviteLink url={roomLink} variant={variant} />}
           <GuestPanel onSaved={refresh} />
         </div>} onLeave={closeRoomPath ? () => { setMenuOpen(false); setActionError(""); setConfirmClose(true); } : undefined} />}
       {confirmClose && closeRoomPath && <CloseRoomDialog busy={pending?.name === "close"} error={readError || actionError}
@@ -454,21 +458,22 @@ export function RoomPage({ id }: { id: string }) {
           } : undefined} />
       </> : <div className="room-layout">
         <div className="room-content">
+          {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           <h1>{room ? <CopyRoomName key={room.slug} name={title} url={roomLink} /> : title}</h1>
-          {missing && <p className="intro">Check the invitation link or <a href="/">create a new room</a>.</p>}
+          {missing && <p className="intro">Check the invitation link or <a href={sectionHome}>create a new room</a>.</p>}
           {!missing && !room && !readError && <p role="status">Opening room…</p>}
           {room && <>
             {status && <p className="intro" role="status">{status}</p>}
             {seated ? <>
-              {!bot && <InviteLink url={roomLink} />}
-              {host && !full && <div className="listing-control">
+              {!bot && <InviteLink url={roomLink} variant={variant} />}
+              {host && !full && !variant && <div className="listing-control">
                 <label><input type="checkbox" checked={pending?.name === "listing" ? pending.body.listed : room.listed} disabled={!!pending}
                   onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
                 <p className="hint">Offer your open seat for one hour.</p>
               </div>}
               <GuestPanel onSaved={refresh} />
-            </> : full ? <a href="/">Create your own room</a> :
-              embedded ? <a href={roomPath(room.slug)} target="_blank" rel="noopener noreferrer">Open room</a> : retryJoin &&
+            </> : full ? <a href={sectionHome}>Create your own room</a> :
+              embedded ? <a href={roomPath(room.slug, variant)} target="_blank" rel="noopener noreferrer">Open room</a> : retryJoin &&
               <button type="button" onClick={() => void act({ name: "join" })} disabled={!!pending}>Retry joining</button>}
           </>}
           {paused && !readError && <p className="hint">Automatic updates paused. Refresh to see the latest players.</p>}

@@ -32,6 +32,9 @@ func (s State) BotMove() (Move, bool) {
 }
 
 func (s State) BotMoveAtLevel(level BotLevel) (Move, bool) {
+	if !s.Table.validBoard() {
+		return Move{}, false
+	}
 	position := State{Table: s.Table}
 	moves := position.legalMoves()
 	if len(moves) == 0 {
@@ -47,8 +50,8 @@ func (s State) BotMoveAtLevel(level BotLevel) (Move, bool) {
 	case BotAdvanced:
 		return position.searchDraft(moves, 5, 60_000), true
 	case BotMaster:
-		// A round starts with at most 20 colored tiles, one per draft at minimum.
-		return position.searchDraft(moves, 20, 150_000), true
+		// Each factory opens with four tiles, and every draft takes at least one.
+		return position.searchDraft(moves, len(position.Factories)*4, 150_000), true
 	default:
 		return Move{}, false
 	}
@@ -88,10 +91,16 @@ func (s *State) simpleDraft(level BotLevel, moves []Move) Move {
 }
 
 func (s State) simulateDraft(m Move) State {
-	// take replaces the source. Cap the two slices a draft can append to so
-	// siblings and the live table keep independent contents.
+	// A draft replaces a factory or the center and may change one pattern line.
+	// Keep those writes and any appended tiles private to this branch.
+	if m.Source != 0 {
+		s.Factories = slices.Clone(s.Factories)
+	}
 	s.Center = slices.Clip(s.Center)
 	p := &s.Players[s.Turn-1]
+	if m.Row != 0 {
+		p.Lines = slices.Clone(p.Lines)
+	}
 	p.Floor = slices.Clip(p.Floor)
 	s.Discard = nil
 	s.applyDraft(m)
@@ -105,14 +114,27 @@ type boardProjection struct {
 }
 
 func projectBoard(p Player) boardProjection {
+	// Scoring writes to both the lines and the wall. One private work area
+	// avoids allocating a separate slice for every row at every search node.
+	var lines [len(colors)]Line
+	var wall [len(colors)][]bool
+	var cells [len(colors)][len(colors)]bool
+	size := len(p.Wall)
+	copy(lines[:size], p.Lines)
+	for i, row := range p.Wall {
+		wall[i] = cells[i][:size]
+		copy(wall[i], row)
+	}
+	p.Lines = lines[:size]
+	p.Wall = wall[:size]
 	var round State
 	round.tileWall(&p)
 	bonus := p.wallBonus()
 	projected := boardProjection{score: p.Score + bonus.total(), rowBonus: bonus.Rows}
 	for row, line := range p.Lines {
 		if line.Count > 0 {
-			column := wallColumn(row, colorIndex(line.Color))
-			points := placementScore(&p.Wall, row, column)
+			column := wallColumn(row, colorIndex(line.Color), len(p.Wall))
+			points := placementScore(p.Wall, row, column)
 			filled := float64(line.Count) / float64(row+1)
 			// Give partial lines some credit for their eventual placement.
 			projected.progress += 0.5 * filled * float64(points)

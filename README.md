@@ -22,6 +22,18 @@ Go validates each draft against the current turn and board revision, then commit
 
 In a waiting room, the host can add an AI to the open seat and set its personality before starting. The **First-timer** personality looks for a line it can finish. **Beginner** tries to place larger groups. **Intermediate** evaluates its own projected score and unfinished lines. **Competitive** also considers the opponent’s strongest immediate reply and plays like the original bot. **Tactical**, **Advanced**, and **Master** search progressively further through the visible drafts, with Master able to play out the rest of a round when its search budget allows. All seven use the public table. The personalities and setup flow are adapted from [Dom Wilson’s Tiles](https://domwil.co.uk/games/tiles/). The deeper searches use the iterative deepening and alpha-beta pruning described in [his AI write-up](https://domwil.co.uk/posts/azul-ai/).
 
+## Experimental boards
+
+Classic uses five colors. To try a different size, open **Experimental** from the lobby, or visit `/experimental`. Choose a size there, then invite a friend to a private game or play against Beginner. An invitation, saved game, replay and rematch all use the original room’s size. Experimental rooms are link-only.
+
+| Board | Colors | Tiles in bag at setup | Factories | Tiles in a full deal |
+| --- | --- | ---: | ---: | ---: |
+| 4 × 4 | Blue, yellow, red, black | 80 | 4 | 16 |
+| 6 × 6 | Classic’s five plus green | 120 | 6 | 24 |
+| 7 × 7 | Classic’s five plus green and purple | 140 | 7 | 28 |
+
+Each color starts with 20 tiles. Each factory receives up to four, with discarded tiles returned to the bag and shuffled when needed. On an N-color board, pattern lines hold one through N tiles. Each successive wall row shifts the colors one place to the right. The usual adjacency scoring, first-player marker, and seven floor penalties apply. The round in which either player completes a horizontal wall row ends the game. Each full row earns 2 bonus points, each full column 7 and all N wall tiles of one color 10. Ties go to the player with more complete horizontal rows, then to a shared win.
+
 ## Run locally
 
 Use Go 1.26 or later, Node 24 or later, and a local PostgreSQL server. These commands assume your OS user can create and connect to a local database. Run them from the repository root.

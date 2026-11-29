@@ -86,7 +86,7 @@ func TestUpgradePreservesExistingGuest(t *testing.T) {
 	if err != nil || started.Game == nil || started.Game.Revision != 1 {
 		t.Fatalf("start game in an existing room: %+v, %v", started, err)
 	}
-	room, created, err := database.CreateRoom(ctx, pool, session, false)
+	room, created, err := database.CreateRoom(ctx, pool, session, false, 5)
 	if err != nil || created || room.YourSeat != 1 || room.Seats[0].DisplayName != "Robin" {
 		t.Fatalf("create with original session = %+v, new session %t, %v", room, created, err)
 	}
@@ -100,10 +100,10 @@ func TestConcurrentClaimsLeaveTwoPlayersAndTwoSeats(t *testing.T) {
 	}
 	invalid := guestSession()
 	invalid.NewHash = []byte{0}
-	if _, _, err := database.CreateRoom(ctx, pool, invalid, false); err == nil {
+	if _, _, err := database.CreateRoom(ctx, pool, invalid, false, 5); err == nil {
 		t.Fatal("expected the session constraint to roll back an incomplete room")
 	}
-	host, created, err := database.CreateRoom(ctx, pool, guestSession(), false)
+	host, created, err := database.CreateRoom(ctx, pool, guestSession(), false, 5)
 	if err != nil || !created || host.YourSeat != 1 || host.Seats[0].DisplayName != "Player 1" {
 		t.Fatalf("create = %+v, new session %t, %v", host, created, err)
 	}

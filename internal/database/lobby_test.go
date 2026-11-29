@@ -35,7 +35,7 @@ func TestLobbyMigrationKeepsActiveGameAndLegacyWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, "INSERT INTO rooms (game_revision, game_state) VALUES (12, $1::jsonb) RETURNING id::text", string(state)).Scan(&id); err != nil {
+	if err := pool.QueryRow(ctx, "INSERT INTO rooms (game_revision, game_state) VALUES (12, $1::jsonb - 'variant') RETURNING id::text", string(state)).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	for i, s := range seats {
@@ -55,7 +55,7 @@ func TestLobbyMigrationKeepsActiveGameAndLegacyWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	slugPattern := regexp.MustCompile(`^[a-z]{1,8}(-[a-z]{1,8}){3}$`)
-	if room.Listed || !slugPattern.MatchString(room.Slug) || room.ID != id || room.YourSeat != 1 || room.Game.Revision != 12 {
+	if room.Listed || !slugPattern.MatchString(room.Slug) || room.ID != id || room.YourSeat != 1 || room.Game.Revision != 12 || room.Variant != 5 || room.Game.Variant != 5 {
 		t.Fatalf("unexpected migrated room %+v", room)
 	}
 	moved, err := database.PlayMove(ctx, pool, room.Slug, seats[room.Game.Turn-1].NewHash, 12, room.Game.LegalMoves[0])
@@ -83,7 +83,7 @@ func TestLobbyExpiryAndRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := guestSession()
-	room, _, err := database.CreateRoom(ctx, pool, host, true)
+	room, _, err := database.CreateRoom(ctx, pool, host, true, 5)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -102,6 +102,9 @@ func TestHumanRematchThroughHTTP(t *testing.T) {
 	}
 	for seat, cookie := range players {
 		room := readGameRoom(t, sendRequest(handler, "GET", newURL, "", cookie))
+		if room.Variant != 5 || oldRoom.Variant != 5 {
+			t.Fatalf("classic rematch linked boards of sizes %d and %d", oldRoom.Variant, room.Variant)
+		}
 		if room.Listed || room.YourSeat != seat+1 || room.Game == nil || room.Game.Finished ||
 			room.Game.Round != 1 || room.Game.Revision != 1 || room.Game.MatchID == position.MatchID || room.HumanRematch != nil {
 			t.Fatalf("unexpected new match for seat %d: %+v", seat+1, room)
