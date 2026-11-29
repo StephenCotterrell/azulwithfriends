@@ -104,7 +104,7 @@ function PlayerBoard({ player, anticipatedScore, seat, own, name, selected, prev
       const label = tile === "first" ? "first-player marker" : tile ?? "empty";
       return <li key={index}>
         <span className="sr-only">Floor space {index + 1}, {preview && "preview of "}{label}, minus {cost}</span>
-        <Ceramic color={tile} preview={preview} /><span className="floor-cost" aria-hidden="true">−<wbr />{cost}</span>
+        <Ceramic color={tile} preview={preview} /><span className="floor-cost" aria-hidden="true">{`−${cost}`}</span>
       </li>;
     })}</ol>;
   return <section className={`player-board${own ? " own" : ""}${compact ? " compact" : ""}`} aria-label={`${name}, seat ${seat}${compact ? ", opponent board" : ""}`}>
@@ -246,6 +246,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     const seat = room.seats.find(player => player.number === number);
     return seat ? seatName(seat) : `Player ${number}`;
   };
+  const humanMatch = room.seats.length === 2 && room.seats.every(seat => !seat.isBot);
   const yourTurn = !game.finished && game.turn === room.yourSeat;
   const locked = busy || networkPaused;
   const active = yourTurn && !locked;
@@ -356,7 +357,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
         onClick={event => openReview(event.currentTarget, false)}><TableIcon name="history" />History</button>}
     </div>}
     <span id="draft-selection" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionStatus}</span>
-    <div className={game.finished ? "finished-table" : "match-layout"}>
+    <div className={game.finished ? "finished-table" : humanMatch ? "match-layout human-match" : "match-layout"}>
       {!game.finished && <aside ref={opponent} className="opponent-overview" aria-label="Opponent overview">
         {renderBoard(3 - room.yourSeat, true)}
       </aside>}
