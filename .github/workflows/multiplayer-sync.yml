@@ -1,0 +1,56 @@
+name: Multiplayer board updates
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - web/src/RoomPage.tsx
+      - web/src/GameTable.tsx
+      - web/src/api.ts
+      - internal/httpapp/**
+      - internal/database/**
+      - qa/render/multiplayer-sync.mjs
+      - .github/workflows/multiplayer-sync.yml
+
+permissions:
+  contents: read
+
+jobs:
+  two-players:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+      options: --user 1001 --shm-size=1g
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:test@postgres:5432/postgres?sslmode=disable
+      DATABASE_URL_UNPOOLED: postgres://postgres:test@postgres:5432/postgres?sslmode=disable
+      ALLOW_INSECURE_COOKIES: 'true'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build and play a private Classic match in each browser
+        shell: bash
+        run: |
+          npm ci --prefix web
+          npm --prefix web run build
+          npm ci --prefix qa/render
+          go build -buildvcs=false -o "$RUNNER_TEMP/azul-server" ./cmd/server
+          "$RUNNER_TEMP/azul-server" migrate
+          "$RUNNER_TEMP/azul-server" &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
+          node qa/render/multiplayer-sync.mjs

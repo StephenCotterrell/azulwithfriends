@@ -293,15 +293,24 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       window.clearTimeout(timer);
       controller?.abort();
     }
+    // A restored or embedded view may resume timers without delivering the
+    // corresponding visibilitychange. Keep one local wake-up, with no network
+    // reads or automatic seat claims while hidden.
+    const idlePollMs = 7000;
+    function waitWhileHidden() {
+      if (roomPageVisible()) return false;
+      timer = window.setTimeout(resume, idlePollMs);
+      return true;
+    }
     async function read() {
-      if (!roomPageVisible() || writing.current) return;
+      if (writing.current || waitWhileHidden()) return;
       const request = new AbortController();
       controller = currentRead.current = request;
       try {
         const uncertain = uncertainWrite.current;
         const lookup = uncertain?.name === "close" ? uncertain.roomPath : path;
         const snapshot = await requestJSON<Room>(lookup, { signal: request.signal });
-        if (request.signal.aborted || !roomPageVisible()) return;
+        if (request.signal.aborted || waitWhileHidden()) return;
         setRoom(snapshot);
         setReadError("");
         if (uncertain) {
@@ -331,7 +340,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           setPaused(true);
           return;
         }
-        let delay = snapshot.seats.length === 2 && Date.now() < deadline ? 3500 : 7000;
+        let delay = snapshot.seats.length === 2 && Date.now() < deadline ? 3500 : idlePollMs;
         if (snapshot.listed && !snapshot.game && Date.now() >= deadline) delay = 20000;
         if (finishedHumanGame) delay = Date.now() < deadline ? 2000 : 7000;
         else if (snapshot.game) delay = snapshot.game.turn === snapshot.yourSeat ? 12000 : 2000;
@@ -355,7 +364,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     }
     function resume() {
       stop();
-      if (!roomPageVisible()) return;
+      if (waitWhileHidden()) return;
       deadline = Date.now() + 5 * 60 * 1000;
       setPaused(false);
       void read();
@@ -363,11 +372,15 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     resume();
     document.addEventListener("visibilitychange", resume);
     document.addEventListener("prerenderingchange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
     window.addEventListener("online", resume);
     return () => {
       stop();
       document.removeEventListener("visibilitychange", resume);
       document.removeEventListener("prerenderingchange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
       window.removeEventListener("online", resume);
     };
   }, [path, embedded, pending, missing, revision, sectionHome]);
