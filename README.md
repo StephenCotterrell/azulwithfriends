@@ -75,6 +75,8 @@ npm --prefix web run build
 
 Use a dedicated test database. The PostgreSQL integration test creates a temporary schema. The CI workflow also builds the production Docker image, runs its migration command and checks its HTTP endpoints.
 
+For screenshots of the production frontend across phone, tablet and desktop sizes, run the [responsive render audit](qa/render/README.md). It uses synthetic games and can also be started manually in GitHub Actions.
+
 ## Deploy
 
 The production service is defined in `.railway/railway.ts`. After linking the Railway CLI to the existing project, run `npm ci` at the repository root and `railway config plan --environment production` to review configuration changes. Apply the reviewed configuration with `railway config apply --environment production`. GitHub pushes to `master` deploy application code.

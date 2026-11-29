@@ -393,7 +393,7 @@
   .playing .game-table { display: contents; }
   .playing .room-header { grid-column: 1; grid-row: 1; padding-right: 8px; }
   .playing .game-heading { grid-column: 2; grid-row: 1; border-bottom: 1px solid var(--border); }
-  .playing :is(.match-layout, .finished-table, .compact-recap, .update-notice, .game-error, .read-error) { grid-column: 1 / -1; }
+  .playing :is(.match-layout, .finished-table, .update-notice, .game-error, .read-error) { grid-column: 1 / -1; }
   .playing .match-layout, .playing .finished-table { margin-top: 4px; }
   .match-layout .boards .own { --tile-size: clamp(17px, 3vw, 22px); gap: 1px 5px; padding-block: 2px; }
   .match-layout .own .board-header h2, .match-layout .own .points strong { font-size: 1rem; }

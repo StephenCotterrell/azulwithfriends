@@ -1,0 +1,11 @@
+{
+  "name": "azul-render-audit",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}
