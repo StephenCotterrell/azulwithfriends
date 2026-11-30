@@ -167,14 +167,15 @@ func TestSeatedRefreshSettlesOverdueClock(t *testing.T) {
 	for _, player := range []*http.Cookie{host, guest} {
 		go func() { replies <- sendRequest(handler, "GET", api, "", player) }()
 	}
+	var finished *database.RoomGame
 	for range 2 {
-		finished := readGameRoom(t, <-replies).Game
+		finished = readGameRoom(t, <-replies).Game
 		if finished == nil || !finished.Finished || finished.Revision != opening.Revision+1 || finished.TimedOutSeat != opening.Turn || finished.Clock == nil || finished.Clock.Deadline != nil {
 			t.Fatalf("seated reader received stale or duplicate result: %+v", finished)
 		}
-		history := getHistory(t, handler, api, host, finished)
-		if len(history.Events) != 2 || history.Events[1].Kind != "timeout" {
-			t.Fatal("concurrent reads must record exactly one timeout after opening")
-		}
+	}
+	history := getHistory(t, handler, api, host, finished)
+	if len(history.Events) != 2 || history.Events[1].Kind != "timeout" {
+		t.Fatal("concurrent reads must record exactly one timeout after opening")
 	}
 }
