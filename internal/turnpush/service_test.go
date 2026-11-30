@@ -101,7 +101,7 @@ func TestHTTPHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := httpapp.WithTurnAlerts(pool, t.TempDir(), false, service)
+	app := httpapp.WithWorkers(pool, t.TempDir(), false, service, nil)
 	call := func(method, path string, body any, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		data, err := json.Marshal(body)

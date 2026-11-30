@@ -94,6 +94,7 @@ func (a *app) startGame(w http.ResponseWriter, r *http.Request) {
 		roomError(w, err)
 		return
 	}
+	a.wakeClockWorker(room)
 	writeJSON(w, http.StatusOK, room)
 }
 
@@ -170,5 +171,6 @@ func (a *app) playMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.push.AfterMove(room, started)
+	a.wakeClockWorker(room)
 	writeJSON(w, http.StatusOK, room)
 }

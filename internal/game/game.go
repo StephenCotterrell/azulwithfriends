@@ -59,6 +59,7 @@ type Table struct {
 	Round          int          `json:"round"`
 	Turn           int          `json:"turn"`
 	Finished       bool         `json:"finished"`
+	TimedOutSeat   int          `json:"timedOutSeat,omitempty"`
 	Factories      [][]string   `json:"factories"`
 	Center         []string     `json:"center"`
 	MarkerInCenter bool         `json:"markerInCenter"`

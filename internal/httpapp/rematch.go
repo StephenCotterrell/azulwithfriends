@@ -39,5 +39,8 @@ func (a *app) respondToRematch(w http.ResponseWriter, r *http.Request) {
 		roomError(w, err)
 		return
 	}
+	if room.HumanRematch != nil && room.HumanRematch.Status == "ready" {
+		a.wakeClockWorker(room)
+	}
 	writeJSON(w, http.StatusOK, room)
 }

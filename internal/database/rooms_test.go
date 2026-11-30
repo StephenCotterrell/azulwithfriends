@@ -2,13 +2,16 @@ package database_test
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
+	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -76,19 +79,71 @@ func TestUpgradePreservesExistingGuest(t *testing.T) {
 		t.Fatalf("guest after upgrade = %+v, %v; want %+v", after, err, before)
 	}
 	existing, err := database.GetRoom(ctx, pool, oldRoomID, session.ExistingHash)
-	if err != nil || existing.Game != nil || existing.YourSeat != 1 || existing.Seats[0].DisplayName != "Robin" {
+	if err != nil || existing.Game != nil || existing.ClockRules != nil || existing.YourSeat != 1 || existing.Seats[0].DisplayName != "Robin" {
 		t.Fatalf("old invitation after upgrade = %+v, error %v", existing, err)
 	}
 	if _, _, err := database.JoinRoom(ctx, pool, oldRoomID, guestSession(), false); err != nil {
 		t.Fatal(err)
 	}
 	started, err := database.StartGame(ctx, pool, oldRoomID, session.ExistingHash)
-	if err != nil || started.Game == nil || started.Game.Revision != 1 {
+	if err != nil || started.Game == nil || started.ClockRules != nil || started.Game.Clock != nil || started.Game.Revision != 1 {
 		t.Fatalf("start game in an existing room: %+v, %v", started, err)
 	}
-	room, created, err := database.CreateRoom(ctx, pool, session, false, 5)
+	room, created, err := database.CreateRoom(ctx, pool, session, database.RoomOptions{Variant: 5})
 	if err != nil || created || room.YourSeat != 1 || room.Seats[0].DisplayName != "Robin" {
 		t.Fatalf("create with original session = %+v, new session %t, %v", room, created, err)
+	}
+}
+
+func TestClockUpgradePreservesRunningGame(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+
+	// Recreate the schema immediately before clocks, then seed a real draft.
+	if _, err := pool.Exec(ctx, "CREATE TABLE schema_migrations(version integer PRIMARY KEY); INSERT INTO schema_migrations VALUES (13)", pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	state := game.New()
+	if err := state.Apply(state.Turn, state.View().LegalMoves[0]); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := pool.QueryRow(ctx, "INSERT INTO rooms(game_revision, game_state) VALUES (2, $1::jsonb) RETURNING id::text", string(encoded)).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	sessions := [2]database.RoomSession{guestSession(), guestSession()}
+	for seat, session := range sessions {
+		player, err := database.CreatePlayer(ctx, pool, session.NewHash, "", session.ExpiresAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "INSERT INTO room_seats(room_id, number, player_id) VALUES ($1, $2, $3)", id, seat+1, player.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := pool.Exec(ctx, "DELETE FROM schema_migrations WHERE version = 13"); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	hash := sessions[state.Turn-1].NewHash
+	room, err := database.GetRoom(ctx, pool, id, hash)
+	if err != nil || room.ClockRules != nil || room.Game == nil || room.Game.Clock != nil ||
+		room.Game.Revision != 2 || !reflect.DeepEqual(room.Game.View, state.View()) {
+		t.Fatalf("migration changed existing game: %+v, error %v", room, err)
+	}
+	next, err := database.PlayMove(ctx, pool, id, hash, 2, room.Game.LegalMoves[0])
+	if err != nil || next.Game == nil || next.Game.Revision != 3 || next.Game.Clock != nil {
+		t.Fatalf("untimed game could not continue: %+v, error %v", next, err)
 	}
 }
 
@@ -100,10 +155,10 @@ func TestConcurrentClaimsLeaveTwoPlayersAndTwoSeats(t *testing.T) {
 	}
 	invalid := guestSession()
 	invalid.NewHash = []byte{0}
-	if _, _, err := database.CreateRoom(ctx, pool, invalid, false, 5); err == nil {
+	if _, _, err := database.CreateRoom(ctx, pool, invalid, database.RoomOptions{Variant: 5}); err == nil {
 		t.Fatal("expected the session constraint to roll back an incomplete room")
 	}
-	host, created, err := database.CreateRoom(ctx, pool, guestSession(), false, 5)
+	host, created, err := database.CreateRoom(ctx, pool, guestSession(), database.RoomOptions{Variant: 5})
 	if err != nil || !created || host.YourSeat != 1 || host.Seats[0].DisplayName != "Player 1" {
 		t.Fatalf("create = %+v, new session %t, %v", host, created, err)
 	}

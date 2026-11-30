@@ -33,6 +33,9 @@ func SetRoomBot(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	if room.Game != nil {
 		return Room{}, ErrGameStarted
 	}
+	if enabled && room.ClockRules != nil {
+		return Room{}, ErrClockPrivate
+	}
 	if enabled && level != "" && !level.AvailableForVariant(room.Variant) {
 		return Room{}, ErrExperimentalBot
 	}
@@ -63,7 +66,7 @@ func SetRoomBot(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 		return Room{}, err
 	}
 	// Removing a bot also restores an unexpired public listing.
-	room, err = GetRoom(ctx, tx, key, sessionHash)
+	room, err = readPublicRoom(ctx, tx, key, sessionHash)
 	if err != nil {
 		return Room{}, err
 	}

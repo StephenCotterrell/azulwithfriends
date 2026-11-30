@@ -99,8 +99,8 @@ func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessio
 }
 
 func createHumanRematch(ctx context.Context, tx pgx.Tx, previous Room) (string, error) {
-	room := Room{Variant: previous.Variant}
-	if err := tx.QueryRow(ctx, "INSERT INTO rooms (variant) VALUES ($1) RETURNING id::text, slug", room.Variant).Scan(&room.ID, &room.Slug); err != nil {
+	room, err := insertRoom(ctx, tx, RoomOptions{Variant: previous.Variant, ClockRules: previous.ClockRules})
+	if err != nil {
 		return "", err
 	}
 	seats, err := tx.Exec(ctx, `
