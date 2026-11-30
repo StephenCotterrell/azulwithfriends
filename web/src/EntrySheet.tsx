@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { BotUndoPicker } from "./BotUndoPicker";
 import { Ceramic } from "./Ceramic";
-import { botPersonalities, type BotLevel, type Color } from "./api";
+import { botPersonalities, type BotLevel, type BotUndoMode, type Color } from "./api";
+import type { SoloAttempt } from "./soloAttempt";
 
 export type EntryChoice = { mode: "create" | "solo"; trigger: HTMLButtonElement };
 
@@ -8,20 +10,21 @@ type Props = {
   choice: EntryChoice;
   busy: boolean;
   error: string;
-  pendingLevel: BotLevel | undefined;
+  pendingAttempt?: SoloAttempt;
   onClose: () => void;
   onCreate: (listed: boolean) => void;
-  onSolo: (level: BotLevel) => void;
+  onSolo: (level: BotLevel, undoMode: BotUndoMode) => void;
 };
 
 const levels = Object.keys(botPersonalities) as BotLevel[];
 const swatches: Color[] = ["blue", "white", "yellow", "red", "black", "yellow", "blue"];
 
-export function EntrySheet({ choice, busy, error, pendingLevel, onClose, onCreate, onSolo }: Props) {
+export function EntrySheet({ choice, busy, error, pendingAttempt, onClose, onCreate, onSolo }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [listed, setListed] = useState(false);
-  const [level, setLevel] = useState<BotLevel>(pendingLevel ?? "beginner");
+  const [level, setLevel] = useState<BotLevel>(pendingAttempt?.level ?? "beginner");
+  const [undoMode, setUndoMode] = useState<BotUndoMode>(pendingAttempt?.undoMode ?? "off");
   const picking = choice.mode === "solo";
 
   useLayoutEffect(() => {
@@ -45,7 +48,7 @@ export function EntrySheet({ choice, busy, error, pendingLevel, onClose, onCreat
     }}>
     <form onSubmit={event => {
       event.preventDefault();
-      if (picking) onSolo(level);
+      if (picking) onSolo(level, undoMode);
       else onCreate(listed);
     }}>
       <div className="entry-sheet-head">
@@ -54,7 +57,7 @@ export function EntrySheet({ choice, busy, error, pendingLevel, onClose, onCreat
       </div>
       <p id="entry-sheet-intro">{picking ? "Pick the playing style you want to face." : "Who can take the second seat?"}</p>
       <div className="entry-options-scroll">
-        <fieldset className={picking ? "entry-options opponents" : "entry-options"} disabled={busy || (picking && Boolean(pendingLevel))}>
+        <fieldset className={picking ? "entry-options opponents" : "entry-options"} disabled={busy || (picking && Boolean(pendingAttempt))}>
           <legend className="sr-only">{picking ? "Computer opponent" : "Room visibility"}</legend>
           {picking ? levels.map((key, i) => <label key={key} className="entry-option">
             <Ceramic color={swatches[i % swatches.length]} />
@@ -72,9 +75,10 @@ export function EntrySheet({ choice, busy, error, pendingLevel, onClose, onCreat
           </>}
         </fieldset>
       </div>
+      {picking && <BotUndoPicker value={undoMode} disabled={busy || !!pendingAttempt} onChange={setUndoMode} />}
       {error && <p className="error" role="alert">{error}</p>}
       <button type="submit" className="entry-submit" disabled={busy}>
-        {picking ? (busy ? "Starting game…" : `${pendingLevel ? "Retry" : "Start"} against ${botPersonalities[level].name}`)
+        {picking ? (busy ? "Starting game…" : `${pendingAttempt ? "Retry" : "Start"} against ${botPersonalities[level].name}`)
           : (busy ? "Creating game…" : listed ? "Create public game" : "Create private game")}
       </button>
     </form>

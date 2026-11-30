@@ -23,7 +23,7 @@ func TestHistoryAcrossWriterVersions(t *testing.T) {
 	if _, _, err := database.JoinRoom(ctx, pool, room.ID, seats[1], false); err != nil {
 		t.Fatal(err)
 	}
-	room, err = database.StartGame(ctx, pool, room.ID, seats[0].NewHash)
+	room, err = database.StartGame(ctx, pool, room.ID, seats[0].NewHash, database.UndoOff)
 	if err != nil {
 		t.Fatal(err)
 	}
