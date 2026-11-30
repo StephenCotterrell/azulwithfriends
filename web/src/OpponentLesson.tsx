@@ -75,7 +75,7 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
     revealFromKeyboard.current = null;
     const selector = step === "done" ? "[data-practice-result], .practice-result button" :
       step === "opponent" || step === "last-turn" ? ".practice-next" :
-      step === "guide-pick" || step === "free-pick" ? ".supply button:enabled:not([tabindex='-1'])" :
+      step === "free-pick" ? ".supply button:enabled:not([tabindex='-1'])" :
       ".own [data-row]:enabled";
     revealLessonControls(page.current, selector, keyboard);
   }, [step]);
@@ -102,10 +102,12 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
       advance("last-turn", clicks === 0);
     }
   }
-  function replay(keyboard: boolean) {
+  function replay() {
     select(null);
     setReply(null);
-    advance("guide-pick", keyboard);
+    setStep("guide-pick");
+    window.scrollTo(0, 0);
+    page.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }
 
   const instructions: Record<Step, [string, string]> = {
@@ -170,7 +172,7 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
     </div>
     {done && <footer className="lesson-finish">
       <div className="lesson-actions">
-        <button className="secondary" type="button" onClick={event => replay(event.detail === 0)}>Replay practice</button>
+        <button className="secondary" type="button" onClick={replay}>Replay practice</button>
         <button className="text-button" type="button" onClick={onBack}>Back to round 1</button>
       </div>
     </footer>}
