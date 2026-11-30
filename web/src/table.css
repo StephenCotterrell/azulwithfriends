@@ -14,6 +14,10 @@
 .turn { display: inline-flex; max-width: 100%; gap: 9px; align-items: center; overflow-wrap: anywhere; font-size: 1rem; font-weight: 650; margin: 0; }
 .turn i { width: 10px; height: 10px; border-radius: 50%; background: var(--turn-waiting); flex-shrink: 0; }
 .turn .active { background: var(--turn-active); box-shadow: 0 0 0 4px var(--selected); }
+.game-turn-controls { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
+.game-turn-controls .turn { min-width: 0; }
+.undo-draft { flex: none; position: relative; z-index: 1; min-width: 44px; padding: 3px 8px; font-size: .82rem; }
+.undo-draft[aria-disabled="true"] { opacity: .65; cursor: default; background: transparent; }
 .supply { --tile-size: clamp(24px,2.6vw,34px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(135px, .22fr); gap: clamp(12px,2vw,28px); align-items: center; padding: 16px clamp(10px,2vw,30px); border: 1px solid var(--border); border-radius: 9px; background: var(--supply-surface); }
 .factory-rack { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; align-items: start; justify-items: center; }
 .table-center h3, .board-heading { font: 650 .79rem/1.4 Inter, system-ui, sans-serif; margin: 0; color: var(--text); }
@@ -392,6 +396,10 @@
   .playing .game-table { display: contents; }
   .playing .room-header { grid-column: 1; grid-row: 1; padding-right: 8px; }
   .playing .game-heading { grid-column: 2; grid-row: 1; border-bottom: 1px solid var(--border); }
+  .game-heading:has(.undo-draft) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 6px; }
+  .game-heading .game-turn-controls { display: contents; }
+  .game-heading .undo-draft { grid-column: 2; grid-row: 1 / span 2; }
+  .game-heading .game-turn-controls .turn { grid-column: 1; grid-row: 2; }
   .playing :is(.match-layout, .finished-table, .update-notice, .game-error, .read-error) { grid-column: 1 / -1; }
   .playing .match-layout, .playing .finished-table { margin-top: 4px; }
   .match-layout .boards .own { --tile-size: clamp(17px, 3vw, 22px); gap: 1px 5px; padding-block: 2px; }

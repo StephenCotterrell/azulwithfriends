@@ -82,7 +82,7 @@ func TestUpgradePreservesExistingGuest(t *testing.T) {
 	if _, _, err := database.JoinRoom(ctx, pool, oldRoomID, guestSession(), false); err != nil {
 		t.Fatal(err)
 	}
-	started, err := database.StartGame(ctx, pool, oldRoomID, session.ExistingHash)
+	started, err := database.StartGame(ctx, pool, oldRoomID, session.ExistingHash, database.UndoOff)
 	if err != nil || started.Game == nil || started.Game.Revision != 1 {
 		t.Fatalf("start game in an existing room: %+v, %v", started, err)
 	}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { BotUndoPicker } from "./BotUndoPicker";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { EntrySheet, type EntryChoice } from "./EntrySheet";
@@ -12,7 +13,7 @@ import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
 import { findSoloAttempt, newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
 import { ThemeToggle } from "./ThemeToggle";
-import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type Color, type ExperimentalVariant, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type BotUndoMode, type Color, type ExperimentalVariant, type Room } from "./api";
 import "./styles.css";
 import "./entry.css";
 
@@ -39,10 +40,12 @@ function Welcome({ experimental }: { experimental: boolean }) {
   const latestAttempt = soloAttempts.at(-1);
   const [selectedVariant, setSelectedVariant] = useState<ExperimentalVariant>(latestAttempt?.variant ?? 4);
   const [selectedLevel, setSelectedLevel] = useState<BotLevel>(latestAttempt?.level ?? "beginner");
+  const [selectedUndoMode, setSelectedUndoMode] = useState<BotUndoMode>("off");
   const variant = experimental ? selectedVariant : undefined;
   const levels = variant && experimentalBotLevels(variant);
   const level = levels?.includes(selectedLevel) ? selectedLevel : "beginner";
   const soloAttempt = findSoloAttempt(soloAttempts, variant, level);
+  const undoMode = soloAttempt?.undoMode ?? selectedUndoMode;
   const attemptStored = useRef(true);
   const [joinError, setJoinError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
@@ -81,7 +84,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
     attemptStored.current = storeAttempts(attempts, experimental);
   }
 
-  async function playComputer(level: BotLevel, boardSize = variant) {
+  async function playComputer(level: BotLevel, undoMode: BotUndoMode, boardSize = variant) {
     if (!beginEntry(boardSize ? `solo-${boardSize}-${level}` : "solo")) return;
     const pending = findSoloAttempt(soloAttempts, boardSize, level);
     const otherAttempts = soloAttempts.filter(attempt => attempt !== pending);
@@ -89,7 +92,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
     try {
       // Establish the host cookie before the request that commits the board.
       await postJSON("/api/session/guest");
-      const attempt = pending ?? { id: newSoloId(), level, variant: boardSize };
+      const attempt = pending ?? { id: newSoloId(), level, variant: boardSize, undoMode };
       rememberAttempts([...otherAttempts, attempt]);
       submitted = true;
       const room = await postJSON<Room>("/api/solo-games", attempt);
@@ -177,9 +180,11 @@ function Welcome({ experimental }: { experimental: boolean }) {
         </button>
         {levels && levels.length > 1 && <ExperimentalBotPicker levels={levels} value={level} disabled={busy}
           onChange={next => { setSoloError(""); setSelectedLevel(next); }} />}
+        {experimental && <BotUndoPicker value={undoMode} disabled={busy || !!soloAttempt}
+          onChange={next => { setSoloError(""); setSelectedUndoMode(next); }} />}
         <button type="button" className="entry-option-card entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
           onClick={event => {
-            if (experimental) { void playComputer(level); return; }
+            if (experimental) { void playComputer(level, undoMode); return; }
             if (!soloAttempt) setSoloError(""); setSheet({ mode: "solo", trigger: event.currentTarget });
           }}>
           <span className="entry-bot-mark" aria-hidden="true">
@@ -197,7 +202,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
           <TableIcon name="forward" />
         </a>}
         {experimental && soloAttempts.filter(attempt => attempt !== soloAttempt).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
-          onClick={() => void playComputer(attempt.level, attempt.variant)}>{retryLabel(attempt)}</button>)}
+          onClick={() => void playComputer(attempt.level, attempt.undoMode, attempt.variant)}>{retryLabel(attempt)}</button>)}
       </section>
       {experimental && (createError || soloError) && <p role="alert" className="error">{createError || soloError}</p>}
       {variant && <details className="board-size-rules"><summary>Board rules</summary>
@@ -211,7 +216,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
         <HomeScreenApp disabled={busy} />
       </div>
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
-        pendingLevel={soloAttempt?.level} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
+        pendingAttempt={soloAttempt} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
     </main>
   );
 }

@@ -1,6 +1,7 @@
-import { botPersonalities, experimentalBotLevels, isExperimentalVariant, type BotLevel, type ExperimentalVariant } from "./api";
+import { botPersonalities, botUndoModes, experimentalBotLevels, isExperimentalVariant, type BotLevel, type BotUndoMode, type ExperimentalVariant } from "./api";
 
-export type SoloAttempt = { id: string; level: BotLevel; variant?: ExperimentalVariant };
+export type SoloAttempt = { id: string; level: BotLevel; variant?: ExperimentalVariant; undoMode: BotUndoMode };
+type StoredSoloAttempt = Omit<SoloAttempt, "undoMode"> & { undoMode?: BotUndoMode };
 const classicKey = "azul.solo-attempt.v1";
 const experimentalKey = "azul.experimental.solo-attempt.v1";
 const idPattern = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -24,11 +25,12 @@ export function savedAttempts(experimental: boolean, fallback: SoloAttempt[] = [
     const stored = JSON.parse(sessionStorage.getItem(experimental ? experimentalKey : classicKey) ?? "null");
     // Classic stores a single recoverable request. Experiments can have one per board size and difficulty.
     const candidates = Array.isArray(stored) && experimental ? stored : [stored];
-    return candidates.filter((value): value is SoloAttempt => {
+    return candidates.filter((value): value is StoredSoloAttempt => {
       if (!value || typeof value.id !== "string" || !idPattern.test(value.id)) return false;
+      if (value.undoMode !== undefined && (typeof value.undoMode !== "string" || !Object.hasOwn(botUndoModes, value.undoMode))) return false;
       return experimental ? isExperimentalVariant(value.variant) && experimentalBotLevels(value.variant).includes(value.level)
         : value.variant === undefined && typeof value.level === "string" && Object.hasOwn(botPersonalities, value.level);
-    });
+    }).map(attempt => ({ ...attempt, undoMode: attempt.undoMode ?? "off" }));
   } catch { return fallback; }
 }
 

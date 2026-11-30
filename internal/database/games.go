@@ -29,12 +29,16 @@ const (
 	start gameAction = iota
 	draft
 	rematch
+	undo
 )
 
 // CreateSoloGame commits the guest, both seats and a playable board together.
-func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int) (Room, bool, error) {
+func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int, undoMode UndoMode) (Room, bool, error) {
 	if !level.AvailableForVariant(variant) {
 		return Room{}, false, ErrExperimentalBot
+	}
+	if !undoMode.Valid() {
+		return Room{}, false, ErrInvalidUndoMode
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -70,25 +74,32 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 	if err != nil {
 		return Room{}, false, err
 	}
-	snapshot := roomSnapshot{room: room, state: &state}
+	snapshot := roomSnapshot{room: room, state: &state, undoMode: undoMode}
 	started, err := commitGame(ctx, tx, snapshot, true, historyWrite{})
 	return started, newSession, err
 }
 
 // StartGame is safe for the host to repeat, including after the last round.
-func StartGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{})
+func StartGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, undoMode UndoMode) (Room, error) {
+	if !undoMode.Valid() {
+		return Room{}, ErrInvalidUndoMode
+	}
+	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode)
 }
 
 func PlayMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, move game.Move) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, draft, revision, move)
+	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff)
 }
 
 func RematchGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{})
+	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff)
 }
 
-func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move) (Room, error) {
+func UndoMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
+	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff)
+}
+
+func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNoSeat
 	}
@@ -110,10 +121,10 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 	if snapshot.room.YourSeat == 0 {
 		return Room{}, ErrNoSeat
 	}
-	if action != draft && snapshot.room.YourSeat != 1 {
+	if (action == start || action == rematch) && snapshot.room.YourSeat != 1 {
 		return Room{}, ErrStartRequiresHost
 	}
-	isBotGame := len(snapshot.room.Seats) == roomCapacity && snapshot.room.Seats[1].IsBot
+	isBotGame := snapshot.isBotGame()
 	var history historyWrite
 	switch action {
 	case start:
@@ -123,6 +134,10 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		if len(snapshot.room.Seats) != roomCapacity {
 			return Room{}, ErrNeedPlayers
 		}
+		if !isBotGame && undoMode != UndoOff {
+			return Room{}, ErrUndoUnavailable
+		}
+		snapshot.undoMode = undoMode
 	case rematch:
 		if !isBotGame || snapshot.state == nil {
 			return Room{}, ErrRematchUnavailable
@@ -141,6 +156,7 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 			return Room{}, err
 		}
 		snapshot.rematchFromRevision = revision
+		snapshot.undoState = nil
 	case draft:
 		if snapshot.state == nil {
 			return Room{}, ErrNotStarted
@@ -148,12 +164,17 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		if revision != snapshot.revision {
 			return Room{}, ErrStaleMove
 		}
+		if err := snapshot.rememberBotTurn(); err != nil {
+			return Room{}, err
+		}
 		before := snapshot.state.PublicTable()
 		history.before = &before
 		history.events, err = snapshot.state.ApplyRecorded(snapshot.room.YourSeat, move)
 		if err != nil {
 			return Room{}, ErrIllegalMove
 		}
+	case undo:
+		return rewindBotTurn(ctx, tx, snapshot, revision)
 	}
 	if action != draft {
 		state, err := game.NewWithVariant(snapshot.room.Variant)
@@ -167,6 +188,10 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 
 func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame bool, history historyWrite) (Room, error) {
 	previousRevision := snapshot.revision
+	previousRound := snapshot.state.Round
+	if history.before != nil {
+		previousRound = history.before.Round
+	}
 	if history.before == nil {
 		history.events = []game.HistoryEvent{{Kind: "opening", Table: snapshot.state.PublicTable()}}
 	}
@@ -187,13 +212,12 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 		history.events = append(history.events, events...)
 		snapshot.revision++
 	}
-	encoded, err := json.Marshal(snapshot.state)
-	if err != nil {
-		return Room{}, err
+	if snapshot.state.Finished || snapshot.state.Round != previousRound {
+		snapshot.undoState = nil
+	} else if snapshot.undoState != nil {
+		snapshot.undoState.Revision = snapshot.revision
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE rooms SET game_state = $2::jsonb, game_revision = $3, rematch_from_revision = $4
-		WHERE id = $1`, snapshot.room.ID, string(encoded), snapshot.revision, snapshot.rematchFromRevision); err != nil {
+	if err := snapshot.saveGameState(ctx, tx); err != nil {
 		return Room{}, err
 	}
 	if err := history.save(ctx, tx, snapshot, previousRevision); err != nil {
@@ -203,4 +227,29 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 		return Room{}, err
 	}
 	return snapshot.publicRoom(), nil
+}
+
+func (s roomSnapshot) saveGameState(ctx context.Context, tx pgx.Tx) error {
+	encoded, err := json.Marshal(s.state)
+	if err != nil {
+		return err
+	}
+	mode := s.undoMode
+	if mode == "" {
+		mode = UndoOff
+	}
+	var undoState any
+	if s.undoState != nil {
+		encoded, err := json.Marshal(s.undoState)
+		if err != nil {
+			return err
+		}
+		undoState = string(encoded)
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE rooms SET game_state = $2::jsonb, game_revision = $3, rematch_from_revision = $4,
+		                 bot_undo_mode = CASE WHEN game_revision = 0 THEN $5 ELSE bot_undo_mode END,
+		                 bot_undo_state = $6::jsonb
+		WHERE id = $1`, s.room.ID, string(encoded), s.revision, s.rematchFromRevision, mode, undoState)
+	return err
 }

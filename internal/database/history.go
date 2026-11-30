@@ -46,6 +46,24 @@ func (h historyWrite) save(ctx context.Context, tx pgx.Tx, s roomSnapshot, previ
 	return err
 }
 
+// Remove abandoned draft batches and move the head of the retained history to
+// the new room revision. If a prior writer skipped that batch, retain the gap.
+func rewindHistory(ctx context.Context, tx pgx.Tx, s roomSnapshot, targetRevision int) error {
+	baseline, err := json.Marshal([]game.HistoryEvent{{Kind: "baseline", Table: s.state.PublicTable()}})
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		WITH reverted AS (
+			DELETE FROM room_history WHERE room_id = $1 AND revision >= $2
+			RETURNING revision, events
+		)
+		INSERT INTO room_history (room_id, revision, events)
+		VALUES ($1, $3, COALESCE((SELECT events FROM reverted WHERE revision = $2), $4::jsonb))`,
+		s.room.ID, targetRevision, s.revision, string(baseline))
+	return err
+}
+
 func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte) (MatchHistory, error) {
 	if len(sessionHash) == 0 {
 		return MatchHistory{}, ErrNoSeat

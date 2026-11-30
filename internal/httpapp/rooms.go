@@ -277,10 +277,13 @@ func roomError(w http.ResponseWriter, err error) {
 		problem(w, http.StatusConflict, "Both seats in this room are taken.")
 	case errors.Is(err, database.ErrNoSeat), errors.Is(err, database.ErrNotHost), errors.Is(err, database.ErrStartRequiresHost):
 		problem(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, database.ErrInvalidUndoMode):
+		problem(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, database.ErrExperimentalListing), errors.Is(err, database.ErrExperimentalBot), errors.Is(err, database.ErrNotListed), errors.Is(err, database.ErrNeedPlayers), errors.Is(err, database.ErrNotStarted),
 		errors.Is(err, database.ErrStaleMove), errors.Is(err, database.ErrIllegalMove), errors.Is(err, database.ErrGameStarted),
 		errors.Is(err, database.ErrNeedBotGame), errors.Is(err, database.ErrRematchUnavailable), errors.Is(err, database.ErrStaleRematch),
-		errors.Is(err, database.ErrSoloStartConflict), errors.Is(err, database.ErrHumanRematchUnavailable):
+		errors.Is(err, database.ErrSoloStartConflict), errors.Is(err, database.ErrHumanRematchUnavailable),
+		errors.Is(err, database.ErrUndoUnavailable), errors.Is(err, database.ErrStaleUndo):
 		problem(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("room database request failed", "error", err)
