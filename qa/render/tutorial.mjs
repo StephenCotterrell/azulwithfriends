@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 const button = (page, name) => page.getByRole('button', {name, exact: true});
 const visible = (page, selector) => page.locator(selector).first().waitFor({state: 'visible'});
 
+async function inShortPhoneViewport(page, control, description) {
+  const {width, height} = page.viewportSize();
+  if (width > 375 || width >= height) return;
+  // A Playwright click would scroll the control into view and hide a broken handoff.
+  await control.waitFor();
+  const inView = await control.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.top >= -1 && box.bottom <= innerHeight + 1;
+  });
+  assert(inView, description + ' must be visible before the next action');
+}
+
 function boardSteps(page, attribute) {
   let boardTop;
   return async step => {
@@ -45,6 +57,7 @@ async function openLesson(page, stage) {
   if (stage !== 'factory') {
     await button(page, 'Take 3 blue from Factory 1').first().click();
     await ready('blues');
+    await inShortPhoneViewport(page, page.locator('button[data-row="3"]:enabled'), 'Guided blue line');
     await place(3);
     await ready('center');
     await button(page, 'Take 2 yellow from Center').click();
@@ -91,6 +104,7 @@ async function practiceUntil(page, stage) {
   assert.equal(await target.count(), 1, 'One representative tile should cue the whole red group');
   await group(1, 'red').click();
   await ready('guide-place');
+  await inShortPhoneViewport(page, line(2), 'Guided red line');
   await line(2).and(target).click();
   await ready('opponent');
   const watch = button(page, 'Watch Beginner’s move');
@@ -103,6 +117,8 @@ async function practiceUntil(page, stage) {
   assert.equal(await target.count(), 0, 'Independent drafts must have no guided target');
   await group(0, 'yellow').waitFor();
   await group(0, 'white').waitFor();
+  await inShortPhoneViewport(page, group(0, 'yellow'), 'Yellow center choice after Beginner’s reply');
+  await inShortPhoneViewport(page, group(0, 'white'), 'White center choice after Beginner’s reply');
   assert.equal(await exchange.locator('button[data-source="0"][data-color="blue"]').count(), 0, 'Beginner should have taken all the blue tiles');
   await exchange.getByRole('img', {name: "Beginner's line 3, 3 of 3 blue", exact: true}).waitFor();
   await exchange.getByRole('img', {name: "Beginner's floor: first-player marker", exact: true}).waitFor();
@@ -113,6 +129,8 @@ async function practiceUntil(page, stage) {
   assert.equal(await target.count(), 0, 'Independent placements must have no guided target');
   await line(1).waitFor();
   await line(0).waitFor();
+  await inShortPhoneViewport(page, line(1), 'Independent pattern-line placement');
+  await inShortPhoneViewport(page, line(0), 'Independent floor placement');
   if (stage === 'free-place') return;
 
   if (stage === 'white-result') {

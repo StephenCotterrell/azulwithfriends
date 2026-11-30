@@ -146,17 +146,18 @@ function CopyRoomName({ name, url }: { name: string; url: string }) {
   </>;
 }
 
-function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: () => void }) {
+function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: (level: BotLevel) => void }) {
   const [type, setType] = useState("bot");
+  const level = "noob";
   return <div className="seat-settings">
     <label className="field-label" htmlFor="player-type">Player type</label>
     <div className="add-player">
       <select id="player-type" value={type} disabled={!!pending} onChange={event => setType(event.target.value)}>
-        <option value="bot">AI</option>
+        <option value="bot">AI · {botPersonalities[level].name}</option>
         <option value="human">Friend</option>
       </select>
       {type === "bot"
-        ? <button type="button" disabled={!!pending} onClick={onAdd}>{pending?.name === "bot" ? "Adding…" : "Add bot"}</button>
+        ? <button type="button" disabled={!!pending} onClick={() => onAdd(level)}>{pending?.name === "bot" ? "Adding…" : "Add bot"}</button>
         : <a href="#invite-link">Get invite link</a>}
     </div>
   </div>;
@@ -205,7 +206,7 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
                     Add {botPersonalities[addLevel].name} bot
                   </button>}
                 </div>}
-                {canEdit && !experimental && !seat && <AddPlayer pending={pending} onAdd={() => onBot({ enabled: true, level: "noob" })} />}
+                {canEdit && !experimental && !seat && <AddPlayer pending={pending} onAdd={level => onBot({ enabled: true, level })} />}
                 {canEdit && seat?.isBot && !experimental && (
                   <div className="seat-settings">
                     <label className="field-label" htmlFor="bot-level">Personality</label>
@@ -468,6 +469,17 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   else if (!seated && full) status = "Both seats are taken.";
   else if (!seated && !embedded && !retryJoin) status = "Joining room…";
 
+  const waitingSetup = room && seated && !room.game && <>
+    {host && !variant && status && <p className="intro" role="status">{status}</p>}
+    {!bot && <InviteLink url={roomLink} variant={variant} />}
+    {host && !full && !variant && <div className="listing-control">
+      <label><input type="checkbox" checked={pending?.name === "listing" ? pending.body.listed : room.listed} disabled={!!pending}
+        onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
+      <p className="hint">Offer your open seat for one hour.</p>
+    </div>}
+    <GuestPanel onSaved={nameSaved} />
+  </>;
+
   if (resumeOnly && room && !seated) return <main className="room-page">
     <h1>This app has no seat in this room</h1>
     <p>Open the game in the browser or Home Screen app where you joined.</p>
@@ -517,23 +529,15 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
             error: actionError || readError,
             onRespond: (response, attempt) => void act({ name: "rematch-offer", body: { attempt, response } }),
           } : undefined} />
-      </> : <div className="room-layout">
+      </> : <div className={variant ? "room-layout" : "room-layout classic-room-layout"}>
         <div className="room-content">
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           <h1>{room ? <CopyRoomName key={room.slug} name={title} url={roomLink} /> : title}</h1>
           {missing && <p className="intro">Check the invitation link or <a href={sectionHome}>create a new room</a>.</p>}
           {!missing && !room && !readError && <p role="status">Opening room…</p>}
           {room && <>
-            {status && <p className="intro" role="status">{status}</p>}
-            {seated ? <>
-              {!bot && <InviteLink url={roomLink} variant={variant} />}
-              {host && !full && !variant && <div className="listing-control">
-                <label><input type="checkbox" checked={pending?.name === "listing" ? pending.body.listed : room.listed} disabled={!!pending}
-                  onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
-                <p className="hint">Offer your open seat for one hour.</p>
-              </div>}
-              <GuestPanel onSaved={nameSaved} />
-            </> : full ? <a href={sectionHome}>Create your own room</a> :
+            {status && (!host || variant) && <p className="intro" role="status">{status}</p>}
+            {seated ? variant && waitingSetup : full ? <a href={sectionHome}>Create your own room</a> :
               embedded ? <a href={roomPath(room.slug, variant)} target="_blank" rel="noopener noreferrer">Open room</a> : retryJoin &&
               <button type="button" onClick={() => void act({ name: "join" })} disabled={!!pending}>Retry joining</button>}
           </>}
@@ -541,6 +545,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         </div>
         {room && <Seats room={room} pending={pending} onBot={body => void act({ name: "bot", body })}
           onStart={mode => void act({ name: "start", body: mode ? { undoMode: mode } : undefined })} onRefresh={refresh} />}
+        {!variant && waitingSetup && <div className="room-setup">{waitingSetup}</div>}
       </div>}
     </main>
   );

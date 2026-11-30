@@ -20,14 +20,18 @@
 .table-actions {
   position: fixed; inset: var(--menu-top, 52px) var(--menu-right, 8px) auto auto; margin: 0;
   width: min(288px, calc(100vw - 16px)); max-height: calc(100dvh - var(--menu-top, 52px) - 9px);
-  overflow: auto; overscroll-behavior: contain; padding: 0;
+  overflow: hidden; padding: 0;
   border: 1px solid var(--border-control); border-radius: 10px; background: var(--surface);
   color: var(--text); box-shadow: 0 9px 32px var(--table-shadow, var(--menu-backdrop));
 }
+.table-actions[open] { display: flex; flex-direction: column; }
 .table-actions::backdrop { background: var(--menu-backdrop); }
 .actions-heading {
-  display: flex; align-items: center; gap: 7px; min-height: 47px; padding: 0 11px 0 14px;
+  flex: none; display: flex; align-items: center; gap: 7px; min-height: 47px; padding: 0 11px 0 14px;
   background: var(--surface-muted); border-bottom: 1px solid var(--border);
+}
+.table-actions > :is(.actions-list, .pane-content) {
+  min-block-size: 0; overflow: auto; overscroll-behavior: contain;
 }
 .actions-heading h2 { font: normal 21px/1.1 Georgia, serif; color: var(--text-heading); letter-spacing: -.03em; margin: 0; flex: 1; }
 .actions-heading h2:focus { outline: none; }
@@ -108,18 +112,22 @@
   display: flex; align-items: center; gap: 7px; font-size: .95rem; font-weight: 720; letter-spacing: -.012em;
 }
 .supply-heading, .picked-info { overflow-wrap: anywhere; }
+.turn-short, .supply-heading-phone { display: none; }
 .center-groups { position: relative; }
 .center-groups .empty-plate { position: absolute; inset: 0; display: grid; place-content: center; }
-.picked-info { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.picked-info strong { font-size: .9rem; color: var(--text); line-height: 1.22; }
+.picked-info { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 7px; min-width: 0; }
+.picked-info strong { grid-column: 2; font-size: .9rem; color: var(--text); line-height: 1.22; }
 .picked-info strong b { font-weight: 450; color: var(--text-muted); }
-.picked-info small { display: block; color: var(--text-muted); font-size: .76rem; line-height: 1.22; }
-.picked-glaze { display: flex; align-items: center; }
+.picked-info small { grid-column: 2; color: var(--text-muted); font-size: .76rem; line-height: 1.22; }
+.picked-glaze { grid-row: 1 / span 2; display: flex; align-items: center; }
 .picked-glaze .ceramic { --tile-size: 20px; border-radius: 3px; }
 .change-draft.text-button {
   min-height: 44px; margin: 0; padding: 2px; flex: none; white-space: nowrap; color: var(--link);
   font-size: .8rem; font-weight: 650; text-decoration: underline; text-underline-offset: 3px;
 }
+.match-layout .supply-floor-only { grid-template-columns: minmax(0, 1fr) auto auto; }
+.supply-floor-only .supply-copy > .draft-sizer { display: none; }
+.supply-floor-action { min-height: 44px; justify-self: end; }
 .board-caption { grid-column: 1 / -1; }
 .board-prompt, .board-message, .board-columns {
   min-height: 25px; border-radius: 4px; padding: 3px 7px; line-height: 1.25; overflow-wrap: anywhere;
@@ -255,6 +263,8 @@
   .match-layout .supply-bar { grid-template-columns: minmax(0, 1fr); }
   .supply-action { justify-items: start; }
   .change-draft.text-button { white-space: normal; }
+  .match-layout .supply-floor-only { grid-template-columns: minmax(0, 1fr) auto; }
+  .supply-floor-action { grid-column: 1 / -1; }
 }
 
 @media (max-width: 640px) and (height < 700px) and (orientation: portrait) {
@@ -306,6 +316,15 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
+  .game-table[data-game-revision] .game-heading { flex-wrap: nowrap; gap: 5px 8px; }
+  .game-table[data-game-revision] .game-heading h1 { min-inline-size: 0; flex: 0 1 auto; }
+  .game-heading .turn { flex: none; white-space: nowrap; }
+  .game-heading .turn:has(.turn-short) .turn-full {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .turn-short, .supply-heading-phone { display: inline; }
+  .supply-heading-wide, .supply-floor-only :is(.picked-unit, .change-unit) { display: none; }
+
   .human-match .compact .points { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
 
   /* Let the penalties use the whole board when the pattern-line gutter is too narrow for the text. */

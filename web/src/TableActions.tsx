@@ -103,7 +103,7 @@ export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, h
       <h2 id="table-actions-heading" ref={heading} tabIndex={-1}>{paneTitles[pane]}</h2>
       <button ref={done} className="text-button pane-done" type="button" onClick={() => dialog.current?.close()}>Done</button>
     </header>
-    {pane === "menu" ? <div className="actions-list">
+    {pane === "menu" ? <div className="actions-list" key={pane}>
       <button type="button" role="switch" aria-checked={hints} aria-label="Draft hints" aria-describedby="hint-switch-detail"
         className="draft-hints-switch" onClick={() => onHints(!hints)}>
         <span className="switch-label"><strong>Draft hints</strong><small id="hint-switch-detail">Show pick and placement prompts.</small></span>
@@ -121,6 +121,6 @@ export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, h
       {onLeave && <button className="pane-action table-leave" type="button" disabled={busy} onClick={onLeave}>
         <TableIcon name="leave" /><span>Leave game…</span>
       </button>}
-    </div> : <div className="pane-content">{pane === "help" ? help : settings}</div>}
+    </div> : <div className="pane-content" key={pane}>{pane === "help" ? help : settings}</div>}
   </dialog>;
 }

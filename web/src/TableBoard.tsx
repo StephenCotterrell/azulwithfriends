@@ -9,11 +9,15 @@ export const sourceName = (source: number) => source === 0 ? "Center" : `Factory
 export type TileGroup = { source: number; color: Color; count: number };
 export type TileSupply = Pick<HistoricalTable, "factories" | "center" | "markerInCenter">;
 
-export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId }: {
+export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId, liveCenterOrder }: {
   table: TileSupply; palette: readonly Color[]; selected: TileGroup | null; guideId?: string;
+  liveCenterOrder?: boolean;
   canPick: (source: number, color: Color) => boolean;
   onPick: (group: TileGroup, button: HTMLButtonElement, keyboard: boolean) => void;
 }) {
+  // Factory leftovers append to the center, so a new color follows the groups that are already there.
+  const centerColors = new Set(table.center);
+  const centerOrder = liveCenterOrder ? [...centerColors, ...palette.filter(color => !centerColors.has(color))] : palette;
   function draftButton(source: number, color: Color, tiles: Color[], index: number) {
     const count = tiles.filter(tile => tile === color).length;
     // Each factory tile is clickable. Matching tiles share one keyboard stop.
@@ -39,7 +43,7 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
       <div className="center-groups">
         <span className={`first-marker${table.markerInCenter ? "" : " draft-sizer"}`} aria-hidden={!table.markerInCenter || undefined}
           role="img" aria-label="First-player marker" title="The first center draft takes this marker"><Ceramic color="first" /></span>
-        {palette.map(color => table.center.includes(color) ? draftButton(0, color, table.center, 0) :
+        {centerOrder.map(color => centerColors.has(color) ? draftButton(0, color, table.center, 0) :
           <span key={color} className="tile-group draft-sizer" aria-hidden="true"><Ceramic color={color} /></span>)}
         {!table.center.length && !table.markerInCenter && <span className="empty-plate">Empty</span>}
       </div>
@@ -47,10 +51,11 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
   </>;
 }
 
-export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, guideId, scoredRows }: {
+export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorActionInSupply, guideId, scoredRows }: {
   player: Board; palette: readonly Color[]; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: TileGroup | null; legalMoves: Move[];
   previewMarker: boolean; busy: boolean;
   onPlace: (row: number, clickCount: number) => void; instruction?: string; saving: boolean; previous?: RoundScore; round?: number; compact?: boolean; alignedFloor?: boolean;
+  floorActionInSupply?: boolean;
   guideId?: string; scoredRows?: number[];
 }) {
   const allowed = (row: number) => own && !!selected && legalMoves.some(move =>
@@ -129,9 +134,9 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
       })}
       {alignedFloor && <>
         <div className="aligned-floor-strip">{floorHeading}{floor}</div>
-        {!guideId && <button type="button" className={`floor-action aligned-floor-action${selected ? "" : " draft-sizer"}`}
+        {!guideId && (floorActionInSupply ? <span className="aligned-floor-action" aria-hidden="true" /> : <button type="button" className={`floor-action aligned-floor-action${selected ? "" : " draft-sizer"}`}
           data-row={0} disabled={!allowed(0) || busy} aria-hidden={!selected || undefined}
-          aria-describedby={selected ? "draft-selection" : undefined} onClick={event => onPlace(0, event.detail)}>Place on floor</button>}
+          aria-describedby={selected ? "draft-selection" : undefined} onClick={event => onPlace(0, event.detail)}>Place on floor</button>)}
       </>}
     </div>
     {!alignedFloor && <><div className="floor-caption">{floorHeading}</div>{floor}</>}

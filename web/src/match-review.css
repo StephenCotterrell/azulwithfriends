@@ -35,7 +35,6 @@
   .history-recap .recap-visible { column-gap: 4px; }
   .history-recap .recap-route { gap: 2px; }
 }
-.results .open-replay { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; width: 100%; margin: 8px 0 14px; }
 .match-review {
   position: fixed; box-sizing: border-box; width: min(100%, 34rem); max-width: 100%;
   max-height: 94dvh; padding: 0; border: 1px solid var(--border); border-radius: 16px;

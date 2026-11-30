@@ -82,7 +82,7 @@ async function play(browser) {
   const invite = await host.locator('#invite-link').inputValue();
   assert.equal(new URL(invite).origin, base.origin);
   assert.equal(await host.locator('#player-type option[value="human"]').innerText(), 'Friend');
-  assert.equal(await host.locator('#player-type option[value="bot"]').innerText(), 'AI');
+  assert.equal(await host.locator('#player-type option[value="bot"]').innerText(), 'AI · First-timer');
   await guest.goto(invite);
   await renameGuest(host, guest, invite);
   await host.getByRole('button', {name:'Start game', exact:true}).click();

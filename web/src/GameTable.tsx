@@ -9,12 +9,13 @@ import "./table.css";
 import { TableIcon } from "./TableActions";
 import "./match-controls.css";
 import "./variant-game.css";
+import "./table-desktop.css";
 
 function firstPlayerNote(floorSize: number) {
   if (floorSize >= floorCosts.length) {
-    return "Free marker. You start next round.";
+    return "Free marker. Start next round.";
   }
-  return `Marker −${floorCosts[floorSize]}. You start next round.`;
+  return `Marker −${floorCosts[floorSize]}. Start next round.`;
 }
 
 type Pick = TileGroup & { revision: number; keyboard: boolean };
@@ -30,35 +31,39 @@ function PickSummary({ count, color, source, markerNote }: {
 }) {
   return <div className="picked-info">
     <span className="picked-glaze"><Ceramic color={color} /></span>
-    <span>
-      <strong>{count} {color} {count === 1 ? "tile" : "tiles"} <b aria-hidden="true">·</b> {sourceName(source)}</strong>
-      {markerNote && <small>{markerNote}</small>}
-    </span>
+    <strong>{count} {color}<span className="picked-unit"> {count === 1 ? "tile" : "tiles"}</span> <b aria-hidden="true">·</b> {sourceName(source)}</strong>
+    {markerNote && <small>{markerNote}</small>}
   </div>;
 }
 
-function Supply({ game, palette, active, selected, onPick, showHint, markerNote, onChange }: {
+function Supply({ game, palette, active, yourTurn, selected, onPick, showHint, markerNote, onChange, floorAction }: {
   showHint: boolean; markerNote: string; onChange: (keyboard: boolean) => void;
-  game: Game; palette: readonly Color[]; active: boolean; selected: Pick | null; onPick: (pick: Pick, button: HTMLButtonElement) => void;
+  game: Game; palette: readonly Color[]; active: boolean; yourTurn: boolean; selected: Pick | null;
+  onPick: (pick: Pick, button: HTMLButtonElement) => void;
+  floorAction?: ReactNode;
 }) {
   return <section className="supply" aria-label="Drafting area">
-    <div className={`supply-bar ${selected ? "supply-summary" : showHint ? "supply-hint" : "supply-title"}`}>
+    <div className={`supply-bar ${selected ? "supply-summary" : showHint ? "supply-hint" : "supply-title"}${floorAction ? " supply-floor-only" : ""}`}>
       <div className="supply-copy">
         {/* Size the shared track to the longest draft label at the player's text size. */}
         <div className="draft-sizer" aria-hidden="true">
           <PickSummary count={20} color="yellow" source={0} markerNote={firstPlayerNote(floorCosts.length)} />
         </div>
         {selected ? <PickSummary {...selected} markerNote={markerNote} /> :
-          <div className="supply-heading">{showHint ? <><TableIcon name="pick" />Pick a tile color</> : "Tile supply"}</div>}
+          <div className="supply-heading">{showHint ? <><TableIcon name="pick" />Pick a color</> : <>
+            <span className="supply-heading-wide">Tile supply</span>
+            <span className="supply-heading-phone" aria-hidden="true">{yourTurn ? active ? "Ready to draft" : "Draft unavailable" : "Opponent’s turn"}</span>
+          </>}</div>}
       </div>
       <div className="supply-action">
         <small className={showHint && !selected ? undefined : "draft-sizer"}>Factories or center</small>
         <button type="button" className={`text-button change-draft${selected ? "" : " draft-sizer"}`}
           disabled={!active || !selected} aria-hidden={!selected || undefined}
-          onClick={event => onChange(event.detail === 0)}>Change tiles</button>
+          aria-label="Change tiles" onClick={event => onChange(event.detail === 0)}>Change<span className="change-unit"> tiles</span></button>
       </div>
+      {floorAction}
     </div>
-    <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active}
+    <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active} liveCenterOrder={palette.length > 5}
       onPick={(group, button, keyboard) => onPick({ ...group, revision: game.revision, keyboard }, button)} />
   </section>;
 }
@@ -85,15 +90,26 @@ function LastDraft({ move, actor, opponent }: { move: Game["lastMove"]; actor: s
 
 type Rematch = { pending: boolean; onStart: () => void };
 
-function Results({ game, name, yourSeat, busy, rematch, rematchControls, children }: {
-  game: Game; name: (seat: number) => string; yourSeat: number; busy: boolean; rematch?: Rematch; rematchControls?: ReactNode; children: ReactNode;
+function Results({ game, name, yourSeat, busy, rematch, rematchControls, replay, children }: {
+  game: Game; name: (seat: number) => string; yourSeat: number; busy: boolean; rematch?: Rematch; rematchControls?: ReactNode; replay: ReactNode; children: ReactNode;
 }) {
   const tied = game.winners.length === 2;
   const winner = game.winners[0];
   const equalPoints = game.players[0].score === game.players[1].score;
   return <section className="results" aria-label="Game result">
     <h2>{tied ? "Shared victory" : winner === yourSeat ? "You win!" : `${name(winner)} wins`}</h2>
+    <ul className="result-totals" aria-label="Final totals">
+      {game.players.map((player, index) => <li key={index}>
+        {index + 1 === yourSeat ? "You" : name(index + 1)} <strong>{player.score} pts</strong>
+      </li>)}
+    </ul>
     {equalPoints && <p>{tied ? "Both players tied on points and completed rows." : "Completed horizontal rows decided the tie."}</p>}
+    <div className="result-actions">
+      {rematchControls}
+      {rematch && <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>}
+      {replay}
+      <a href={isExperimentalVariant(game.variant) ? "/experimental" : "/"}>Create another room</a>
+    </div>
     {children}
     <table><caption className="sr-only">Scoring breakdown</caption><thead><tr><th scope="col">Points</th>
       {[1,2].map(seat => <th key={seat} scope="col"><span title={name(seat)}>{name(seat)}</span></th>)}</tr></thead>
@@ -104,11 +120,6 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
         })}</tr>
       )}</tbody>
     </table>
-    {rematchControls}
-    <div className="actions">
-      {rematch && <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>}
-      <a href={isExperimentalVariant(game.variant) ? "/experimental" : "/"}>Create another room</a>
-    </div>
   </section>;
 }
 
@@ -139,6 +150,11 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const active = yourTurn && !locked;
   const selected = yourTurn && pick?.revision === game.revision ? pick : null;
   const takesMarker = selected?.source === 0 && game.markerInCenter;
+  const destinations = selected ? game.legalMoves
+    .filter(move => move.source === selected.source && move.color === selected.color)
+    .map(move => move.row) : [];
+  const rows = destinations.filter(row => row > 0);
+  const floorOnly = destinations.length === 1 && destinations[0] === 0;
 
   useLayoutEffect(() => {
     const panel = opponent.current;
@@ -153,7 +169,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
 
   useLayoutEffect(() => {
     if (!selected || !table.current) return;
-    focusControl(table.current.querySelector<HTMLButtonElement>(".own button[data-row]:enabled"), selected.keyboard);
+    focusControl(table.current.querySelector<HTMLButtonElement>("button[data-row]:enabled"), selected.keyboard);
   }, [selected]);
 
   useLayoutEffect(() => {
@@ -204,18 +220,16 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     if (game.matchId) setReview({ matchId: game.matchId, revision: game.revision, trigger, full });
   }
   const status = yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
-  const turnStatus = <p className="turn" role="status"><i className={yourTurn ? "active" : ""} /><span title={status}>{status}</span></p>;
+  const turnStatus = <p className="turn" role="status" title={status}><i className={yourTurn ? "active" : ""} />
+    <span className="turn-full">{status}</span>
+    {!yourTurn && <span className="turn-short" aria-hidden="true">Opponent’s turn</span>}
+  </p>;
   const canUndo = !locked && game.canUndo;
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
   const lastDraft = <LastDraft move={move} actor={actor} opponent={game.finished ? undefined : seatLabel(3 - room.yourSeat)} />;
-  const rows = selected ? game.legalMoves
-    .filter(move => move.source === selected.source && move.color === selected.color && move.row > 0)
-    .map(move => move.row) : [];
   const markerNote = takesMarker ? firstPlayerNote(game.players[room.yourSeat - 1].floor.length) : "";
-  const instruction = draftHints && active
-    ? (rows.length ? placementPrompt : "Place these tiles on the floor")
-    : undefined;
+  const instruction = draftHints && active && rows.length ? placementPrompt : undefined;
   let selectionStatus = active && draftHints ? "Pick a tile color from one factory or the center." : "";
   if (selected) {
     const available = rows.length
@@ -231,7 +245,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     <PlayerBoard key={seat} palette={palette} seat={seat} name={name(seat)} own={seat === room.yourSeat} player={game.players[seat - 1]}
       anticipatedScore={game.finished ? undefined : game.anticipatedScores?.[seat - 1]} alignedFloor={!game.finished && seat === room.yourSeat}
       selected={seat === room.yourSeat ? selected : null} previewMarker={seat === room.yourSeat && takesMarker} legalMoves={game.legalMoves}
-      busy={locked} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
+      busy={locked} saving={savingMove} instruction={instruction} onPlace={place} floorActionInSupply={floorOnly}
+      previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
   return <div ref={table} className="game-table" data-variant={experimental ? palette.length : undefined} data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
     onKeyDown={event => {
       // Holding Enter to pick must not also activate the newly focused destination.
@@ -258,13 +273,17 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       <div className="match-main">
         {game.finished ? <Results game={game} name={name} yourSeat={room.yourSeat} busy={locked} rematch={rematch}
           rematchControls={humanRematch && <HumanRematchControls {...humanRematch} room={room} busy={busy} networkPaused={networkPaused}
-            dialogBlocked={reviewOpen || humanRematch.dialogBlocked} />}>
+            dialogBlocked={reviewOpen || humanRematch.dialogBlocked} />}
+          replay={resultHistory && <button type="button" className="secondary open-replay" aria-haspopup="dialog"
+            onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}>
           {resultHistory && <ScoreHistory history={resultHistory} names={names} yourSeat={room.yourSeat} />}
           {game.matchId && <HistoryStatus pending={!resultHistory} error={error} retry={retry} />}
-          {resultHistory && <button type="button" className="open-replay" aria-haspopup="dialog"
-            onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
         </Results> :
-          <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
+          <Supply game={game} palette={palette} active={active} yourTurn={yourTurn} selected={selected}
+            showHint={active && draftHints} markerNote={markerNote} onChange={changeTiles}
+            floorAction={floorOnly && <button type="button" className="floor-action supply-floor-action"
+              data-row={0} disabled={locked} aria-describedby="draft-selection"
+              onClick={event => place(0, event.detail)}>Place on floor</button>} onPick={(nextPick, button) => {
             sourceButton.current = button;
             setPick(nextPick);
           }} />}

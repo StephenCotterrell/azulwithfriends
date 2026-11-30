@@ -114,6 +114,11 @@ button.copy-room-name:hover { background: transparent; text-decoration: underlin
 .room-header .ceramic { --tile-size: 34px; margin-right: 9px; }
 .room-header em { color: var(--text-accent); }
 .room-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .96fr); gap: clamp(40px, 8vw, 108px); align-items: start; padding-top: clamp(44px, 9vw, 120px); }
+.classic-room-layout { grid-template-areas: "title roster" "setup roster"; grid-template-rows: auto 1fr; row-gap: 0; }
+.classic-room-layout > .room-content { grid-area: title; }
+.classic-room-layout > .seats { grid-area: roster; }
+.room-setup { grid-area: setup; min-width: 0; }
+.room-setup .intro { margin-top: 0; }
 .room-content { min-width: 0; }
 .room-content h1 { overflow-wrap: anywhere; font-size: clamp(44px, 5.5vw, 80px); line-height: 1.02; margin: 0 0 23px; }
 .room-content .intro { margin-bottom: 28px; }
@@ -149,8 +154,20 @@ button.copy-room-name:hover { background: transparent; text-decoration: underlin
   .room-page { width: min(510px, calc(100% - 40px)); padding: 20px 0 36px; }
   .room-header { padding-bottom: 12px; }
   .room-layout { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 32px; }
+  .classic-room-layout {
+    grid-template-areas: "title" "roster" "setup";
+    grid-template-rows: auto;
+    gap: 16px;
+    padding-top: 18px;
+  }
   .room-content h1 { font-size: clamp(40px, 10.5vw, 65px); margin-bottom: 15px; }
   .room-content .intro { margin-bottom: 20px; }
+  .classic-room-layout .room-content > :last-child { margin-bottom: 0; }
+  .classic-room-layout .seat-settings { margin-inline-start: 0; }
+  .classic-room-layout .add-player { gap: 8px; }
+  .classic-room-layout .add-player select { flex-basis: 8.5em; }
+  .classic-room-layout .add-player button { padding-inline: 12px; }
+  .room-setup .invite .actions { margin-top: 8px; }
 }
 @media (max-width: 640px) {
   .room-header { row-gap: 4px; }

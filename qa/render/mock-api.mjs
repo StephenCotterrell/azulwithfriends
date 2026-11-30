@@ -72,6 +72,7 @@ export async function installMockApi(page, baseURL, screen, data) {
       if (spec.resume === 'error') return json(503, {error: unavailable});
       return json(200, spec.resume ? {resumeGame: room.slug, resumeVariant: size} : {});
     }
+    if (method === 'GET' && path === '/api/turn-alerts/config') return json(200, {publicKey: ''});
     if (method === 'GET' && path === '/api/me') return json(200, {player: displayName ? {displayName} : null});
     if (method === 'POST' && path === '/api/session/guest') return json(200, {player: {displayName}});
     if (method === 'POST' && path === '/api/session') {

@@ -63,6 +63,7 @@
 .practice-table .board-header small { display: none; }
 .practice-table .board-row:nth-child(4) .pattern-row { min-height: 44px; }
 .practice-table .aligned-floor-strip { min-height: 48px; padding-inline-end: min(33%, 105px); }
+.practice-table .own .aligned-floor-strip .board-heading { inline-size: auto; }
 .practice-table .aligned-floor-grid > .floor-action {
   grid-column: 2; grid-row: 6;
   justify-self: end; align-self: center;
@@ -90,9 +91,6 @@
 }
 .practice-result dt { font-weight: 650; }
 .practice-result dd { margin: 0; }
-@container (max-width: 19rem) {
-  .practice-table .lesson-note { min-height: 8.5rem; }
-}
 @container (max-width: 16rem) {
   .practice-table .lesson-note { min-height: 11rem; }
   .practice-note { grid-template-columns: minmax(0, 1fr); }

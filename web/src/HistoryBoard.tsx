@@ -147,7 +147,7 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   const moveCaption = history.complete ? "After move" : "After recorded move";
   const comparedBoard = event.kind === "draft" || event.kind === "scoring" ? previous?.players[seat - 1] : undefined;
   const stepCaption = `Step ${index + 1} of ${list.length}`;
-  function seek(next: number) {
+  function jumpToStep(next: number) {
     setPosition(next);
     viewport.current?.scrollTo({ top: 0 });
   }
@@ -174,10 +174,10 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
     </div>
     {full && <div className="history-transport" role="group" aria-label="Replay controls">
       <label><span>{stepCaption}</span><input data-replay-range type="range" min={0} max={list.length - 1} step={1} value={index} disabled={list.length < 2}
-        aria-label="Choose a recorded step" aria-valuetext={`${stepCaption}. ${description.title}`} onChange={e => seek(Number(e.target.value))} /></label>
-      <div><button type="button" className="secondary" data-replay-step="-1" disabled={index === 0} onClick={() => seek(index - 1)}>
+        aria-label="Choose a recorded step" aria-valuetext={`${stepCaption}. ${description.title}`} onChange={e => jumpToStep(Number(e.target.value))} /></label>
+      <div><button type="button" className="secondary" data-replay-step="-1" disabled={index === 0} onClick={() => setPosition(index - 1)}>
         <TableIcon name="back" />Previous</button><button type="button" className="secondary" data-replay-step="1" disabled={index === list.length - 1}
-        onClick={() => seek(index + 1)}>Next<TableIcon name="forward" /></button></div>
+        onClick={() => setPosition(index + 1)}>Next<TableIcon name="forward" /></button></div>
     </div>}
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{description.title}. {names[seat - 1]}’s board, {table.players[seat - 1].score} points.</span>
   </section>;

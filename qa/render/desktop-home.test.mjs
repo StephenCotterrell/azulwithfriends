@@ -4,21 +4,35 @@ import test from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { serveDist } from './static-server.mjs';
 
-test('Classic home groups desktop options without changing the mobile stack', async () => {
-  const server = await serveDist(fileURLToPath(new URL('../../web/dist/', import.meta.url)));
-  try {
-    for (const engine of [chromium, webkit]) {
-      const browser = await engine.launch();
+for (const [name, engine] of [['Chromium', chromium], ['WebKit', webkit]]) {
+  test(`Classic home groups desktop options without changing the mobile stack (${name})`, async () => {
+    const server = await serveDist(fileURLToPath(new URL('../../web/dist/', import.meta.url)));
+    try {
+      const executablePath = engine === chromium ? process.env.AZUL_CHROMIUM_EXECUTABLE : undefined;
+      const browser = await engine.launch({executablePath});
       try {
         const page = await browser.newPage({colorScheme: 'dark'});
         let rooms = [];
-        await page.route('**/api/**', route => route.fulfill({json: {
-          rooms, resumeGame: 'amber-blue-game-table',
-        }}));
-        for (const [width, height] of [[320, 667], [390, 844], [1023, 768], [1024, 768], [1280, 720], [2048, 1029]]) {
+        let lobbyReply;
+        await page.route('**/api/**', async route => {
+          await lobbyReply;
+          await route.fulfill({json: { rooms, resumeGame: 'amber-blue-game-table' }});
+        });
+        const playOptions = ['.entry-create', '.entry-solo', '.entry-learn'];
+        const optionPositions = () => Promise.all(playOptions.map(selector => page.locator(selector).boundingBox()));
+        for (const [width, height] of [[320, 568], [375, 629], [390, 844], [1023, 768], [1024, 768], [1280, 720], [2048, 1029]]) {
           await page.setViewportSize({width, height});
-          await page.goto(server.baseURL);
-          const locators = ['.entry-resume', '.entry-create', '.entry-solo', '.entry-learn', '.lobby', '.experimental-entry', '.home-screen-app'];
+          let releaseLobby;
+          lobbyReply = new Promise(done => { releaseLobby = done; });
+          let beforeResume;
+          try {
+            await page.goto(server.baseURL);
+            await page.locator('.entry-create').waitFor();
+            beforeResume = await optionPositions();
+          } finally {
+            releaseLobby();
+          }
+          const locators = ['.entry-resume:visible', ...playOptions, '.lobby', '.experimental-entry', '.home-screen-app'];
           await page.locator(locators[0]).waitFor();
           const [resume, create, solo, learn, lobby, labs, install] = await Promise.all(locators.map(selector => page.locator(selector).boundingBox()));
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `No horizontal overflow at ${width}`);
@@ -30,7 +44,9 @@ test('Classic home groups desktop options without changing the mobile stack', as
             assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `No page scroll at ${width}×${height}`);
           } else {
             assert.ok(solo.y < learn.y && learn.y + learn.height < lobby.y);
-            assert.ok(Math.abs(lobby.x - resume.x) < 2);
+            assert.ok(Math.abs(lobby.x + lobby.width - resume.x - resume.width) < 2);
+            assert.ok(resume.y + resume.height <= height, `Resume is visible at ${width}×${height}`);
+            assert.deepEqual([create, solo, learn], beforeResume, `A late Resume link does not move play options at ${width}`);
           }
           if (process.env.AZUL_HOME_SCREENSHOT && width === 1280 && engine === webkit) {
             await page.screenshot({path: process.env.AZUL_HOME_SCREENSHOT});
@@ -48,8 +64,8 @@ test('Classic home groups desktop options without changing the mobile stack', as
       } finally {
         await browser.close();
       }
+    } finally {
+      await server.close();
     }
-  } finally {
-    await server.close();
-  }
-});
+  });
+}

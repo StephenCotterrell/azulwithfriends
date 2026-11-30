@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { TilePatterns } from "./Ceramic";
 import { FullGameHandoff } from "./FullGameHandoff";
 import { OpponentLesson } from "./OpponentLesson";
+import { revealLessonControls } from "./lesson-scroll";
 import { TableIcon } from "./TableActions";
 import { TutorialBoard } from "./TutorialBoard";
 import { tutorialScenario } from "./tutorialScenario";
@@ -20,7 +21,7 @@ export function Tutorial() {
   const [practiceLine, setPracticeLine] = useState<YellowLine | null>(null);
   const [practicing, setPracticing] = useState(false);
   const page = useRef<HTMLElement>(null);
-  const keyboardAction = useRef(false);
+  const revealFromKeyboard = useRef<boolean | null>(null);
   const returnToPracticeButton = useRef(false);
   const firstDraft = step === "factory" || step === "blues";
   const done = step === "scored";
@@ -35,30 +36,31 @@ export function Tutorial() {
   useLayoutEffect(() => {
     if (practicing) return;
     if (returnToPracticeButton.current) {
-      page.current?.querySelector<HTMLButtonElement>("[data-practice-entry]")?.focus();
+      revealLessonControls(page.current, "[data-practice-entry]", true);
       returnToPracticeButton.current = false;
-      keyboardAction.current = false;
       return;
     }
-    if (!keyboardAction.current) return;
-    const target = page.current?.querySelector<HTMLElement>(
-      "[data-tutorial-target]:enabled:not([tabindex='-1']), [data-lesson-result]",
-    );
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest" });
-    keyboardAction.current = false;
+    const keyboard = revealFromKeyboard.current;
+    if (keyboard === null) return;
+    revealFromKeyboard.current = null;
+    revealLessonControls(page.current, "[data-tutorial-target]:enabled:not([tabindex='-1']), [data-lesson-result]", keyboard);
   }, [step, practicing]);
 
-  function pick() {
-    setPracticeLine(null);
-    setStep(firstDraft ? "blues" : "choose");
+  function advance(next: Step, keyboard: boolean) {
+    revealFromKeyboard.current = keyboard;
+    setStep(next);
   }
 
-  function place(row: number) {
-    if (step === "blues" && row === 3) setStep("center");
+  function pick(keyboard: boolean) {
+    setPracticeLine(null);
+    advance(firstDraft ? "blues" : "choose", keyboard);
+  }
+
+  function place(row: number, keyboard: boolean) {
+    if (step === "blues" && row === 3) advance("center", keyboard);
     if (step === "choose" && (row === 1 || row === 2)) {
       setYellowLine(row);
-      setStep("placed");
+      advance("placed", keyboard);
     }
   }
 
@@ -68,14 +70,14 @@ export function Tutorial() {
     center: ["Take the two center yellows.", "Your factory sent one yellow star here. Your opponent took red and left the other."],
     choose: practiceLine ? [`Try the same yellows on line ${practiceLine}.`, "Start with the same two tiles and marker."] :
       ["Choose line 1 or 2 for the yellows.", "You took from the center first. The ① costs 1 point on your floor. You start next round."],
-    placed: ["Score the round", `${fits ? "Both yellows fit." : "One yellow fell to the floor."} The empty supply ends the round. Each full line adds one wall tile.`],
+    placed: ["Score the round", `${fits ? "Both yellows fit." : "One yellow went to the floor."} No tiles remain. Each full line adds a wall tile.`],
     scored: [`You earned ${outcome.scored.player.score} points.`, fits ?
       "Yellow scored 1. Blue touched it and scored 2. The marker cost 1." :
       "Yellow and blue scored 1 each. The marker and spare yellow cost 1 each."],
   }[step];
 
   const instruction = step === "placed" ? <button type="button" className="lesson-note lesson-score" data-tutorial-target
-    aria-labelledby="lesson-score-label" aria-describedby="tutorial-instruction" onClick={() => setStep("scored")}>
+    aria-labelledby="lesson-score-label" aria-describedby="tutorial-instruction" onClick={event => advance("scored", event.detail === 0)}>
     <strong id="lesson-score-label">{title} <TableIcon name="forward" /></strong>
     <span id="tutorial-instruction">{detail}</span>
   </button> : <section className="lesson-note" aria-label="Lesson instruction">
@@ -90,7 +92,6 @@ export function Tutorial() {
   }} />;
 
   return <main className="room-page playing lesson-page" ref={page} data-lesson-step={step}
-    onClickCapture={event => { keyboardAction.current = event.detail === 0; }}
     onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}>
     <TilePatterns />
     <header className="lesson-header">
@@ -117,8 +118,8 @@ export function Tutorial() {
         "On line 2, both yellows fit and the new wall tiles touch."}</p>
       <div className="lesson-actions">
         <button type="button" data-practice-entry onClick={() => { setPracticing(true); window.scrollTo(0, 0); }}>Practice with Beginner</button>
-        <button type="button" className="secondary" onClick={() => { setPracticeLine(fits ? 1 : 2); setStep("choose"); }}>Try line {fits ? 1 : 2}</button>
-        <button type="button" className="secondary" onClick={() => { setStep("factory"); window.scrollTo(0, 0); }}>Replay lesson</button>
+        <button type="button" className="secondary" onClick={event => { setPracticeLine(fits ? 1 : 2); advance("choose", event.detail === 0); }}>Try line {fits ? 1 : 2}</button>
+        <button type="button" className="secondary" onClick={event => { window.scrollTo(0, 0); advance("factory", event.detail === 0); }}>Replay lesson</button>
       </div>
       <p className="lesson-goal">A full wall row ends the game after that round. The highest score wins.</p>
     </footer>}

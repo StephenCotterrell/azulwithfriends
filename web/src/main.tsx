@@ -51,6 +51,8 @@ function Welcome({ experimental }: { experimental: boolean }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [resumeGame, setResumeGame] = useState<ResumeGame | null>(null);
   const busy = entering !== null || savingName;
+  const resumeHref = resumeGame && !busy ? roomPath(resumeGame.slug, resumeGame.variant) : undefined;
+  const resumeName = resumeGame ? roomName(resumeGame.slug) : "";
 
   useEffect(() => {
     function onShow(event: PageTransitionEvent) {
@@ -148,14 +150,18 @@ function Welcome({ experimental }: { experimental: boolean }) {
         <div className="masthead">
           {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <PlayerMenu disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
           <span className="masthead-rule" />
+          {!experimental && resumeGame && <a className="entry-resume entry-resume-compact" href={resumeHref}
+            aria-disabled={busy || undefined} aria-label={`Resume game · ${resumeName}`} title={resumeName}>
+            <TableIcon name="history" />Resume game
+          </a>}
           {experimental && <ThemeToggle />}
         </div>
         <h1>{experimental ? <>Experimental <em>boards</em></> : <>Azul <em>with friends</em></>}</h1>
       </header>
       <section className="entry-choices" aria-label="Play options">
-        {resumeGame && <a className="entry-resume" href={busy ? undefined : roomPath(resumeGame.slug, resumeGame.variant)} aria-disabled={busy || undefined}>
+        {resumeGame && <a className="entry-resume" href={resumeHref} aria-disabled={busy || undefined}>
           <TableIcon name="history" />
-          <span className="entry-choice-text"><strong>Resume {resumeGame.variant && `${resumeGame.variant} × ${resumeGame.variant} `}game</strong><small>{roomName(resumeGame.slug)}</small></span>
+          <span className="entry-choice-text"><strong>Resume {resumeGame.variant && `${resumeGame.variant} × ${resumeGame.variant} `}game</strong><small>{resumeName}</small></span>
           <TableIcon name="forward" />
         </a>}
         {variant && <fieldset className="board-size-picker" disabled={busy}>

@@ -3,6 +3,7 @@ import { colorsForVariant, type Board, type Tile } from "./api";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { PlayerBoard, SupplyTiles, type TileGroup } from "./TableBoard";
 import { TableIcon } from "./TableActions";
+import { revealLessonControls } from "./lesson-scroll";
 import { practiceScenario as practice, type PracticeReply } from "./practiceScenario";
 import "./tutorial.css";
 import "./tutorial-board.css";
@@ -52,7 +53,7 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
   const [selection, select] = useState<TileGroup | null>(null);
   const [reply, setReply] = useState<PracticeReply | null>(null);
   const page = useRef<HTMLElement>(null);
-  const keyboard = useRef(false);
+  const revealFromKeyboard = useRef<boolean | null>(null);
   const opening = step === "guide-pick" || step === "guide-place";
   const independent = step === "free-pick" || step === "free-place";
   const done = step === "done";
@@ -65,41 +66,46 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
   const guideId = opening ? "draft-selection" : undefined;
 
   useLayoutEffect(() => {
-    if (step === "guide-pick") {
-      window.scrollTo(0, 0);
-      page.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-      return;
-    }
-    if (!keyboard.current) return;
-    const selector = done ? "[data-practice-result]" : step === "opponent" || step === "last-turn" ? ".practice-next" :
-      step === "free-pick" ? ".supply button:enabled:not([tabindex='-1'])" : ".own [data-row]:enabled";
-    const target = page.current?.querySelector<HTMLElement>(selector);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "nearest" });
-    keyboard.current = false;
-  }, [step, done]);
+    page.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  }, []);
 
-  function pick(group: TileGroup) {
+  useLayoutEffect(() => {
+    const keyboard = revealFromKeyboard.current;
+    if (keyboard === null) return;
+    revealFromKeyboard.current = null;
+    const selector = step === "done" ? "[data-practice-result], .practice-result button" :
+      step === "opponent" || step === "last-turn" ? ".practice-next" :
+      step === "guide-pick" || step === "free-pick" ? ".supply button:enabled:not([tabindex='-1'])" :
+      ".own [data-row]:enabled";
+    revealLessonControls(page.current, selector, keyboard);
+  }, [step]);
+
+  function advance(next: Step, keyboard: boolean) {
+    revealFromKeyboard.current = keyboard;
+    setStep(next);
+  }
+
+  function pick(group: TileGroup, _button: HTMLButtonElement, keyboard: boolean) {
     select(group);
-    setStep(opening ? "guide-place" : "free-place");
+    advance(opening ? "guide-place" : "free-place", keyboard);
   }
   function place(row: number, clicks: number) {
     if (!selection || clicks > 1) return;
     if (step === "guide-place" && row === practice.guidedMove.row) {
       select(null);
-      setStep("opponent");
+      advance("opponent", clicks === 0);
     } else if (step === "free-place") {
       const result = practice.replies.find(({ move }) => move.source === selection.source && move.color === selection.color && move.row === row);
       if (!result) return;
       setReply(result);
       select(null);
-      setStep("last-turn");
+      advance("last-turn", clicks === 0);
     }
   }
-  function replay() {
+  function replay(keyboard: boolean) {
     select(null);
     setReply(null);
-    setStep("guide-pick");
+    advance("guide-pick", keyboard);
   }
 
   const instructions: Record<Step, [string, string]> = {
@@ -116,7 +122,6 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
   const [title, detail] = instructions[step];
   const progress = opening ? 1 : step === "opponent" ? 2 : 3;
   return <main className="room-page playing lesson-page practice-page" data-exchange-step={step} ref={page}
-    onClickCapture={event => { keyboard.current = event.detail === 0; }}
     onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}>
     <TilePatterns/>
     <header className="lesson-header">
@@ -145,7 +150,7 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
       {step === "opponent" || step === "last-turn" ?
         <button className="lesson-note lesson-score practice-next" type="button" data-tutorial-target={step === "opponent" || undefined}
           aria-labelledby="practice-next-label" aria-describedby="draft-selection"
-          onClick={() => setStep(step === "opponent" ? "free-pick" : "done")}>
+          onClick={event => advance(step === "opponent" ? "free-pick" : "done", event.detail === 0)}>
           <strong id="practice-next-label">{title} <TableIcon name="forward"/></strong>
           <span id="draft-selection">{detail}</span>
         </button> :
@@ -154,7 +159,10 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
             <h2>{title}</h2>
             <p>{detail}</p>
           </div>
-          {step === "free-place" && <button className="text-button" type="button" onClick={() => { select(null); setStep("free-pick"); }}>Change tiles</button>}
+          {step === "free-place" && <button className="text-button" type="button" onClick={event => {
+            select(null);
+            advance("free-pick", event.detail === 0);
+          }}>Change tiles</button>}
         </section>}
       <PlayerBoard player={table.player} palette={palette} seat={1} own name="Your board" alignedFloor guideId={guideId}
         selected={selection} legalMoves={moves} onPlace={place} previewMarker={selection?.source === 0 && table.markerInCenter}
@@ -162,7 +170,7 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
     </div>
     {done && <footer className="lesson-finish">
       <div className="lesson-actions">
-        <button className="secondary" type="button" onClick={replay}>Replay practice</button>
+        <button className="secondary" type="button" onClick={event => replay(event.detail === 0)}>Replay practice</button>
         <button className="text-button" type="button" onClick={onBack}>Back to round 1</button>
       </div>
     </footer>}

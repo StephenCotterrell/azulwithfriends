@@ -13,8 +13,8 @@ type TutorialBoardProps = {
   draft: TileGroup;
   phase: "pick" | "place" | "observe";
   rows?: number[];
-  onPick: () => void;
-  onPlace: (row: number) => void;
+  onPick: (keyboard: boolean) => void;
+  onPlace: (row: number, keyboard: boolean) => void;
   instruction: ReactNode;
   scoredRows?: number[];
 };
@@ -26,12 +26,12 @@ export function TutorialBoard({ table, draft, phase, rows = [], onPick, onPlace,
       <h2 className="factory-title">Factories</h2>
       <SupplyTiles table={table} palette={palette} selected={selected} guideId={guideId}
         canPick={(source, color) => phase === "pick" && source === draft.source && color === draft.color}
-        onPick={onPick} />
+        onPick={(_group, _button, keyboard) => onPick(keyboard)} />
     </section>
     {instruction}
     <PlayerBoard player={table.player} palette={palette} seat={1} own name="Your board"
       selected={selected} legalMoves={rows.map(row => ({ source: draft.source, color: draft.color, row }))}
-      onPlace={(row, clicks) => { if (clicks < 2) onPlace(row); }}
+      onPlace={(row, clicks) => { if (clicks < 2) onPlace(row, clicks === 0); }}
       previewMarker={selected?.source === 0 && table.markerInCenter}
       busy={false} saving={false} alignedFloor guideId={guideId} scoredRows={scoredRows} />
   </div>;

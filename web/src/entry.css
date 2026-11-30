@@ -52,6 +52,11 @@
   text-decoration: none;
 }
 .entry-resume:hover { background: var(--selected-hover); }
+.entry-home:not(.experimental-home) .entry-choices > .entry-resume { display: none; }
+.entry-resume-compact {
+  width: auto; min-height: 44px; gap: 6px; padding: 7px 9px; border-radius: 7px;
+  flex: none; font-size: .9rem; font-weight: 650;
+}
 .entry-option-card { min-height: 77px; padding: 13px 15px; border: 1px solid var(--border); background: var(--surface); }
 .entry-option-card:hover { background: var(--hover); }
 .entry-learn { text-decoration: none; }
@@ -199,12 +204,14 @@
   }
   .entry-home:not(.experimental-home) > header { grid-column: 1 / -1; }
   .entry-home:not(.experimental-home) h1 { font-size: clamp(72px, 8vw, 96px); }
+  .entry-home .entry-resume-compact { display: none; }
   .entry-home:not(.experimental-home) .entry-choices {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     min-width: 0;
     margin: 0;
   }
   .entry-home:not(.experimental-home) :is(.entry-resume, .entry-create) { grid-column: 1 / -1; }
+  .entry-home:not(.experimental-home) .entry-choices > .entry-resume { display: flex; }
   .entry-home:not(.experimental-home) .lobby {
     padding: 16px 18px;
     background: var(--surface);

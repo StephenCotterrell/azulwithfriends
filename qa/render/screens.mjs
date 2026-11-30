@@ -71,7 +71,7 @@ const offerFromGuest = {stage:'final', rematch:{attempt:1, offeredBy:2, status:'
 
 onHome('home', 'Classic entry with empty lobby', 5, {}, p => textVisible(p, 'No open games right now.'));
 onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', resume:true}, async p => {
-  await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
+  await visible(p, '.lobby-list'); await visible(p, '.entry-resume:visible');
 });
 onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, p => textVisible(p, 'Couldn’t update the lobby. Refresh to try again.'));
 for (const [id, title, stage] of [
@@ -224,6 +224,27 @@ for (const n of [5, 4, 6, 7]) {
     await visible(p, `[data-history-board][data-history-index="${d.landmarks.final}"]`);
     await p.locator('[data-replay-step="-1"]').click();
     await visible(p,'[data-history-board][data-history-kind="scoring"]');
+    if (n !== 7) return;
+    const position = p.getByRole('region', {name:'Recorded position'});
+    const scroll = await position.evaluate(node => {
+      node.scrollTop = node.scrollHeight;
+      return node.scrollTop;
+    });
+    if (scroll <= 0) return;
+    // Adjacent steps keep the position, clamped if the next event is shorter.
+    async function expectRetainedScroll(previous) {
+      const current = await position.evaluate(node => ({
+        top:node.scrollTop, max:node.scrollHeight - node.clientHeight,
+      }));
+      if (current.top + 1 < Math.min(previous, current.max)) throw Error('Adjacent replay step reset the recorded position');
+      return current.top;
+    }
+    await p.locator('[data-replay-step="1"]').click();
+    await visible(p, `[data-history-board][data-history-index="${d.landmarks.final}"]`);
+    const finalScroll = await expectRetainedScroll(scroll);
+    await p.locator('[data-replay-step="-1"]').press('Enter');
+    await visible(p,'[data-history-board][data-history-kind="scoring"]');
+    await expectRetainedScroll(finalScroll);
   });
 }
 inRoom('room-not-found','Unavailable invitation','Room',5,{missing:true},p=>heading(p,'Room not found'));
@@ -237,7 +258,13 @@ onHome('public-host','Host opens a listed Classic game',5,{},async p=>{
   await button(p,'Open a public game').click(); await visible(p,'.listing-control input:checked');
 });
 inRoom('room-bot-settings','Classic AI seat and difficulty setting','Room',5,{},async p=>{
-  await button(p,'Add bot').click(); await p.locator('#bot-level').selectOption('tactical'); await textVisible(p,'Looks past your reply to plan a follow-up draft.');
+  const rosterY = () => p.locator('.seats').evaluate(node => node.getBoundingClientRect().top + window.scrollY);
+  await p.getByRole('option', {name:'AI · First-timer'}).waitFor({state:'attached'});
+  const before = await rosterY();
+  await button(p,'Add bot').click();
+  await p.locator('#bot-level').selectOption('tactical');
+  await textVisible(p,'Looks past your reply to plan a follow-up draft.');
+  if (Math.abs(await rosterY() - before) > 1) throw Error('Adding a bot moved the Players panel');
 });
 inRoom('room-start','Host starts a two-player 6 × 6 game','Room',6,{seats:'full'},async (p,d)=>{
   await button(p,'Start 6 × 6 game').click(); await showBoard(p,d.rooms.opening.game);
@@ -257,6 +284,14 @@ inRoom('match-menu','Table actions and draft hints','Match controls',5,active,p=
 inRoom('match-guide','7 × 7 how to play','Match controls',7,active,p=>menu(p,'help'));
 inRoom('match-settings','6 × 6 room settings and guest name','Match controls',6,active,async p=>{
   await menu(p,'settings'); await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
+  await button(p,'Cancel').evaluate(node => node.scrollIntoView({block:'end'}));
+  for (const name of ['Back to table actions', 'Done', 'Save name']) {
+    const reachable = await button(p,name).evaluate(node => {
+      const {left, top, width, height} = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    });
+    if (!reachable) throw Error(`${name} is covered or offscreen when editing the name`);
+  }
 });
 inRoom('match-leave','Solo leave confirmation','Match controls',7,{...active,bot:'beginner'},async p=>{
   await menu(p); await p.locator('.table-leave').click(); await heading(p,'Leave and close this room?');
