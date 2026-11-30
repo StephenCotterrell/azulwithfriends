@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
 import { TurnAlerts } from "./TurnAlerts";
+import { ClockSummary } from "./ChessClock";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { GuestPanel } from "./GuestPanel";
@@ -178,7 +179,7 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
           {[1, 2].map(number => {
             const seat = room.seats.find(player => player.number === number);
             const own = number === room.yourSeat;
-            const canEdit = room.yourSeat === 1 && number === 2;
+            const canEdit = room.yourSeat === 1 && number === 2 && !room.clockRules;
             const level = pending?.name === "bot" && pending.body.enabled ? pending.body.level : seat?.botLevel ?? "competitive";
             return (
               <li key={number} className={seat ? "occupied-seat" : "open-seat"}>
@@ -230,6 +231,14 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
   const [room, setRoom] = useState<Room | null>(null);
+  const waitingForClock = Boolean(room?.clockRules && !room.game);
+  const hasClock = Boolean(room?.game?.clock);
+  const wasWaitingForClock = useRef(false);
+  useLayoutEffect(() => {
+    // The Start button can sit below the fold. Show both clocks as the first turn begins.
+    if (wasWaitingForClock.current && hasClock) window.scrollTo(0, 0);
+    wasWaitingForClock.current = waitingForClock;
+  }, [waitingForClock, hasClock]);
   const variant = isExperimentalVariant(room?.variant) ? room.variant : undefined;
   const sectionHome = (room ? variant !== undefined : experimentalPath) ? "/experimental" : "/";
   const [missing, setMissing] = useState(false);
@@ -358,6 +367,10 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         if (snapshot.listed && !snapshot.game && Date.now() >= deadline) delay = 20000;
         if (finishedHumanGame) delay = Date.now() < deadline ? 2000 : 7000;
         else if (snapshot.game) delay = snapshot.game.turn === snapshot.yourSeat ? 12000 : 2000;
+        if (snapshot.game?.clock?.deadline && !snapshot.game.finished) {
+          // Ask the server for the outcome when the running clock reaches zero.
+          delay = Math.min(delay, Math.max(250, runningMilliseconds(snapshot.game.clock)));
+        }
         timer = window.setTimeout(read, delay);
       } catch (cause) {
         if (request.signal.aborted) return;
@@ -454,7 +467,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const roomLink = room ? inviteURL(room.slug, variant) : "";
   const title = missing ? "Room not found" : room ? roomName(room.slug) : "Room for two";
   let status = "";
-  if (host && !full) status = room?.listed ? "Waiting for a second player." : "Invite a friend or add a bot to the open seat.";
+  if (host && !full) status = room?.listed ? "Waiting for a second player." : room?.clockRules ? "Invite a friend to the open seat." : "Invite a friend or add a bot to the open seat.";
   else if (host && bot) status = `${bot.displayName} is ready to play.`;
   else if (seated && !host) status = "Waiting for the host to start.";
   else if (!seated && full) status = "Both seats are taken.";
@@ -480,6 +493,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         help={<PlayGuide variant={room.variant} />} settings={<div className="match-settings">
           <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
+          {room.clockRules && <ClockSummary rules={room.clockRules} />}
           {!bot && <InviteLink url={roomLink} variant={variant} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
           <GuestPanel onSaved={nameSaved} />
@@ -515,9 +529,10 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           {!missing && !room && !readError && <p role="status">Opening room…</p>}
           {room && <>
             {status && <p className="intro" role="status">{status}</p>}
+            {room.clockRules && <ClockSummary rules={room.clockRules} />}
             {seated ? <>
               {!bot && <InviteLink url={roomLink} variant={variant} />}
-              {host && !full && !variant && <div className="listing-control">
+              {host && !full && !variant && !room.clockRules && <div className="listing-control">
                 <label><input type="checkbox" checked={pending?.name === "listing" ? pending.body.listed : room.listed} disabled={!!pending}
                   onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
                 <p className="hint">Offer your open seat for one hour.</p>

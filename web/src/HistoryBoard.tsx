@@ -28,6 +28,7 @@ function describeEvent(event: HistoryEvent, previous: HistoricalTable | undefine
     case "opening": return { title: "Opening deal", detail: `${names[table.turn - 1]} drafts first.` };
     case "refill": return { title: "Factories refilled", detail: `${names[table.turn - 1]} starts round ${table.round}.` };
     case "scoring": return { title: `Round ${table.round} scored`, detail: "Completed lines moved to the wall and floor penalties were applied." };
+    case "timeout": return { title: `${names[table.winners[0] - 1]} wins on time`, detail: `${names[table.timedOutSeat! - 1]} ran out of time.` };
     case "final": {
       const tied = table.winners.length === 2;
       const equal = table.players[0].score === table.players[1].score;
@@ -132,7 +133,7 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   const index = Math.max(0, Math.min(position, list.length - 1));
   const event = list[index];
   const previous = list[index - 1]?.table;
-  const finished = list.at(-1)?.table.finished;
+  const last = list.at(-1)?.table;
   const title = full ? "Match replay" : "Board snapshot";
   const back = <button type="button" className="history-board-back" data-history-back onClick={onBack}><TableIcon name="back" />{full ? "Final scores" : "Move history"}</button>;
   if (!event) return <section className="history-board-view" data-history-board>{back}<p>No positions have been recorded.</p></section>;
@@ -155,7 +156,7 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   return <section className="history-board-view" data-history-board data-variant={experimental ? palette.length : undefined} data-history-index={index} data-history-kind={event.kind} aria-labelledby={titleId}>
     <nav className="history-board-nav" aria-label="Match review">{back}<span>Read-only</span></nav>
     <div className="history-board-scroll" tabIndex={0} ref={viewport} role="region" aria-label="Recorded position">
-      <header className="history-board-title"><h2 id={titleId}>{title}</h2><p>{finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p></header>
+      <header className="history-board-title"><h2 id={titleId}>{title}</h2><p>{last?.timedOutSeat ? `${names[last.winners[0] - 1]} won on time` : last?.finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p></header>
       {!history.complete && event.kind !== "baseline" && <p className="history-partial">Only recorded moves are numbered.</p>}
       <div className="history-draft-caption">{description.color && <span className="history-draft-tile"><Ceramic color={description.color} /></span>}
         <div><p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>

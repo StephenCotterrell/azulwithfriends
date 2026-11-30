@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Ceramic } from "./Ceramic";
-import { botPersonalities, type BotLevel, type Color } from "./api";
+import { ClockSetup, clockRulesFromForm } from "./ChessClock";
+import { botPersonalities, type BotLevel, type ClockRules, type Color } from "./api";
 
 export type EntryChoice = { mode: "create" | "solo"; trigger: HTMLButtonElement };
 
@@ -10,7 +11,7 @@ type Props = {
   error: string;
   pendingLevel: BotLevel | undefined;
   onClose: () => void;
-  onCreate: (listed: boolean) => void;
+  onCreate: (listed: boolean, clockRules?: ClockRules) => void;
   onSolo: (level: BotLevel) => void;
 };
 
@@ -46,7 +47,7 @@ export function EntrySheet({ choice, busy, error, pendingLevel, onClose, onCreat
     <form onSubmit={event => {
       event.preventDefault();
       if (picking) onSolo(level);
-      else onCreate(listed);
+      else onCreate(listed, clockRulesFromForm(event.currentTarget));
     }}>
       <div className="entry-sheet-head">
         <h2 id="entry-sheet-title" ref={heading} tabIndex={-1}>{picking ? "Choose an opponent" : "Create a game"}</h2>
@@ -71,6 +72,7 @@ export function EntrySheet({ choice, busy, error, pendingLevel, onClose, onCreat
             </label>
           </>}
         </fieldset>
+        {!picking && !listed && <ClockSetup disabled={busy} />}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <button type="submit" className="entry-submit" disabled={busy}>

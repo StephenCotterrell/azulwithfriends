@@ -100,6 +100,10 @@ export function MoveHistorySheet({ history, names, yourSeat, returnLabel, onInsp
             if (kind === "draft") return <li key={index}><DraftEntry entry={entry} before={before}
               complete={complete} player={player} onInspect={onInspect} /></li>;
             if (kind === "scoring") return <li key={index}><RoundScores table={table} before={before} player={player} /></li>;
+            if (kind === "timeout") return <li key={index} className="history-round-note">
+              <strong>{player(table.winners[0])} {table.winners[0] === yourSeat ? "win" : "wins"} on time</strong>
+              {" · "}{player(table.timedOutSeat!)} ran out of time.
+            </li>;
             if (kind === "final") return <li key={index} className="history-round-note">
               <strong>With final bonuses</strong> · {table.players.map((board, i) => `${player(i + 1)} ${board.score}`).join(" · ")}
             </li>;
