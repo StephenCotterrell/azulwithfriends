@@ -46,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: |
           set -o pipefail
-          { npm ci --prefix web && npm ci --prefix qa/render; } 2>&1 | tee "$RUNNER_TEMP/render-evidence/install.log"
+          { npm ci --prefix web && npm ci --prefix qa/render && npm --prefix web run build; } 2>&1 | tee "$RUNNER_TEMP/render-evidence/install.log"
       - name: Check the audit and reporting tools
         run: |
           set -o pipefail

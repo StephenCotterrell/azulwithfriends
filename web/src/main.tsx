@@ -203,11 +203,13 @@ function Welcome({ experimental }: { experimental: boolean }) {
       {variant && <details className="board-size-rules"><summary>Board rules</summary>
         <p>{paletteNotes[variant]} The bag starts with 20 tiles of each color. Each factory holds four tiles. Completing a wall row triggers final scoring at the end of that round.</p>
       </details>}
-      <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
-        onJoin={joinRoom} onOpenPublic={() => createRoom(true, true)} onResumeGame={setResumeGame} />
-      {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
-      {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
-      <HomeScreenApp disabled={busy} />
+      <div className="entry-community">
+        <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
+          onJoin={joinRoom} onOpenPublic={() => createRoom(true, true)} onResumeGame={setResumeGame} />
+        {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
+        {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
+        <HomeScreenApp disabled={busy} />
+      </div>
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
         pendingLevel={soloAttempt?.level} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
     </main>
