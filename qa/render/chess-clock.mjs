@@ -149,8 +149,8 @@ async function timedGame(browser) {
     await Promise.all(pages.map(page => result(page).waitFor({timeout: 80000})));
     await result(actor).getByRole('heading', {name: /you win on time/i}).waitFor();
     await result(opponent).getByRole('heading', {name: /wins on time/i}).waitFor();
-    assert.equal(await actor.locator('.turn[role="status"]').innerText(), 'You won on time.');
-    assert.equal(await opponent.locator('.turn[role="status"]').innerText(), 'You lost on time.');
+    assert.match(await actor.locator('.turn[role="status"]').ariaSnapshot(), /You won on time\./);
+    assert.match(await opponent.locator('.turn[role="status"]').ariaSnapshot(), /You lost on time\./);
     for (const page of pages) assert.match(await result(page).innerText(), /ran out of time/i);
     await screenshot(opponent, 'timeout-result');
     await host.getByRole('button', {name: 'Replay match'}).click();
