@@ -1,10 +1,10 @@
 import { Component, type RefObject } from "react";
 import type { Game } from "./api";
+import { centerFlightBends, type TileBounds } from "./centerFlight";
 import { planOpponentDraft, type TileAddress, type TileTransfer } from "./opponentDraft";
 import "./opponent-draft-motion.css";
 
-type Bounds = Pick<DOMRect, "x" | "y" | "width" | "height">;
-type FlightSource = { transfer: TileTransfer; start: Bounds; ceramic: HTMLElement };
+type FlightSource = { transfer: TileTransfer; start: TileBounds; ceramic: HTMLElement };
 type Props = {
   table: RefObject<HTMLDivElement | null>;
   game: Game;
@@ -28,7 +28,7 @@ function tileAt(table: HTMLElement, address: TileAddress) {
   return table.querySelector<HTMLElement>(selector);
 }
 
-function transform(start: Bounds, end: Bounds) {
+function transform(start: TileBounds, end: TileBounds) {
   return `translate3d(${end.x}px, ${end.y}px, 0) scale(${end.width / start.width}, ${end.height / start.height})`;
 }
 
@@ -73,6 +73,8 @@ export class OpponentDraftMotion extends Component<Props, object, FlightSource[]
     layer.setAttribute("aria-hidden", "true");
     layer.inert = true;
 
+    const marker = tileAt(table, { kind: "centerMarker" })?.getBoundingClientRect();
+    const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
     const paths = [];
     const arriving: HTMLElement[] = [];
     for (const { transfer, start, ceramic } of sources) {
@@ -81,7 +83,7 @@ export class OpponentDraftMotion extends Component<Props, object, FlightSource[]
       const rect = target.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
 
-      let end: Bounds = rect;
+      let end: TileBounds = rect;
       const { kind } = transfer.to;
       const exits = kind === "discard" || kind === "freeMarker";
       if (kind === "freeMarker") {
@@ -104,17 +106,22 @@ export class OpponentDraftMotion extends Component<Props, object, FlightSource[]
       piece.style.height = `${start.height}px`;
       piece.append(ceramic);
       layer.append(piece);
-      paths.push({ piece, start, end, exits });
+
+      const bends = kind === "center" && marker?.width && marker.height
+        ? centerFlightBends(start, end, marker, viewport) : [];
+      paths.push({ piece, keyframes: [
+        { transform: transform(start, start), offset: 0 },
+        ...bends.map(({ bounds, offset }) => ({ transform: transform(start, bounds), offset })),
+        { transform: transform(start, end), opacity: exits ? 0 : 1, offset: 1 },
+      ] });
     }
 
     // The new supply stays visible and available for an immediate reply.
     // Mask only the opponent's arriving tiles while their copies are in flight.
     for (const tile of arriving) tile.setAttribute("data-draft-arriving", "");
     table.append(layer);
-    const animations = paths.map(({ piece, start, end, exits }) => piece.animate([
-      { transform: transform(start, start) },
-      { transform: transform(start, end), opacity: exits ? 0 : 1 },
-    ], { duration: 310, easing: "cubic-bezier(.2, .65, .35, 1)", fill: "both" }));
+    const animations = paths.map(({ piece, keyframes }) => piece.animate(keyframes,
+      { duration: 310, easing: "cubic-bezier(.2, .65, .35, 1)", fill: "both" }));
 
     const listeners = new AbortController();
     const { signal } = listeners;
