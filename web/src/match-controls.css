@@ -34,12 +34,12 @@
 .pane-done.text-button { min-height: 44px; padding: 2px 4px; color: var(--link); font-size: .86rem; font-weight: 650; }
 .pane-back { background: transparent; color: var(--link); border: 0; min-height: 44px; min-width: 38px; padding: 5px; }
 .actions-list { padding: 0 10px; }
-.draft-hints-switch, .pane-action {
+.table-switch, .pane-action {
   border: 0; background: transparent; color: var(--text); border-radius: 0; width: 100%; margin: 0;
   min-height: 48px;
 }
-.draft-hints-switch:hover, .pane-action:hover, .pane-back:hover { background: var(--hover); }
-.draft-hints-switch {
+.table-switch:hover, .pane-action:hover, .pane-back:hover { background: var(--hover); }
+.table-switch {
   display: flex; align-items: center; gap: 6px; text-align: start; padding: 10px 4px;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -66,6 +66,18 @@
 .pane-content .play-guide ol { padding-left: 19px; margin-top: 0; }
 .pane-content .settings-room-title { font: normal 19px/1.25 Georgia, serif; margin: 4px 0 8px; }
 .pane-content .invite { margin: 4px 0 8px; padding: 0; }
+.match-settings .table-switch { border-block: 1px solid var(--border-subtle); margin-top: 8px; }
+.match-settings .table-switch kbd, .play-guide kbd { font-weight: 650; }
+.plate[data-factory-key] { position: relative; }
+.plate[data-factory-key]::after {
+  content: attr(data-factory-key);
+  content: attr(data-factory-key) / "";
+  position: absolute; inset-block-start: 0; inset-inline-end: 0; pointer-events: none;
+  border-radius: 5px; padding-inline: 3px; min-inline-size: 1.2em; text-align: center;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-control);
+  font: 650 .67rem/1.25 Inter, system-ui, sans-serif;
+}
+.board-heading[data-floor-only]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .update-notice {
   margin: 7px 0; display: grid; align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 5px 7px;
@@ -274,7 +286,7 @@
   .human-match .compact .board-player { display: contents; }
   .human-match .compact .points { grid-column: 2; grid-row: 1; }
   .human-match .compact .board-header h2 { grid-column: 1 / -1; grid-row: 2; }
-  .human-match :is(.supply, .own, .supply button, .own button) { scroll-margin-top: 0; }
+  .human-match :is(.supply, .own, .supply button, .own button, .own [data-floor-only]) { scroll-margin-top: 0; }
   .human-match .supply {
     --factory-size: min(68px, (100vw - 42px) / 5);
     --tile-size: min(23px, var(--factory-size) * .36);

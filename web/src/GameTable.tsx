@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { colorsForVariant, isExperimentalVariant, seatName, type Color, type Game, type Move, type Room } from "./api";
 import { Ceramic } from "./Ceramic";
 import { MatchClocks } from "./ChessClock";
@@ -7,7 +7,7 @@ import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview
 import { ScoreHistory } from "./ScoreHistory";
 import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
 import "./table.css";
-import { TableIcon } from "./TableActions";
+import { KeyboardShortcutGuide, TableIcon } from "./TableActions";
 import "./match-controls.css";
 import "./variant-game.css";
 
@@ -18,7 +18,18 @@ function firstPlayerNote(floorSize: number) {
   return `Marker −${floorCosts[floorSize]}. You start next round.`;
 }
 
-type Pick = TileGroup & { revision: number; keyboard: boolean };
+type Pick = TileGroup & { matchId?: string; revision: number; keyboard: boolean };
+
+const supplyTile = "button[data-source]:enabled";
+const firstSupplyTile = `${supplyTile}:not([tabindex="-1"])`;
+const placementButton = "button[data-row]:enabled";
+const floorHeading = "[data-floor-only]";
+const placementControls = `${floorHeading}, ${placementButton}`;
+const draftControls = `${supplyTile}, ${placementControls}, .change-draft:enabled`;
+
+function currentDestination(root: HTMLElement) {
+  return root.querySelector<HTMLElement>(placementControls);
+}
 
 function focusControl(control: HTMLElement | null | undefined, keyboard: boolean) {
   if (!control) return;
@@ -38,8 +49,8 @@ function PickSummary({ count, color, source, markerNote }: {
   </div>;
 }
 
-function Supply({ game, palette, active, selected, onPick, showHint, markerNote, onChange }: {
-  showHint: boolean; markerNote: string; onChange: (keyboard: boolean) => void;
+function Supply({ game, palette, active, selected, onPick, showHint, showFactoryKeys, markerNote, onChange }: {
+  showHint: boolean; showFactoryKeys: boolean; markerNote: string; onChange: (keyboard: boolean) => void;
   game: Game; palette: readonly Color[]; active: boolean; selected: Pick | null; onPick: (pick: Pick, button: HTMLButtonElement) => void;
 }) {
   return <section className="supply" aria-label="Drafting area">
@@ -59,8 +70,8 @@ function Supply({ game, palette, active, selected, onPick, showHint, markerNote,
           onClick={event => onChange(event.detail === 0)}>Change tiles</button>
       </div>
     </div>
-    <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active}
-      onPick={(group, button, keyboard) => onPick({ ...group, revision: game.revision, keyboard }, button)} />
+    <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active} showFactoryKeys={showFactoryKeys}
+      onPick={(group, button, keyboard) => onPick({ ...group, matchId: game.matchId, revision: game.revision, keyboard }, button)} />
   </section>;
 }
 
@@ -116,8 +127,9 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
   </section>;
 }
 
-export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, onMove, onUndo, onRefresh, rematch, humanRematch }: {
-  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
+export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, onMove, onUndo, onRefresh, rematch, humanRematch }: {
+  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; keyboardShortcuts: boolean;
+  onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
@@ -129,6 +141,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const heading = useRef<HTMLHeadingElement>(null);
   const opponent = useRef<HTMLElement>(null);
   const sourceButton = useRef<HTMLButtonElement | null>(null);
+  const focusedPlacement = useRef<HTMLElement | null>(null);
   const submission = useRef<{ revision: number; keyboard: boolean } | null>(null);
   const wasFinished = useRef(game.finished);
   const name = (number: number) => {
@@ -138,10 +151,10 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const palette = colorsForVariant(game.variant);
   const experimental = palette.length !== 5;
   const humanMatch = room.seats.length === 2 && room.seats.every(seat => !seat.isBot);
-  const yourTurn = !game.finished && game.turn === room.yourSeat;
+  const yourTurn = !game.finished && room.yourSeat > 0 && game.turn === room.yourSeat;
   const locked = busy || networkPaused;
   const active = yourTurn && !locked;
-  const selected = yourTurn && pick?.revision === game.revision ? pick : null;
+  const selected = yourTurn && pick?.revision === game.revision && pick.matchId === game.matchId ? pick : null;
   const takesMarker = selected?.source === 0 && game.markerInCenter;
 
   useLayoutEffect(() => {
@@ -157,8 +170,19 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
 
   useLayoutEffect(() => {
     if (!selected || !table.current) return;
-    focusControl(table.current.querySelector<HTMLButtonElement>(".own button[data-row]:enabled"), selected.keyboard);
+    focusControl(currentDestination(table.current), selected.keyboard);
   }, [selected]);
+
+  useLayoutEffect(() => {
+    const previous = focusedPlacement.current;
+    if (!pick || selected || !previous || submission.current) return;
+    focusedPlacement.current = null;
+    // A remote update can disable or remove the focused placement control.
+    if (document.querySelector("dialog[open]") ||
+      (document.activeElement !== document.body && document.activeElement !== previous)) return;
+    const next = active ? table.current?.querySelector<HTMLElement>(firstSupplyTile) : heading.current;
+    focusControl(next, pick.keyboard);
+  }, [pick, selected, active]);
 
   useLayoutEffect(() => {
     if (wasFinished.current && !game.finished && document.activeElement === document.body) heading.current?.focus();
@@ -177,14 +201,15 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
 
   useLayoutEffect(() => {
     const submitted = submission.current;
-    if (busy || !submitted || game.revision <= submitted.revision) return;
+    if (locked || !submitted || !table.current) return;
     submission.current = null;
     // Only hand off focus if the player is still at the placement controls.
-    if (document.activeElement !== document.body && !document.activeElement?.matches("[data-row]")) return;
-    const next = active ? table.current?.querySelector<HTMLButtonElement>(".supply button:enabled") :
-      heading.current;
+    if (document.querySelector("dialog[open]") ||
+      (document.activeElement !== document.body && !document.activeElement?.matches("[data-row]"))) return;
+    const next = !active ? heading.current : game.revision === submitted.revision ? currentDestination(table.current) :
+      table.current.querySelector<HTMLButtonElement>(firstSupplyTile);
     focusControl(next, submitted.keyboard);
-  }, [busy, game.revision, active]);
+  }, [locked, game.revision, active]);
 
   function clearPick() {
     setPick(null);
@@ -192,15 +217,48 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   }
 
   function changeTiles(keyboard: boolean) {
+    if (!selected) return;
+    const source = keyboard || !sourceButton.current?.isConnected
+      ? table.current?.querySelector<HTMLButtonElement>(
+        `${firstSupplyTile}[data-source="${selected.source}"][data-color="${selected.color}"]`)
+      : sourceButton.current;
     clearPick();
-    focusControl(sourceButton.current, keyboard);
+    focusControl(source ?? heading.current, keyboard);
   }
 
   function place(row: number, clickCount: number) {
     // Ignore the second click of a double tap while handing off to a destination.
-    if (!selected || locked || clickCount > 1) return;
+    if (!selected || !active || clickCount > 1 || !destinations.includes(row)) return;
     submission.current = { revision: selected.revision, keyboard: clickCount === 0 };
     onMove({ source: selected.source, color: selected.color, row, revision: selected.revision });
+  }
+  function handleDraftKey(event: KeyboardEvent<HTMLDivElement>) {
+    const { currentTarget, target, key, nativeEvent } = event;
+    if (!active || reviewOpen || event.defaultPrevented || nativeEvent.isComposing || nativeEvent.keyCode === 229 ||
+      event.ctrlKey || event.metaKey || event.altKey || event.getModifierState("AltGraph") ||
+      !(target instanceof HTMLElement) || target !== document.activeElement || !currentTarget.contains(target) ||
+      !target.matches(draftControls) || target.isContentEditable || document.querySelector("dialog[open]")) return;
+
+    // Repeated Enter must not activate the destination reached by the original press.
+    if (key === "Enter" && event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    if (!keyboardShortcuts || event.repeat) return;
+    if (key === "Escape" && !event.shiftKey && selected) {
+      event.preventDefault();
+      changeTiles(true);
+      return;
+    }
+    if (!/^[0-7]$/.test(key)) return;
+    const destination = target.matches(supplyTile)
+      ? currentTarget.querySelector<HTMLButtonElement>(`${firstSupplyTile}[data-source="${key}"]`)
+      : key !== "0" && target.matches(placementButton)
+        ? currentTarget.querySelector<HTMLButtonElement>(`${placementButton}[data-row="${key}"]`)
+        : null;
+    if (!destination) return;
+    event.preventDefault();
+    focusControl(destination, true);
   }
   const seatLabel = (seat: number) => room.seats.find(s => s.number === seat)?.displayName || name(seat);
   const names: [string, string] = [seatLabel(1), seatLabel(2)];
@@ -214,9 +272,11 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
   const lastDraft = <LastDraft move={move} actor={actor} opponent={game.finished ? undefined : seatLabel(3 - room.yourSeat)} />;
-  const rows = selected ? game.legalMoves
-    .filter(move => move.source === selected.source && move.color === selected.color && move.row > 0)
+  const destinations = selected ? game.legalMoves
+    .filter(move => move.source === selected.source && move.color === selected.color)
     .map(move => move.row) : [];
+  const rows = destinations.filter(row => row > 0);
+  const floorOnly = destinations.length === 1 && destinations[0] === 0;
   const markerNote = takesMarker ? firstPlayerNote(game.players[room.yourSeat - 1].floor.length) : "";
   const instruction = draftHints && active
     ? (rows.length ? placementPrompt : "Place these tiles on the floor")
@@ -236,16 +296,17 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     <PlayerBoard key={seat} palette={palette} seat={seat} name={name(seat)} own={seat === room.yourSeat} player={game.players[seat - 1]}
       anticipatedScore={game.finished ? undefined : game.anticipatedScores?.[seat - 1]} alignedFloor={!game.finished && seat === room.yourSeat}
       selected={seat === room.yourSeat ? selected : null} previewMarker={seat === room.yourSeat && takesMarker} legalMoves={game.legalMoves}
+      floorOnlyFocus={seat === room.yourSeat && floorOnly && selected?.keyboard}
       busy={locked} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
   return <div ref={table} className="game-table" data-variant={experimental ? palette.length : undefined} data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
-    onKeyDown={event => {
-      // Holding Enter to pick must not also activate the newly focused destination.
-      if (event.key === "Enter" && event.repeat) event.preventDefault();
-    }}>
+    onKeyDown={handleDraftKey}
+    onFocus={event => { focusedPlacement.current = event.target.matches(placementControls) ? event.target : null; }}
+    onBlur={event => { if (event.relatedTarget && event.relatedTarget !== document.body) focusedPlacement.current = null; }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
       {!game.finished && (onUndo ? <div className="game-turn-controls">
         <button type="button" className="secondary undo-draft" aria-disabled={!canUndo}
           title={game.canUndo ? "Undo your last draft and any computer reply" : "Undo is unavailable in this position"}
+          onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
           onClick={() => { if (canUndo) onUndo(game.revision); }}>Undo</button>
         {turnStatus}
       </div> : turnStatus)}
@@ -271,7 +332,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           {resultHistory && <button type="button" className="open-replay" aria-haspopup="dialog"
             onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
         </Results> :
-          <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
+          <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} showFactoryKeys={keyboardShortcuts} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
             sourceButton.current = button;
             setPick(nextPick);
           }} />}
@@ -295,6 +356,7 @@ export function PlayGuide({ variant = 5 }: { variant?: number }) {
         <li>A complete wall row ends the game after scoring that round. Each full row earns 2 bonus points, each full column 7, and {variant === 5 ? "five" : variant} tiles of one color 10. Tied scores go to the player with more complete rows, then to a shared win.</li>
         <li>The score in brackets includes end-game bonuses from tiles already on your wall, but not pending placements or floor penalties.</li>
       </ol>
+      <p>Enable keyboard shortcuts in More → Room settings. <KeyboardShortcutGuide size={variant} /></p>
       <a href="https://cdn.svc.asmodee.net/production-nextmove/uploads/sites/4/2024/06/EN-Azul-Rules-Next-Move-web.pdf" target="_blank" rel="noreferrer">Publisher’s rulebook</a>
   </div>;
 }

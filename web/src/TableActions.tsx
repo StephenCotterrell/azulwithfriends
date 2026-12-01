@@ -1,34 +1,62 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
-const preferenceKey = "azul.draftHints.v1";
-
-function readHints() {
-  try {
-    return localStorage.getItem(preferenceKey) !== "off";
-  } catch {
-    return true;
+function useTablePreference(key: string, fallback: boolean) {
+  function read() {
+    try {
+      const value = localStorage.getItem(key);
+      if (value === "on") return true;
+      if (value === "off") return false;
+      return fallback;
+    } catch {
+      return fallback;
+    }
   }
-}
-
-export function useDraftHints() {
-  const [enabled, setEnabled] = useState(readHints);
+  const [enabled, setEnabled] = useState(read);
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === preferenceKey || event.key === null) setEnabled(readHints());
+      if (event.key === key || event.key === null) setEnabled(read());
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [key, fallback]);
 
-  function setHints(value: boolean) {
+  function setPreference(value: boolean) {
     setEnabled(value);
     try {
-      localStorage.setItem(preferenceKey, value ? "on" : "off");
+      localStorage.setItem(key, value ? "on" : "off");
     } catch {
       // Browsers with storage disabled still keep the preference for this game.
     }
   }
-  return [enabled, setHints] as const;
+  return [enabled, setPreference] as const;
+}
+
+export function useDraftHints() {
+  return useTablePreference("azul.draftHints.v1", true);
+}
+
+export function useKeyboardShortcuts() {
+  return useTablePreference("azul.keyboardShortcuts.v1", false);
+}
+
+export function KeyboardShortcutGuide({ size }: { size: number }) {
+  return <>
+    With a tile focused, press <kbd>0</kbd> for center or <kbd>1</kbd>–<kbd>{size}</kbd> for a factory.
+    Use Tab to reach a color and Enter or Space to pick it. With a destination focused,{" "}
+    <kbd>1</kbd>–<kbd>{size}</kbd> focuses a legal line. Tab to Place on floor to choose the floor.
+    Enter or Space places the tiles. Esc clears your pick.
+  </>;
+}
+
+export function TableSwitch({ id, label, description, enabled, onChange }: {
+  id: string; label: string; description: ReactNode; enabled: boolean; onChange: (enabled: boolean) => void;
+}) {
+  return <button type="button" role="switch" aria-checked={enabled} aria-label={label} aria-describedby={id}
+    className="table-switch" onClick={() => onChange(!enabled)}>
+    <span className="switch-label"><strong>{label}</strong><small id={id}>{description}</small></span>
+    <span className="switch-state" aria-hidden="true">{enabled ? "On" : "Off"}</span>
+    <span className="switch-track" aria-hidden="true"><span /></span>
+  </button>;
 }
 
 const paths = {
@@ -104,12 +132,8 @@ export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, h
       <button ref={done} className="text-button pane-done" type="button" onClick={() => dialog.current?.close()}>Done</button>
     </header>
     {pane === "menu" ? <div className="actions-list">
-      <button type="button" role="switch" aria-checked={hints} aria-label="Draft hints" aria-describedby="hint-switch-detail"
-        className="draft-hints-switch" onClick={() => onHints(!hints)}>
-        <span className="switch-label"><strong>Draft hints</strong><small id="hint-switch-detail">Show pick and placement prompts.</small></span>
-        <span className="switch-state" aria-hidden="true">{hints ? "On" : "Off"}</span>
-        <span className="switch-track" aria-hidden="true"><span /></span>
-      </button>
+      <TableSwitch id="hint-switch-detail" label="Draft hints" description="Show pick and placement prompts."
+        enabled={hints} onChange={onHints} />
       {(["help", "settings"] as const).map(target =>
         <button key={target} className="pane-action" type="button" data-open-pane={target} onClick={() => {
           returnTo.current = target;

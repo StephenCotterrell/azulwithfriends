@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium, firefox, webkit } from 'playwright';
+import { fixtureSlug, installMockApi } from './mock-api.mjs';
+import { serveDist } from './static-server.mjs';
+
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const engines = { chromium, firefox, webkit };
+const requestedEngines = (process.env.AZUL_KEYBOARD_ENGINES ?? Object.keys(engines).join(',')).split(',');
+let fixtures, server;
+
+before(async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'azul-keyboard-test-'));
+  try {
+    const output = process.env.AZUL_RENDER_FIXTURES ?? join(scratch, 'fixtures.json');
+    if (!process.env.AZUL_RENDER_FIXTURES) {
+      execFileSync('go', ['test', './qa/render/fixtures', '-count=1', '-run', '^TestRenderFixtures$', '-args', '-output', output],
+        { cwd: repository, stdio: 'inherit' });
+    }
+    fixtures = JSON.parse(await readFile(output, 'utf8'));
+    server = await serveDist(join(repository, 'web/dist'));
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+});
+
+after(async () => { await server?.close(); });
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const switchControl = page => page.getByRole('switch', { name: 'Keyboard shortcuts', exact: true });
+const canonicalTile = (page, source, color) => {
+  const colorSelector = color ? `[data-color="${color}"]` : '';
+  return page.locator(`button[data-source="${source}"]${colorSelector}:not([tabindex="-1"])`).first();
+};
+const line = (page, row) => page.locator(`button[data-row="${row}"]`);
+const isFocused = locator => locator.evaluate(node => document.activeElement === node);
+
+async function tabTo(page, locator, key = 'Tab') {
+  for (let attempt = 0; attempt < 64; attempt++) {
+    if (await isFocused(locator)) return;
+    await page.keyboard.press(key);
+  }
+  assert.fail(`${key} never reached ${locator}`);
+}
+
+async function openSettings(page) {
+  await tabTo(page, button(page, 'More'));
+  await page.keyboard.press('Enter');
+  const open = button(page, 'Room settings');
+  await tabTo(page, open);
+  await page.keyboard.press('Space');
+  await switchControl(page).waitFor();
+}
+
+async function closeSettings(page) {
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  assert.ok(await isFocused(button(page, 'More')), 'More regains focus when settings close');
+}
+
+async function enableShortcuts(page) {
+  await openSettings(page);
+  const control = switchControl(page);
+  assert.equal(await control.getAttribute('aria-checked'), 'false');
+  await tabTo(page, control);
+  await page.keyboard.press('Space');
+  assert.equal(await control.getAttribute('aria-checked'), 'true');
+  await closeSettings(page);
+}
+
+const isMove = request => request.method() === 'POST' && request.url().endsWith('/moves');
+
+async function inRoom(browser, { size, stage = 'active', viewport = { width: 1280, height: 720 }, resume = false }, exercise) {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const api = await installMockApi(page, server.baseURL, { id: 'keyboard-play', variant: size, fixture: { stage } }, fixtures);
+    await page.route(server.baseURL + '/api/turn-alerts/config', route => route.fulfill({ json: { publicKey: '' } }));
+    const posts = [];
+    page.on('request', request => { if (isMove(request)) posts.push(request.postDataJSON()); });
+    const slug = fixtureSlug(size);
+    if (resume) {
+      await page.route(server.baseURL + '/api/lobby', route => route.fulfill({ json: { rooms: [], resumeGame: slug } }));
+      await page.goto(server.baseURL);
+      const link = page.getByRole('link', { name: /^Resume game/ });
+      await tabTo(page, link);
+      await page.keyboard.press('Enter');
+      await page.waitForURL(server.baseURL + '/room/' + slug);
+    } else {
+      await page.goto(server.baseURL + (size === 5 ? '/room/' : '/experimental/room/') + slug);
+    }
+    await page.locator('.game-table[data-game-revision]').waitFor();
+    await exercise(page, fixtures.variants[size], posts);
+    api.assertClean();
+  } finally {
+    await context.close();
+  }
+}
+
+async function playDraft(page, family, posts, size) {
+  const start = family.rooms.active.game;
+  const { source, color, row } = family.picks.active;
+  await enableShortcuts(page);
+  const firstTile = page.locator('button[data-source]:enabled:not([tabindex="-1"])').first();
+  await tabTo(page, firstTile);
+  await page.keyboard.press(String(size));
+  assert.ok(await isFocused(canonicalTile(page, size)), 'The last factory has its printed number');
+  const empty = start.factories.findIndex(tiles => tiles.length === 0) + 1;
+  if (empty) {
+    await page.keyboard.press(String(empty));
+    assert.ok(await isFocused(canonicalTile(page, size)), 'Empty factories are skipped without renumbering');
+  }
+  await page.keyboard.press('0');
+  const center = canonicalTile(page, 0);
+  assert.ok(await isFocused(center), '0 focuses the center');
+  await page.keyboard.press('Space');
+  assert.equal(await center.getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  assert.ok(await isFocused(center), 'Escape restores the selected center tile');
+  assert.equal(await center.getAttribute('aria-pressed'), 'false');
+
+  await page.keyboard.press(String(source));
+  assert.ok(await isFocused(canonicalTile(page, source)), 'Factory shortcut focuses the first color');
+  const tile = canonicalTile(page, source, color);
+  await tabTo(page, tile);
+  const keyboard = page.keyboard;
+  // Chromium activates a native button for Shift+Enter as well as Enter.
+  if (size === 5) await keyboard.down('Shift');
+  await keyboard.down('Enter');
+  await keyboard.down('Enter');
+  await keyboard.up('Enter');
+  if (size === 5) await keyboard.up('Shift');
+  assert.equal(await tile.getAttribute('aria-pressed'), 'true');
+  const placement = line(page, row);
+  const before = await page.evaluate(() => document.activeElement?.getAttribute('data-row'));
+  assert.ok(Number(before) > 0);
+  await keyboard.press('0');
+  assert.ok(await isFocused(line(page, before)), '0 cannot select the floor');
+  await keyboard.press(String(row));
+  assert.ok(await isFocused(placement), 'The numbered legal line receives focus');
+  const blocked = Array.from({ length: size }, (_, index) => index + 1)
+    .find(candidate => !start.legalMoves.some(move => move.source === source && move.color === color && move.row === candidate));
+  if (blocked) {
+    await keyboard.press(String(blocked));
+    assert.ok(await isFocused(placement), 'An unavailable line leaves focus in place');
+  }
+  assert.deepEqual(posts, [], 'Choosing tiles and focusing a line never commits a move');
+  const response = page.waitForResponse(result => isMove(result.request()));
+  await keyboard.press('Space');
+  assert.equal((await response).status(), 200);
+  await page.locator(`[data-game-revision="${family.rooms.afterActive.game.revision}"]`).waitFor();
+  assert.deepEqual(posts, [{ source, color, row, revision: start.revision }]);
+  assert.equal(await page.locator('button[data-source]:enabled').count(), 0, 'The opponent now has the turn');
+  assert.ok(await isFocused(page.locator('.game-heading h1')), 'After placement, focus moves to the round heading');
+  await keyboard.press('1');
+  assert.ok(await isFocused(page.locator('.game-heading h1')), 'Accelerators stay inactive on the opponent’s turn');
+}
+
+async function checkSettingsAndHistory(page, posts) {
+  const first = page.locator('button[data-source]:enabled:not([tabindex="-1"])').first();
+  const center = canonicalTile(page, 0);
+  await tabTo(page, first);
+  await page.keyboard.press('0');
+  assert.ok(await isFocused(first), 'Number shortcuts start disabled');
+  assert.equal(await center.getAttribute('aria-pressed'), 'false');
+
+  await enableShortcuts(page);
+  await page.reload();
+  await openSettings(page);
+  assert.equal(await switchControl(page).getAttribute('aria-checked'), 'true');
+  await closeSettings(page);
+  await tabTo(page, first);
+  await first.dispatchEvent('keydown', { key: '0', isComposing: true, cancelable: true });
+  assert.ok(await isFocused(first), 'An IME keydown leaves focus in place');
+  await first.dispatchEvent('keydown', { key: '0', ctrlKey: true, cancelable: true });
+  assert.ok(await isFocused(first), 'Modified digits leave focus in place');
+  await page.keyboard.press('0');
+  assert.ok(await isFocused(center));
+  await page.keyboard.press('Enter');
+  assert.equal(await center.getAttribute('aria-pressed'), 'true');
+
+  const history = button(page, 'History');
+  await tabTo(page, history, 'Shift+Tab');
+  await page.keyboard.press('Escape');
+  assert.equal(await center.getAttribute('aria-pressed'), 'true', 'Escape outside the draft controls leaves the pick in place');
+  await page.keyboard.press('Enter');
+  const list = page.getByRole('dialog', { name: 'Move history' });
+  const entry = list.locator('[data-history-index]').first();
+  await tabTo(page, entry);
+  await page.keyboard.press('1');
+  assert.ok(await isFocused(entry), 'Number keys stay out of the history list');
+  await page.keyboard.press('Enter');
+  const snapshot = page.getByRole('dialog', { name: 'Board snapshot' });
+  await snapshot.waitFor();
+  const back = snapshot.locator('[data-history-back]');
+  await page.keyboard.press('0');
+  assert.ok(await isFocused(back), 'Number keys stay out of the snapshot');
+  await page.keyboard.press('Escape');
+  await list.waitFor();
+  assert.ok(await isFocused(entry), 'The snapshot returns to its history entry');
+  await page.keyboard.press('Escape');
+  await list.waitFor({ state: 'hidden' });
+  assert.ok(await isFocused(history), 'History returns to its trigger');
+  assert.equal(await center.getAttribute('aria-pressed'), 'true');
+
+  await openSettings(page);
+  await tabTo(page, button(page, 'Display name'));
+  await page.keyboard.press('Enter');
+  const field = page.getByRole('textbox', { name: 'Your display name', exact: true });
+  await field.fill('Azul ');
+  await page.keyboard.type('123');
+  assert.equal(await field.inputValue(), 'Azul 123');
+  assert.ok(await isFocused(field), 'Typing leaves focus in the text field');
+  await closeSettings(page);
+  assert.equal(await center.getAttribute('aria-pressed'), 'true', 'Escape closes settings without changing the draft');
+
+  await openSettings(page);
+  const control = switchControl(page);
+  await tabTo(page, control);
+  await page.keyboard.press('Space');
+  assert.equal(await control.getAttribute('aria-checked'), 'false');
+  await closeSettings(page);
+  await tabTo(page, first);
+  await page.keyboard.press('0');
+  assert.ok(await isFocused(first), 'Disabling takes effect immediately');
+  await tabTo(page, button(page, 'Change tiles'), 'Shift+Tab');
+  await page.keyboard.press('Space');
+  assert.ok(await isFocused(center), 'The native Change tiles button works with shortcuts off');
+  assert.equal(await center.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(posts, []);
+}
+
+async function checkFloorOnly(page, family, posts) {
+  const game = family.rooms.pressure.game;
+  const floorOnly = game.legalMoves.find(move => move.source === 4 && move.color === 'white');
+  assert.ok(floorOnly, 'The pressure fixture includes Factory 4 white tiles');
+  assert.deepEqual(game.legalMoves.filter(move => move.source === floorOnly.source && move.color === floorOnly.color), [floorOnly]);
+  assert.equal(floorOnly.row, 0);
+  await enableShortcuts(page);
+  const tile = canonicalTile(page, floorOnly.source, floorOnly.color);
+  const floor = button(page, 'Place on floor');
+  await tile.click();
+  assert.ok(await isFocused(floor), 'A pointer pick still focuses the existing floor button');
+  await page.keyboard.press('Escape');
+  assert.ok(await isFocused(tile));
+  const keyboard = page.keyboard;
+  await keyboard.down('Enter');
+  await keyboard.down('Enter');
+  await keyboard.up('Enter');
+  assert.equal(await floor.count(), 1);
+  const focusCopy = await page.locator(':focus').evaluate(node => {
+    const descriptions = (node.getAttribute('aria-describedby') || '').split(' ').map(id => document.getElementById(id)?.textContent);
+    return [node.textContent, ...descriptions].join(' ');
+  });
+  assert.match(focusCopy, /Only the floor is available/i);
+  assert.equal(await isFocused(floor), false);
+  await keyboard.press('Enter');
+  await keyboard.press('0');
+  assert.deepEqual(posts, [], 'Neither Enter on the prompt nor 0 spends tiles');
+  await keyboard.press('Escape');
+  assert.ok(await isFocused(tile), 'Escape from the floor-only prompt restores the tile');
+  assert.equal(await tile.getAttribute('aria-pressed'), 'false');
+
+  await keyboard.press('Space');
+  await keyboard.press('Tab');
+  assert.ok(await isFocused(floor), 'One Tab from the prompt reaches the floor button');
+  // The mock only commits recorded fixture branches. Intercept this one
+  // pressure-position draft and check the exact revision and action sent.
+  await page.route(server.baseURL + '/api/rooms/*/moves', route => route.fulfill({
+    status: 409, json: { error: 'Board changed during test.' },
+  }));
+  const response = page.waitForResponse(result => isMove(result.request()));
+  await keyboard.press('Space');
+  assert.equal((await response).status(), 409);
+  assert.deepEqual(posts, [{ ...floorOnly, revision: game.revision }]);
+}
+
+async function placeOnFloor(page, family, posts) {
+  const game = family.rooms.active.game;
+  const move = family.picks.floor;
+  await tabTo(page, canonicalTile(page, move.source, move.color));
+  await page.keyboard.press('Enter');
+  await tabTo(page, button(page, 'Place on floor'));
+  assert.deepEqual(posts, []);
+  await page.keyboard.press('Enter');
+  await page.locator(`[data-game-revision="${family.rooms.afterFloor.game.revision}"]`).waitFor();
+  assert.deepEqual(posts, [{ ...move, revision: game.revision }]);
+}
+
+async function checkNewRevision(page, family, posts) {
+  await enableShortcuts(page);
+  const tile = canonicalTile(page, family.picks.active.source, family.picks.active.color);
+  await tabTo(page, tile);
+  await page.keyboard.press('Enter');
+  assert.equal(await tile.getAttribute('aria-pressed'), 'true');
+
+  const finished = family.rooms.final;
+  await page.route(server.baseURL + '/api/rooms/*', route => route.fulfill({ json: finished }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const heading = page.getByRole('heading', { name: 'Final scores' });
+  await heading.waitFor();
+  assert.ok(await isFocused(heading), 'Final scores receive focus when a focused placement disappears');
+  await page.keyboard.press('1');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(posts, [], 'The expired selection cannot be placed');
+}
+
+async function checkReplay(page, posts) {
+  await enableShortcuts(page);
+  await tabTo(page, button(page, 'Replay match'));
+  await page.keyboard.press('Enter');
+  const replay = page.getByRole('dialog', { name: 'Match replay' });
+  const slider = replay.getByRole('slider');
+  await tabTo(page, slider);
+  await page.keyboard.press('End');
+  const final = await slider.inputValue();
+  assert.ok(Number(final) > 0);
+  await page.keyboard.press('2');
+  assert.ok(await isFocused(slider));
+  assert.equal(await slider.inputValue(), final);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(Number(await slider.inputValue()), Number(final) - 1, 'Replay still responds to native range input keys');
+  await page.keyboard.press('Escape');
+  await replay.waitFor({ state: 'hidden' });
+  assert.ok(await isFocused(button(page, 'Replay match')));
+  assert.deepEqual(posts, []);
+}
+
+for (const engine of requestedEngines) {
+  assert.ok(Object.hasOwn(engines, engine), `Unknown keyboard test browser: ${engine}`);
+  test(`${engine} live keyboard controls`, async t => {
+    const executablePath = engine === 'chromium' ? process.env.CHROMIUM_EXECUTABLE : undefined;
+    const browser = await engines[engine].launch({ executablePath });
+    try {
+      for (const size of [4, 5, 6, 7]) {
+        await t.test(`${size} × ${size} keyboard turn`, () => inRoom(browser, {
+          size,
+          resume: size === 5,
+          viewport: size === 7 ? { width: 390, height: 844 } : undefined,
+        }, (page, family, posts) => playDraft(page, family, posts, size)));
+      }
+      await t.test('settings, text entry and history own their keyboard events', () => inRoom(browser, { size: 5 },
+        (page, _family, posts) => checkSettingsAndHistory(page, posts)));
+      await t.test('floor-only placement requires deliberately activating the floor button', () => inRoom(browser, {
+        size: 5, stage: 'pressure', viewport: { width: 320, height: 568 },
+      }, checkFloorOnly));
+      await t.test('native activation commits a floor draft with shortcuts off', () => inRoom(browser, { size: 6 }, placeOnFloor));
+      await t.test('a remote finish clears the selection and restores gameplay focus', () => inRoom(browser, { size: 5 }, checkNewRevision));
+      await t.test('replay keeps the native range controls', () => inRoom(browser, { size: 7, stage: 'final' },
+        (page, _family, posts) => checkReplay(page, posts)));
+    } finally {
+      await browser.close();
+    }
+  });
+}

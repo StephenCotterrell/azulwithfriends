@@ -22,7 +22,7 @@ Run the full matrix, list its cells, or reproduce one cell. The runner prints it
 
 Use `--screen`, `--device`, or `--browser` to select a subset; use `--jobs` to set concurrency. The wrapper rebuilds the frontend and regenerates the fixture file on every capture run. Use `./qa/render/check.sh --help` for the remaining options.
 
-Run `node --test qa/render/*.test.mjs` to verify the geometry checker and the handling of incomplete evidence. These regressions use synthetic markup and temporary output.
+Build the frontend with `npm --prefix web run build` and run `node --test qa/render/*.test.mjs` for the regression suite. To run only the live keyboard checks, use `node --test qa/render/keyboard-play.test.mjs`. This test generates synthetic rooms and opens them on loopback in Chromium, Firefox and WebKit. Set `AZUL_KEYBOARD_ENGINES` to a comma-separated list to select browsers.
 
 ## Run in GitHub Actions
 
