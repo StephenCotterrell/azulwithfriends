@@ -56,6 +56,29 @@ ALLOW_INSECURE_COOKIES=true go run ./cmd/server
 
 Open `http://localhost:8080`. For frontend development, leave Go running and run `npm --prefix web run dev` in a second terminal. Vite forwards `/api` requests to Go. Set `ALLOW_INSECURE_COOKIES=true` only for local HTTP development.
 
+## Try the local Classic solo coach
+
+From this repository, use Go 1.26 or later to review a saved draft by the human in seat 1. The command works offline with the Go toolchain installed. It needs no server, database, login or API key.
+
+```sh
+go run ./cmd/coach
+go run ./cmd/coach cmd/coach/testdata/earlier-turn.json
+go run ./cmd/coach cmd/coach/testdata/final-scoring.json
+```
+
+The default example starts at 9 points. Putting five white tiles on line 4 earns 14 wall points and costs 2 on the floor, finishing the round at 21. Line 5 fits all five, earns the same wall points and costs 1 on the floor, finishing at 22. Sending the tiles straight to the floor finishes at 10. All three example boards come from reproducible synthetic games played from the initial deal against Beginner.
+
+The coach compares the played move with up to two other legal moves. Its horizon is **one human draft, including any round scoring or final bonuses it triggers**. An earlier draft can change the board while awarding zero points. For that case the report also scores a copy of the current board as if the round closed immediately. The next player's choice, the eventual round total and the match outcome can still change. Row, column and color bonus projections become awarded points only when a round actually ends the match.
+
+For your own position, pass a JSON file with the public pre-draft `table` and the move in `actual`, using [the default fixture](cmd/coach/testdata/round-end.json) as an example. Source 0 means center and row 0 means floor. To use a Classic solo room's saved history JSON, select the zero-based event index of a seat-one `draft`. A replay stores the board **after** each event, so use the table from the preceding event and the move from the selected event. For example, with `jq` installed and `i` set to the desired draft index:
+
+```sh
+jq -e --argjson i "$i" '
+  select($i > 0 and .events[$i].kind == "draft" and .events[$i].table.lastMove.seat == 1)
+  | {table: .events[$i - 1].table, actual: .events[$i].table.lastMove}
+' history.json | go run ./cmd/coach -
+```
+
 ## Styling new components
 
 Use the CSS variables in [the shared palette](web/src/theme.css) for surfaces, text, borders and interactive states. Components inherit the active color scheme, so a panel uses the same rule in either theme.

@@ -1,0 +1,43 @@
+{
+  "table": {
+    "variant": 5,
+    "round": 3,
+    "turn": 1,
+    "finished": false,
+    "factories": [[], [], [], [], []],
+    "center": ["white", "white", "white", "white", "white"],
+    "markerInCenter": false,
+    "players": [
+      {
+        "score": 9,
+        "lines": [{"color": "red", "count": 1}, {"color": "yellow", "count": 2}, {"color": "black", "count": 3}, {"color": "", "count": 0}, {"color": "", "count": 0}],
+        "wall": [
+          [true, true, false, false, false],
+          [true, true, false, false, false],
+          [false, false, false, true, false],
+          [true, false, false, false, false],
+          [false, false, true, false, false]
+        ],
+        "floor": ["first"],
+        "bonus": {"rows": 0, "columns": 0, "colors": 0}
+      },
+      {
+        "score": 10,
+        "lines": [{"color": "blue", "count": 1}, {"color": "red", "count": 2}, {"color": "black", "count": 3}, {"color": "yellow", "count": 3}, {"color": "yellow", "count": 2}],
+        "wall": [
+          [false, true, true, false, false],
+          [true, true, false, false, false],
+          [false, false, true, false, true],
+          [false, false, false, false, false],
+          [false, false, false, true, false]
+        ],
+        "floor": ["blue"],
+        "bonus": {"rows": 0, "columns": 0, "colors": 0}
+      }
+    ],
+    "winners": [],
+    "lastMove": {"source": 0, "color": "blue", "row": 1, "seat": 2, "count": 2},
+    "lastRound": {"round": 2, "players": [{"wall": 9, "penalty": 2}, {"wall": 8, "penalty": 1}]}
+  },
+  "actual": {"source": 0, "color": "white", "row": 4}
+}
