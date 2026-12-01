@@ -8,7 +8,7 @@ The game uses the standard colored wall. The server randomly selects the first p
 
 Choose **Learn to play** in the Classic lobby, or open `/learn` directly. Compare two places for the same yellow tiles, then choose **Practice with Beginner** to see how a computer opponent can take the tiles you leave in the center. Both lessons run in the browser. Choose **Play a full game** in the opening lesson or after practice to start a fresh private Classic game against Beginner as a guest. The local setup below supports the entire path through the first computer reply.
 
-After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. The new game replaces the previous scores in that room.
+After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. Open **My Games** to revisit completed matches saved by this browser.
 
 Before starting a bot game, choose **Off** (the default), **Once per round**, or **Unlimited** under **Undo**. The setting applies to every round and carries into bot rematches. **Undo** restores the board to before your latest draft, including any bot reply. It can only rewind moves made in the current unscored round.
 
@@ -23,6 +23,8 @@ Azul follows your device’s appearance until you choose a theme. Click the moon
 Rooms have a four-word name and an invitation at `https://azulwithfriends.com/room/<name>`. Link-only rooms are the default. The host can list or unlist an open seat. A public listing lasts one hour and disappears when the second player joins. The invitation continues to work after unlisting or expiry.
 
 A private cookie remembers each player's seat on the original host in that browser for up to 30 days. Earlier UUID invitations still open the same room. If you started a game on the Railway hostname, use its original link to resume your seat there.
+
+**My Games** uses a separate private browser cookie that lasts up to one year. It saves completed human and bot matches from newly assigned seats, with win, loss and tie totals, filters and private replays. The same browser can revisit a saved match after a rematch or after closing a bot room. Anyone using the same browser profile can see its games. Clearing the history cookie, letting it expire or switching browsers can cut off access. Start a new room after losing the cookie to save future games. Earlier matches without recorded ownership cannot be recovered.
 
 Go validates each draft against the current turn and board revision, then commits it to PostgreSQL under a room lock. The saved position includes the bag and shuffle state so a restart can resume mid-round. The browser receives the visible boards, offers, and legal moves.
 

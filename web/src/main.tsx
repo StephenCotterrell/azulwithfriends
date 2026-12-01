@@ -9,12 +9,13 @@ import { GuestPanel } from "./GuestPanel";
 import { PlayerMenu } from "./PlayerMenu";
 import { HomeScreenApp } from "./HomeScreenApp";
 import { Lobby, type ResumeGame } from "./Lobby";
+import { MyGamesPage, MyGamesReplayPage } from "./MyGames";
 import { Tutorial } from "./Tutorial";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
 import { findSoloAttempt, newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
 import { ThemeToggle } from "./ThemeToggle";
-import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type BotUndoMode, type ClockRules, type Color, type ExperimentalVariant, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, type BotLevel, type BotUndoMode, type ClockRules, type Color, type ExperimentalVariant, type Room } from "./api";
 import "./styles.css";
 import "./entry.css";
 
@@ -93,6 +94,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
     try {
       // Establish the host cookie before the request that commits the board.
       await postJSON("/api/session/guest");
+      await prepareHistoryBrowser();
       const attempt = pending ?? { id: newSoloId(), level, variant: boardSize, undoMode };
       rememberAttempts([...otherAttempts, attempt]);
       submitted = true;
@@ -112,6 +114,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
     const reportError = fromLobby ? setJoinError : setCreateError;
     reportError("");
     try {
+      await prepareHistoryBrowser();
       const room = await postJSON<Room>("/api/rooms", { listed, variant, clockRules });
       window.location.assign(roomPath(room.slug, room.variant));
     } catch (cause) {
@@ -125,6 +128,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
     setJoinError("");
     const path = `/api/rooms/${encodeURIComponent(slug)}`;
     try {
+      await prepareHistoryBrowser();
       await postJSON<Room>(`${path}/join`, { fromLobby: true });
       window.location.assign(roomPath(slug));
     } catch (cause) {
@@ -149,6 +153,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
         <div className="masthead">
           {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <PlayerMenu disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
           <span className="masthead-rule" />
+          <a className="entry-my-games" href={busy ? undefined : "/my-games"} aria-disabled={busy || undefined}><TableIcon name="history" />My Games</a>
           {experimental && <ThemeToggle />}
         </div>
         <h1>{experimental ? <>Experimental <em>boards</em></> : <>Azul <em>with friends</em></>}</h1>
@@ -230,8 +235,13 @@ function Welcome({ experimental }: { experimental: boolean }) {
 const route = /^\/(?:r|room|experimental\/room)\/([^/]+)\/?$/.exec(window.location.pathname);
 const experimental = /^\/experimental(?:\/|$)/.test(window.location.pathname);
 const learning = /^\/learn\/?$/.test(window.location.pathname);
+const myGames = /^\/my-games\/?$/.test(window.location.pathname);
+const replay = /^\/my-games\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
 if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
 else if (learning) document.title = "Learn to play · Azul with friends";
+else if (myGames) document.title = "My Games · Azul with friends";
+else if (replay) document.title = "Match replay · Azul with friends";
 createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> :
-  learning ? <Tutorial /> : <Welcome experimental={experimental} />);
+  learning ? <Tutorial /> : myGames ? <MyGamesPage /> : replay ? <MyGamesReplayPage matchId={replay[1]} /> :
+    <Welcome experimental={experimental} />);

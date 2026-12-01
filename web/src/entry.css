@@ -65,8 +65,11 @@
 .entry-community { display: flow-root; min-width: 0; }
 .entry-community > .name-editor { margin-top: 23px; }
 .experimental-entry { margin-top: 18px; border-top: 1px solid var(--border-subtle); padding-top: 8px; }
-.experimental-entry a, .classic-home-link { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
+.experimental-entry a, .classic-home-link, .entry-my-games { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
 .classic-home-link { gap: 9px; }
+.entry-my-games { gap: 6px; font-weight: 600; white-space: nowrap; }
+.entry-my-games[aria-disabled="true"] { opacity: .65; }
+.experimental-home .masthead { column-gap: 8px; }
 .experimental-home h1 { font-size: min(4.5rem, 14vw, 84px); overflow-wrap: anywhere; }
 .experimental-home h1 em { font-size: .7em; }
 .board-size-picker, .computer-difficulty { margin: 0 0 8px; padding: 0; border: 0; min-width: 0; }

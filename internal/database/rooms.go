@@ -88,6 +88,7 @@ type RoomSession struct {
 	ExistingHash []byte
 	NewHash      []byte
 	ExpiresAt    time.Time
+	HistoryHash  []byte
 }
 
 type roomReader interface {
@@ -355,7 +356,16 @@ func seatPlayer(ctx context.Context, tx pgx.Tx, room Room, session RoomSession) 
 		}
 	}
 	room.YourSeat = len(room.Seats) + 1
-	if _, err := tx.Exec(ctx, "INSERT INTO room_seats (room_id, number, player_id) VALUES ($1, $2, $3)", room.ID, room.YourSeat, player.ID); err != nil {
+	var historyGuestID *string
+	if len(session.HistoryHash) > 0 {
+		id, err := FindHistoryGuest(ctx, tx, session.HistoryHash)
+		if err == nil {
+			historyGuestID = &id
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return Room{}, false, err
+		}
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO room_seats (room_id, number, player_id, history_guest_id) VALUES ($1, $2, $3, $4)", room.ID, room.YourSeat, player.ID, historyGuestID); err != nil {
 		return Room{}, false, err
 	}
 	room.Seats = append(room.Seats, seatLabel(room.YourSeat, player.DisplayName, ""))
