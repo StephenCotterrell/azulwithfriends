@@ -28,7 +28,7 @@ func startClockFixture(t *testing.T, pool *pgxpool.Pool, rules *database.ClockRu
 	if _, _, err := database.JoinRoom(ctx, pool, room.Slug, players[1], false); err != nil {
 		t.Fatal(err)
 	}
-	room, err = database.StartGame(ctx, pool, room.Slug, players[0].NewHash)
+	room, err = database.StartGame(ctx, pool, room.Slug, players[0].NewHash, database.UndoOff)
 	if err != nil {
 		t.Fatal(err)
 	}

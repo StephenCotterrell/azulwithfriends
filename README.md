@@ -10,6 +10,8 @@ Choose **Learn to play** in the Classic lobby, or open `/learn` directly. Compar
 
 After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. The new game replaces the previous scores in that room.
 
+Before starting a bot game, choose **Off** (the default), **Once per round**, or **Unlimited** under **Undo**. The setting applies to every round and carries into bot rematches. **Undo** restores the board to before your latest draft, including any bot reply. It can only rewind moves made in the current unscored round.
+
 Open **More → Draft hints** to switch the pick and placement prompts on or off in this browser. Selected tiles, legal destinations, and overflow stay visible. If room updates are interrupted, **Retry now** reconnects immediately.
 
 During a bot match or from its final scores, open **More**, choose **Leave game…**, then confirm **Leave and close room**. This removes the saved game, closes the invitation, and returns you to the lobby.

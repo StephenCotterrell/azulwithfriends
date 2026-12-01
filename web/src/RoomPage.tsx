@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { BotUndoPicker } from "./BotUndoPicker";
 import { TurnAlerts } from "./TurnAlerts";
 import { ClockSummary } from "./ChessClock";
 import { Ceramic, TilePatterns } from "./Ceramic";
@@ -24,10 +25,11 @@ function canJoin(room: Room) {
 type BotSetup = { enabled: true; level: BotLevel } | { enabled: false };
 
 type RoomAction =
-  | { name: "join" | "start"; body?: never }
+  | { name: "join"; body?: never }
+  | { name: "start"; body?: { undoMode: BotUndoMode } }
   | { name: "close"; roomPath: string }
   | { name: "moves"; body: Move & { revision: number } }
-  | { name: "rematch"; body: { revision: number } }
+  | { name: "rematch" | "undo"; body: { revision: number } }
   | { name: "rematch-offer"; body: { attempt: number; response: RematchResponse } }
   | { name: "listing"; body: { listed: boolean } }
   | { name: "bot"; body: BotSetup };
@@ -35,8 +37,9 @@ type RoomAction =
 function roomReflectsAction(room: Room, action: RoomAction) {
   switch (action.name) {
     case "join": return !canJoin(room);
-    case "start": return Boolean(room.game);
+    case "start": return !!room.game && (!action.body || (room.game.undoMode ?? "off") === action.body.undoMode);
     case "moves":
+    case "undo":
     case "rematch": return (room.game?.revision ?? 0) > action.body.revision;
     case "rematch-offer": {
       const proposal = room.humanRematch;
@@ -161,11 +164,13 @@ function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: () =
 }
 
 function Seats({ room, pending, onBot, onStart, onRefresh }: {
-  room: Room; pending: RoomAction | null; onBot: (setup: BotSetup) => void; onStart: () => void; onRefresh: () => void;
+  room: Room; pending: RoomAction | null; onBot: (setup: BotSetup) => void; onStart: (undoMode?: BotUndoMode) => void; onRefresh: () => void;
 }) {
   const levels = isExperimentalVariant(room.variant) ? experimentalBotLevels(room.variant) : undefined;
   const experimental = levels !== undefined;
   const [chosenLevel, setChosenLevel] = useState<BotLevel>("beginner");
+  const [undoMode, setUndoMode] = useState<BotUndoMode>("off");
+  const botGame = room.seats.some(seat => seat.isBot);
   const addLevel = levels?.includes(chosenLevel) ? chosenLevel : "beginner";
   return (
     <section className="seats" data-experimental={experimental || undefined} aria-labelledby="players-heading">
@@ -218,7 +223,8 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
         </ol>
         {room.yourSeat === 1 && room.seats.length === 2 && (
           <div className="roster-start">
-            <button type="button" onClick={onStart} disabled={!!pending}>{pending?.name === "start" ? "Starting…" : experimental ? `Start ${room.variant} × ${room.variant} game` : "Start game"}</button>
+            {botGame && <BotUndoPicker value={undoMode} disabled={!!pending} onChange={setUndoMode} />}
+            <button type="button" onClick={() => onStart(botGame ? undoMode : undefined)} disabled={!!pending}>{pending?.name === "start" ? "Starting…" : experimental ? `Start ${room.variant} × ${room.variant} game` : "Start game"}</button>
           </div>
         )}
       </div>
@@ -414,7 +420,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
 
   async function act(action: RoomAction) {
     if (writing.current) return;
-    if ((action.name === "moves" || action.name === "rematch" || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
+    const boardAction = action.name === "moves" || action.name === "undo" || action.name === "rematch";
+    if ((boardAction || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
     const renameAtStart = lastRename.current;
     writing.current = true;
     currentRead.current?.abort();
@@ -444,7 +451,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       }
       if (!(cause instanceof APIError) || cause.status >= 500 || (action.name === "close" && cause.status === 404)) {
         uncertainWrite.current = action;
-        setCheckingMove(action.name === "moves" || action.name === "rematch");
+        setCheckingMove(boardAction);
         setActionError(action.name === "close" ? "Checking whether the room closed…" : "Checking the latest room state…");
       } else {
         setActionError(cause instanceof Error ? cause.message : "Couldn’t update this room. Try again.");
@@ -461,6 +468,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const seated = Boolean(room?.yourSeat);
   const host = room?.yourSeat === 1;
   const bot = room?.seats.find(seat => seat.isBot);
+  const undoMode = host && bot ? room?.game?.undoMode : undefined;
   const closeRoomPath = host && bot && room?.game ? `/api/rooms/${encodeURIComponent(room.id)}` : null;
   const finishedBotGame = host && bot && room?.game?.finished ? room.game : null;
   const finishedHumanGame = seated && full && !bot && room?.game?.finished;
@@ -494,6 +502,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
+          {undoMode && undoMode !== "off" && <p className="hint">Undo · {botUndoModes[undoMode]}</p>}
           {!bot && <InviteLink url={roomLink} variant={variant} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
           <GuestPanel onSaved={nameSaved} />
@@ -512,6 +521,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       {room?.game ? <>
         <GameTable room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
           draftHints={draftHints} onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
+          onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
           rematch={finishedBotGame ? {
             pending: pending?.name === "rematch",
             onStart: () => void act({ name: "rematch", body: { revision: finishedBotGame.revision } }),
@@ -545,7 +555,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           {paused && !readError && <p className="hint">Automatic updates paused. Refresh to see the latest players.</p>}
         </div>
         {room && <Seats room={room} pending={pending} onBot={body => void act({ name: "bot", body })}
-          onStart={() => void act({ name: "start" })} onRefresh={refresh} />}
+          onStart={mode => void act({ name: "start", body: mode ? { undoMode: mode } : undefined })} onRefresh={refresh} />}
       </div>}
     </main>
   );

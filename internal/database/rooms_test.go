@@ -85,7 +85,7 @@ func TestUpgradePreservesExistingGuest(t *testing.T) {
 	if _, _, err := database.JoinRoom(ctx, pool, oldRoomID, guestSession(), false); err != nil {
 		t.Fatal(err)
 	}
-	started, err := database.StartGame(ctx, pool, oldRoomID, session.ExistingHash)
+	started, err := database.StartGame(ctx, pool, oldRoomID, session.ExistingHash, database.UndoOff)
 	if err != nil || started.Game == nil || started.ClockRules != nil || started.Game.Clock != nil || started.Game.Revision != 1 {
 		t.Fatalf("start game in an existing room: %+v, %v", started, err)
 	}
@@ -100,7 +100,7 @@ func TestClockUpgradePreservesRunningGame(t *testing.T) {
 	pool := testPool(t)
 
 	// Recreate the schema immediately before clocks, then seed a real draft.
-	if _, err := pool.Exec(ctx, "CREATE TABLE schema_migrations(version integer PRIMARY KEY); INSERT INTO schema_migrations VALUES (13)", pgx.QueryExecModeSimpleProtocol); err != nil {
+	if _, err := pool.Exec(ctx, "CREATE TABLE schema_migrations(version integer PRIMARY KEY); INSERT INTO schema_migrations VALUES (14)", pgx.QueryExecModeSimpleProtocol); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Migrate(ctx, pool); err != nil {
@@ -129,7 +129,7 @@ func TestClockUpgradePreservesRunningGame(t *testing.T) {
 		}
 	}
 
-	if _, err := pool.Exec(ctx, "DELETE FROM schema_migrations WHERE version = 13"); err != nil {
+	if _, err := pool.Exec(ctx, "DELETE FROM schema_migrations WHERE version = 14"); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Migrate(ctx, pool); err != nil {

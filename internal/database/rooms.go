@@ -63,6 +63,7 @@ type RoomGame struct {
 	MatchID  string     `json:"matchId"`
 	Clock    *GameClock `json:"clock,omitempty"`
 	game.View
+	*BotUndo
 }
 
 type Seat struct {
@@ -148,13 +149,22 @@ type roomSnapshot struct {
 	clock               *GameClock
 	revision            int
 	rematchFromRevision int
+	undoMode            UndoMode
+	undoState           *botUndoState
 }
 
 func (s roomSnapshot) publicRoom() Room {
 	if s.state != nil {
 		s.room.Game = &RoomGame{Revision: s.revision, MatchID: s.matchID(), Clock: s.clock, View: s.state.View()}
+		if s.room.YourSeat == 1 && s.isBotGame() {
+			s.room.Game.BotUndo = &BotUndo{UndoMode: s.undoMode, CanUndo: s.canUndo()}
+		}
 	}
 	return s.room
+}
+
+func (s roomSnapshot) isBotGame() bool {
+	return len(s.room.Seats) == roomCapacity && s.room.Seats[1].IsBot
 }
 
 func (s roomSnapshot) matchID() string {
@@ -177,8 +187,9 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		SELECT r.id::text, r.slug, r.variant, COALESCE(`+listingActive+`, false),
 		       seat.number, COALESCE(p.display_name, ''),
 		       CASE WHEN seat.is_bot THEN COALESCE(seat.bot_level, $3) ELSE '' END,
-		       s.player_id IS NOT NULL, r.game_revision, r.rematch_from_revision,
+		       s.player_id IS NOT NULL, r.game_revision, r.rematch_from_revision, r.bot_undo_mode,
 		       CASE WHEN s.player_id IS NOT NULL THEN r.game_state END,
+		       CASE WHEN s.player_id IS NOT NULL AND seat.number = 1 THEN r.bot_undo_state END,
 		       CASE WHEN s.player_id IS NOT NULL AND proposal.room_id IS NOT NULL THEN
 		         jsonb_build_object('attempt', proposal.attempt, 'offeredBy', proposal.offered_by,
 		                            'status', proposal.status, 'roomSlug', next_room.slug)
@@ -204,11 +215,12 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		var level game.BotLevel
 		var ownsSeat bool
 		var state *game.State
+		var undoState *botUndoState
 		var proposal *HumanRematch
 		var remaining []int64
 		var deadline *time.Time
 		var now time.Time
-		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &state, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
+		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
 			return roomSnapshot{}, err
 		}
 		snapshot.room.Seats = append(snapshot.room.Seats, seatLabel(number, name, level))
@@ -218,6 +230,7 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 			if len(remaining) == 2 {
 				snapshot.clock = &GameClock{RemainingMS: [2]int64{remaining[0], remaining[1]}, Deadline: deadline, ServerNow: now}
 			}
+			snapshot.undoState = undoState
 			snapshot.room.HumanRematch = proposal
 		}
 	}

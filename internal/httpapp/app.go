@@ -74,6 +74,7 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 	mux.HandleFunc("POST /api/rooms/{id}/rematch-offer", a.respondToRematch)
 	mux.HandleFunc("POST /api/rooms/{id}/close", a.closeBotGame)
 	mux.HandleFunc("POST /api/rooms/{id}/moves", a.playMove)
+	mux.HandleFunc("POST /api/rooms/{id}/undo", a.undoMove)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "Unknown API endpoint.")
 	})

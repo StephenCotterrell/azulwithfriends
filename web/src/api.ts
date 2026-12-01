@@ -46,6 +46,8 @@ export const botPersonalities = {
   master: { name: "Master", description: "Searches furthest ahead, playing out the rest of the round when it can." },
 } as const;
 export type BotLevel = keyof typeof botPersonalities;
+export const botUndoModes = { off: "Off", once: "Once per round", unlimited: "Unlimited" } as const;
+export type BotUndoMode = keyof typeof botUndoModes;
 export type Seat = { number: number; displayName: string; isBot: boolean; botLevel?: BotLevel };
 
 export function seatName(seat: Seat) {
@@ -155,6 +157,8 @@ export type Game = HistoricalTable & {
   anticipatedScores: [number, number];
   legalMoves: Move[];
   clock?: GameClock;
+  undoMode?: BotUndoMode;
+  canUndo?: boolean;
 };
 
 export type HistoryEvent = {

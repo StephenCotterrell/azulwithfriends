@@ -116,8 +116,8 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
   </section>;
 }
 
-export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, onMove, onRefresh, rematch, humanRematch }: {
-  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
+export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, onMove, onUndo, onRefresh, rematch, humanRematch }: {
+  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
@@ -209,6 +209,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   }
   const status = game.timedOutSeat ? game.timedOutSeat === room.yourSeat ? "You lost on time." : "You won on time." :
     yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
+  const turnStatus = <p className={game.clock ? "turn sr-only" : "turn"} role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>;
+  const canUndo = !locked && game.canUndo;
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
   const lastDraft = <LastDraft move={move} actor={actor} opponent={game.finished ? undefined : seatLabel(3 - room.yourSeat)} />;
@@ -241,7 +243,13 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       if (event.key === "Enter" && event.repeat) event.preventDefault();
     }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
-      {(!game.finished || Boolean(game.timedOutSeat)) && <p className={game.clock ? "turn sr-only" : "turn"} role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>}
+      {!game.finished && (onUndo ? <div className="game-turn-controls">
+        <button type="button" className="secondary undo-draft" aria-disabled={!canUndo}
+          title={game.canUndo ? "Undo your last draft and any computer reply" : "Undo is unavailable in this position"}
+          onClick={() => { if (canUndo) onUndo(game.revision); }}>Undo</button>
+        {turnStatus}
+      </div> : turnStatus)}
+      {game.finished && Boolean(game.timedOutSeat) && turnStatus}
       {!game.finished && game.clock && <MatchClocks clock={game.clock} turn={game.turn} yourSeat={room.yourSeat} names={names} />}
     </div>
     {!game.finished && <div className="history-recap" data-keep-draft>

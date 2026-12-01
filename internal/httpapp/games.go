@@ -29,9 +29,10 @@ func (a *app) getHistory(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		ID      string          `json:"id"`
-		Level   json.RawMessage `json:"level"`
-		Variant json.RawMessage `json:"variant"`
+		ID       string          `json:"id"`
+		Level    json.RawMessage `json:"level"`
+		Variant  json.RawMessage `json:"variant"`
+		UndoMode json.RawMessage `json:"undoMode"`
 	}
 	if !a.readJSON(w, r, &input) {
 		return
@@ -59,6 +60,10 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, database.ErrExperimentalBot.Error())
 		return
 	}
+	undoMode, ok := readUndoMode(w, input.UndoMode)
+	if !ok {
+		return
+	}
 	if !a.allowRoomWrite(w) {
 		return
 	}
@@ -66,7 +71,7 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	cookie, hash := a.newGuestCookie()
 	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires}
-	room, newSession, err := database.CreateSoloGame(ctx, a.db, input.ID, level, session, variant)
+	room, newSession, err := database.CreateSoloGame(ctx, a.db, input.ID, level, session, variant, undoMode)
 	if err != nil {
 		roomError(w, err)
 		return
@@ -79,7 +84,18 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) startGame(w http.ResponseWriter, r *http.Request) {
-	if !a.readEmptyObject(w, r) {
+	var input *struct {
+		UndoMode json.RawMessage `json:"undoMode"`
+	}
+	if !a.readJSON(w, r, &input) {
+		return
+	}
+	if input == nil {
+		problem(w, http.StatusBadRequest, "Send a JSON object with the game settings.")
+		return
+	}
+	undoMode, ok := readUndoMode(w, input.UndoMode)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
@@ -89,7 +105,45 @@ func (a *app) startGame(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	room, err := database.StartGame(ctx, a.db, id, a.sessionHash(r))
+	room, err := database.StartGame(ctx, a.db, id, a.sessionHash(r), undoMode)
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, room)
+}
+
+func readUndoMode(w http.ResponseWriter, raw json.RawMessage) (database.UndoMode, bool) {
+	if raw == nil {
+		return database.UndoOff, true
+	}
+	var mode database.UndoMode
+	if json.Unmarshal(raw, &mode) != nil || !mode.Valid() {
+		problem(w, http.StatusBadRequest, database.ErrInvalidUndoMode.Error())
+		return "", false
+	}
+	return mode, true
+}
+
+func (a *app) undoMove(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Revision int `json:"revision"`
+	}
+	if !a.readJSON(w, r, &input) {
+		return
+	}
+	if input.Revision < 1 {
+		problem(w, http.StatusBadRequest, "Send the current board revision to undo a move.")
+		return
+	}
+	id := r.PathValue("id")
+	if !validRoomKey(id) {
+		roomError(w, pgx.ErrNoRows)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	room, err := database.UndoMove(ctx, a.db, id, a.sessionHash(r), input.Revision)
 	if err != nil {
 		roomError(w, err)
 		return
