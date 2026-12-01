@@ -23,6 +23,25 @@ async function caughtUp(page, game, timeout) {
     game.lastMove.count + ' ' + game.lastMove.color);
 }
 
+async function watchDraftFlights(page) {
+  await page.evaluate(() => {
+    const table = document.querySelector('.game-table');
+    window.draftFlights = [];
+    new MutationObserver(records => {
+      for (const {addedNodes} of records) {
+        for (const node of addedNodes) {
+          if (!(node instanceof HTMLElement) || !node.matches('.opponent-draft-flight')) continue;
+          window.draftFlights.push({
+            revision: Number(table.dataset.gameRevision),
+            canDraft: Boolean(table.querySelector('button.tile-group:enabled')),
+            decorative: node.inert && node.getAttribute('aria-hidden') === 'true',
+          });
+        }
+      }
+    }).observe(table, {childList:true});
+  });
+}
+
 async function renameGuest(host, guest, invite) {
   const ownName = guest.locator('.occupied-seat').filter({has: guest.getByText('You', {exact:true})}).locator('.seat-name');
   await ownName.getByText('Player 2', {exact:true}).waitFor();
@@ -74,8 +93,8 @@ async function renameGuest(host, guest, invite) {
 }
 
 async function play(browser) {
-  const host = await browser.newPage();
-  const guest = await browser.newPage(); // independent cookie jar
+  const host = await browser.newPage({reducedMotion:'no-preference'});
+  const guest = await browser.newPage({reducedMotion:'no-preference'}); // independent cookie jar
   await host.goto(base.href);
   await host.locator('.entry-create').click();
   await host.getByRole('button', {name:'Create private game'}).click();
@@ -86,7 +105,8 @@ async function play(browser) {
   await guest.goto(invite);
   await renameGuest(host, guest, invite);
   await host.getByRole('button', {name:'Start game', exact:true}).click();
-  await guest.locator('.game-table').waitFor();
+  await Promise.all([host, guest].map(page => page.locator('.game-table').waitFor()));
+  await Promise.all([host, guest].map(watchDraftFlights));
   let actor = Number(await host.locator('.game-table').getAttribute('data-turn')) === 1 ? host : guest;
   let waiting = actor === host ? guest : host;
 
@@ -111,6 +131,8 @@ async function play(browser) {
       }, wake);
     }
     await caughtUp(waiting, game, ['focus', 'pageshow', 'visibilitychange'].includes(wake) ? 4000 : 12000);
+    const flights = await waiting.evaluate(revision => window.draftFlights.filter(flight => flight.revision === revision), game.revision);
+    assert.deepEqual(flights, wake === 'foreground' ? [{revision:game.revision, canDraft:true, decorative:true}] : [], wake);
     console.log(wake, 'recovered revision', game.revision, 'last draft seat', game.lastMove.seat);
     [actor, waiting] = [waiting, actor];
   }
