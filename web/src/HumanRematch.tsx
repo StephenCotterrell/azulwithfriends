@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isExperimentalVariant, roomPath, type ExperimentalVariant, type RematchResponse, type Room } from "./api";
+import { formatClockRules, isExperimentalVariant, roomPath, type ClockRules, type ExperimentalVariant, type RematchResponse, type Room } from "./api";
 import "./human-rematch.css";
 
 export type HumanRematchActions = {
@@ -8,9 +8,11 @@ export type HumanRematchActions = {
   onRespond: (response: RematchResponse, attempt: number) => void;
 };
 
-function RematchInvitation({ opponent, variant, busy, networkPaused, error, onAccept, onDecline, onDismiss }: {
+function RematchInvitation({ opponent, variant, clockRules, previousResult, busy, networkPaused, error, onAccept, onDecline, onDismiss }: {
   opponent: string;
   variant?: ExperimentalVariant;
+  clockRules?: ClockRules;
+  previousResult?: string;
   busy: boolean;
   networkPaused: boolean;
   error: string;
@@ -33,7 +35,8 @@ function RematchInvitation({ opponent, variant, busy, networkPaused, error, onAc
       if (!busy) onDismiss();
     }}>
     <h2 ref={heading} tabIndex={-1} id="rematch-heading">Rematch offered</h2>
-    <p id="rematch-description">{opponent} wants to play again{variant && ` on a ${variant} × ${variant} board`}.</p>
+    <p id="rematch-description">{previousResult && previousResult + " "}{opponent} wants to play again{variant && ` on a ${variant} × ${variant} board`}.
+      {clockRules && ` Accept to start with fresh clocks. ${formatClockRules(clockRules)}.`}</p>
     {error && <p className="game-error" role="alert">{error}</p>}
     <div className="actions">
       <button type="button" className="text-button" disabled={busy} onClick={onDismiss}>Decide later</button>
@@ -83,12 +86,15 @@ export function HumanRematchControls({ room, busy, networkPaused, dialogBlocked,
   if (rematchPath) message = "Your rematch is ready.";
 
   return <div className="human-rematch">
+    {room.clockRules && <p>Rematch clocks reset to {formatClockRules(room.clockRules)}.</p>}
     <p role="status" hidden={!message}>{message}</p>
     {rematchPath ? <a className="rematch-join" href={rematchPath}>Join rematch</a> :
       status !== "offered" ? <button type="button" disabled={busy || networkPaused} onClick={() => respond("offer", attempt + 1)}>Offer rematch</button> :
       offeredByYou ? <button type="button" className="secondary" disabled={busy || networkPaused} onClick={() => respond("cancel", attempt)}>Cancel offer</button> :
       <button type="button" className="secondary" aria-haspopup="dialog" onClick={() => setDismissedAttempt(0)}>Respond to rematch</button>}
-    {promptOpen && <RematchInvitation opponent={opponent} variant={variant} busy={busy} networkPaused={networkPaused} error={error}
+    {promptOpen && <RematchInvitation opponent={opponent} variant={variant} clockRules={room.clockRules}
+      previousResult={room.game?.timedOutSeat ? `${room.game.timedOutSeat === room.yourSeat ? opponent : "You"} won the last game on time.` : undefined}
+      busy={busy} networkPaused={networkPaused} error={error}
       onAccept={() => respond("accept", attempt)} onDecline={() => respond("decline", attempt)}
       onDismiss={() => setDismissedAttempt(attempt)} />}
   </div>;

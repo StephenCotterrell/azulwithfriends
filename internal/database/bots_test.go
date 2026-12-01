@@ -16,7 +16,7 @@ func TestBotCompetesWithGuestForLastSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	host, guest := guestSession(), guestSession()
-	room, _, err := database.CreateRoom(ctx, pool, host, true, 5)
+	room, _, err := database.CreateRoom(ctx, pool, host, database.RoomOptions{Listed: true, Variant: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestBotClosesOneRoundAndStartsTheNext(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := guestSession()
-	room, _, err := database.CreateRoom(ctx, pool, host, false, 5)
+	room, _, err := database.CreateRoom(ctx, pool, host, database.RoomOptions{Variant: 5})
 	if err != nil {
 		t.Fatal(err)
 	}

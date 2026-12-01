@@ -89,8 +89,17 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	clockChanges := make(chan struct{}, 1)
+	// Keep processing committed clock changes until in-flight handlers drain.
+	clockCtx, stopClock := context.WithCancel(context.WithoutCancel(ctx))
+	clockDone := make(chan struct{})
+	go func() {
+		defer close(clockDone)
+		database.RunClockWorker(clockCtx, pool, clockChanges)
+	}()
+	defer func() { stopClock(); <-clockDone }()
 	server := &http.Server{
-		Handler:           httpapp.WithTurnAlerts(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true", push),
+		Handler:           httpapp.WithWorkers(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true", push, clockChanges),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

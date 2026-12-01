@@ -92,7 +92,7 @@ func TestOnceBotUndoResetsAtRoundBoundaryAndKeepsPolicyForRematch(t *testing.T) 
 		t.Fatal(err)
 	}
 	host := guestSession()
-	waiting, _, err := database.CreateRoom(ctx, pool, host, false, game.ClassicSize)
+	waiting, _, err := database.CreateRoom(ctx, pool, host, database.RoomOptions{Variant: game.ClassicSize})
 	if err != nil {
 		t.Fatal(err)
 	}

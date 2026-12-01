@@ -83,7 +83,7 @@ func TestLobbyExpiryAndRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := guestSession()
-	room, _, err := database.CreateRoom(ctx, pool, host, true, 5)
+	room, _, err := database.CreateRoom(ctx, pool, host, database.RoomOptions{Listed: true, Variant: 5})
 	if err != nil {
 		t.Fatal(err)
 	}

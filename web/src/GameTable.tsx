@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { colorsForVariant, isExperimentalVariant, seatName, type Color, type Game, type Move, type Room } from "./api";
 import { Ceramic } from "./Ceramic";
+import { MatchClocks } from "./ChessClock";
 import { floorCosts, placementPrompt, PlayerBoard, sourceName, SupplyTiles, type TileGroup } from "./TableBoard";
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
 import { ScoreHistory } from "./ScoreHistory";
@@ -92,13 +93,16 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
   const tied = game.winners.length === 2;
   const winner = game.winners[0];
   const equalPoints = game.players[0].score === game.players[1].score;
+  const outcome = tied ? "Shared victory" : winner === yourSeat ? "You win" : `${name(winner)} wins`;
   return <section className="results" aria-label="Game result">
-    <h2>{tied ? "Shared victory" : winner === yourSeat ? "You win!" : `${name(winner)} wins`}</h2>
-    {equalPoints && <p>{tied ? "Both players tied on points and completed rows." : "Completed horizontal rows decided the tie."}</p>}
+    <h2>{outcome}{game.timedOutSeat ? " on time" : winner === yourSeat && !tied ? "!" : ""}</h2>
+    {game.timedOutSeat ? <p>{game.timedOutSeat === yourSeat ? "You" : name(game.timedOutSeat)} ran out of time.</p> :
+      equalPoints && <p>{tied ? "Both players tied on points and completed rows." : "Completed horizontal rows decided the tie."}</p>}
     {children}
     <table><caption className="sr-only">Scoring breakdown</caption><thead><tr><th scope="col">Points</th>
       {[1,2].map(seat => <th key={seat} scope="col"><span title={name(seat)}>{name(seat)}</span></th>)}</tr></thead>
-      <tbody>{(["Wall & floor", "Row bonuses", "Column bonuses", "Color bonuses", "Total"] as const).map((label, index) =>
+      <tbody>{game.timedOutSeat ? <tr><th scope="row">At timeout</th>{game.players.map((p, i) => <td key={i}>{p.score}</td>)}</tr> :
+      (["Wall & floor", "Row bonuses", "Column bonuses", "Color bonuses", "Total"] as const).map((label, index) =>
         <tr key={label}><th scope="row">{label}</th>{game.players.map((p, seat) => {
           const { rows, columns, colors } = p.bonus;
           return <td key={seat}>{[p.score - rows - columns - colors, rows, columns, colors, p.score][index]}</td>;
@@ -205,8 +209,9 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   function openReview(trigger: HTMLButtonElement, full: boolean) {
     if (game.matchId) setReview({ matchId: game.matchId, revision: game.revision, trigger, full });
   }
-  const status = yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
-  const turnStatus = <p className="turn" role="status"><i className={yourTurn ? "active" : ""} /><span title={status}>{status}</span></p>;
+  const status = game.timedOutSeat ? game.timedOutSeat === room.yourSeat ? "You lost on time." : "You won on time." :
+    yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
+  const turnStatus = <p className={game.clock ? "turn sr-only" : "turn"} role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>;
   const canUndo = !locked && game.canUndo;
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
@@ -246,6 +251,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           onClick={() => { if (canUndo) onUndo(game.revision); }}>Undo</button>
         {turnStatus}
       </div> : turnStatus)}
+      {game.finished && Boolean(game.timedOutSeat) && turnStatus}
+      {!game.finished && game.clock && <MatchClocks clock={game.clock} turn={game.turn} yourSeat={room.yourSeat} names={names} />}
     </div>
     {!game.finished && <div className="history-recap" data-keep-draft>
       {lastDraft}

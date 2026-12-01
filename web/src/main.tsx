@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BotUndoPicker } from "./BotUndoPicker";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
+import { ClockSetup, clockRulesFromForm } from "./ChessClock";
 import { EntrySheet, type EntryChoice } from "./EntrySheet";
 import { GuestPanel } from "./GuestPanel";
 import { PlayerMenu } from "./PlayerMenu";
@@ -13,7 +14,7 @@ import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
 import { findSoloAttempt, newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
 import { ThemeToggle } from "./ThemeToggle";
-import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type BotUndoMode, type Color, type ExperimentalVariant, type Room } from "./api";
+import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type BotUndoMode, type ClockRules, type Color, type ExperimentalVariant, type Room } from "./api";
 import "./styles.css";
 import "./entry.css";
 
@@ -106,12 +107,12 @@ function Welcome({ experimental }: { experimental: boolean }) {
     }
   }
 
-  async function createRoom(listed: boolean, fromLobby = false) {
+  async function createRoom(listed: boolean, clockRules?: ClockRules, fromLobby = false) {
     if (!beginEntry(fromLobby ? "public" : "create")) return;
     const reportError = fromLobby ? setJoinError : setCreateError;
     reportError("");
     try {
-      const room = await postJSON<Room>("/api/rooms", { listed, variant });
+      const room = await postJSON<Room>("/api/rooms", { listed, variant, clockRules });
       window.location.assign(roomPath(room.slug, room.variant));
     } catch (cause) {
       reportError(cause instanceof Error ? cause.message : "Couldn’t create the room. Try again.");
@@ -166,9 +167,14 @@ function Welcome({ experimental }: { experimental: boolean }) {
           </label>)}</div>
           <p>{variant} colors · {variant} factories · {variant} pattern lines</p>
         </fieldset>}
-        <button type="button" className="entry-create" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
+        {experimental && <form id="private-clock-options" onSubmit={event => {
+          event.preventDefault();
+          void createRoom(false, clockRulesFromForm(event.currentTarget));
+        }}><ClockSetup disabled={busy} /></form>}
+        <button type={experimental ? "submit" : "button"} form={experimental ? "private-clock-options" : undefined}
+          className="entry-create" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
           onClick={event => {
-            if (experimental) { void createRoom(false); return; }
+            if (experimental) return;
             setCreateError(""); setSheet({ mode: "create", trigger: event.currentTarget });
           }}>
           <span className="entry-plus" aria-hidden="true">+</span>
@@ -210,7 +216,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
       </details>}
       <div className="entry-community">
         <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
-          onJoin={joinRoom} onOpenPublic={() => createRoom(true, true)} onResumeGame={setResumeGame} />
+          onJoin={joinRoom} onOpenPublic={() => createRoom(true, undefined, true)} onResumeGame={setResumeGame} />
         {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
         {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
         <HomeScreenApp disabled={busy} />

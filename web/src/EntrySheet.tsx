@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { BotUndoPicker } from "./BotUndoPicker";
 import { Ceramic } from "./Ceramic";
-import { botPersonalities, type BotLevel, type BotUndoMode, type Color } from "./api";
+import { ClockSetup, clockRulesFromForm } from "./ChessClock";
+import { botPersonalities, type BotLevel, type ClockRules, type BotUndoMode, type Color } from "./api";
 import type { SoloAttempt } from "./soloAttempt";
 
 export type EntryChoice = { mode: "create" | "solo"; trigger: HTMLButtonElement };
@@ -12,7 +13,7 @@ type Props = {
   error: string;
   pendingAttempt?: SoloAttempt;
   onClose: () => void;
-  onCreate: (listed: boolean) => void;
+  onCreate: (listed: boolean, clockRules?: ClockRules) => void;
   onSolo: (level: BotLevel, undoMode: BotUndoMode) => void;
 };
 
@@ -49,7 +50,7 @@ export function EntrySheet({ choice, busy, error, pendingAttempt, onClose, onCre
     <form onSubmit={event => {
       event.preventDefault();
       if (picking) onSolo(level, undoMode);
-      else onCreate(listed);
+      else onCreate(listed, clockRulesFromForm(event.currentTarget));
     }}>
       <div className="entry-sheet-head">
         <h2 id="entry-sheet-title" ref={heading} tabIndex={-1}>{picking ? "Choose an opponent" : "Create a game"}</h2>
@@ -74,6 +75,7 @@ export function EntrySheet({ choice, busy, error, pendingAttempt, onClose, onCre
             </label>
           </>}
         </fieldset>
+        {!picking && !listed && <ClockSetup disabled={busy} />}
       </div>
       {picking && <BotUndoPicker value={undoMode} disabled={busy || !!pendingAttempt} onChange={setUndoMode} />}
       {error && <p className="error" role="alert">{error}</p>}

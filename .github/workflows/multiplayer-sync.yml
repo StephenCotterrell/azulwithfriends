@@ -6,9 +6,14 @@ on:
       - web/src/RoomPage.tsx
       - web/src/GameTable.tsx
       - web/src/api.ts
+      - web/src/ChessClock.tsx
+      - web/src/chess-clock.css
+      - web/src/EntrySheet.tsx
+      - web/src/HumanRematch.tsx
       - internal/httpapp/**
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
+      - qa/render/chess-clock.mjs
       - .github/workflows/multiplayer-sync.yml
 
 permissions:
@@ -54,3 +59,12 @@ jobs:
           trap 'kill "$server_pid"' EXIT
           curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
           node qa/render/multiplayer-sync.mjs
+          AZUL_CLOCK_SCREENSHOTS="$RUNNER_TEMP/clock-screens" node qa/render/chess-clock.mjs
+      - name: Mobile chess clock screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobile-chess-clock
+          path: ${{ runner.temp }}/clock-screens/*.png
+          if-no-files-found: ignore
+          retention-days: 14

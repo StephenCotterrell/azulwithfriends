@@ -1,0 +1,89 @@
+.clock-setup {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0 2px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.clock-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: var(--text-heading);
+  font-size: .93rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.clock-toggle input { width: 17px; height: 17px; margin: 0; padding: 0; accent-color: var(--text-accent); }
+.clock-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.clock-fields label {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  font-size: .83rem;
+  font-weight: 600;
+}
+.clock-fields input { width: 100%; min-height: 44px; padding: 6px 10px; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.clock-setup p { margin: 9px 0 2px; color: var(--text-muted); font-size: .85rem; }
+.clock-summary {
+  margin: 12px 0 16px;
+  padding: 10px 13px;
+  border-inline-start: 3px solid var(--border-selected);
+  background: var(--surface-muted);
+}
+.clock-summary strong { color: var(--text-heading); }
+.clock-summary p { margin: 2px 0; font-size: .94rem; font-variant-numeric: tabular-nums; }
+.clock-summary small { display: block; color: var(--text-muted); line-height: 1.4; }
+
+.match-clocks {
+  flex: 0 1 11rem;
+  min-inline-size: min(100%, 9rem);
+  margin-inline-start: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.player-clock {
+  min-width: 0;
+  padding: 2px 6px;
+  color: var(--text-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+.player-clock + .player-clock { border-inline-start: 1px solid var(--border-control); }
+.player-clock[data-running="true"] { color: var(--text-heading); background: var(--selected); }
+.clock-player {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: .68rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.clock-player i {
+  display: inline-block;
+  border-block: .28em solid transparent;
+  border-inline-start: .48em solid currentColor;
+  margin-inline-end: .3em;
+  vertical-align: .04em;
+  visibility: hidden;
+}
+[data-running="true"] .clock-player i { visibility: visible; }
+.clock-time { display: block; font: 650 .95rem/1.1 ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.game-heading:has(.match-clocks) { flex-wrap: wrap; }
+
+@media (max-width: 375px), (max-height: 390px) and (orientation: landscape) {
+  .match-clocks { flex-basis: 9rem; }
+}
+@media (min-width: 540px) and (max-width: 960px) and (max-height: 390px) and (orientation: landscape) {
+  .room-page.playing:has(.match-clocks) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

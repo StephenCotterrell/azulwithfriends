@@ -140,7 +140,7 @@ func TestPrivateVariantInvitesAndRematches(t *testing.T) {
 			}
 			readGameRoom(t, sendRequest(handler, "POST", path+"/rematch-offer", `{"attempt":1,"response":"offer"}`, host))
 			t.Run("legacy rematch writer rolls back", func(t *testing.T) {
-				checkLegacyRematchRollback(t, pool, room.ID)
+				checkLegacyRematchRollback(t, pool, room.ID, "room_rematch_variant")
 			})
 			ready := readGameRoom(t, sendRequest(handler, "POST", path+"/rematch-offer", `{"attempt":1,"response":"accept"}`, guests[1]))
 			next := readGameRoom(t, sendRequest(handler, "GET", "/api/rooms/"+ready.HumanRematch.RoomSlug, "", guests[1]))
@@ -152,9 +152,9 @@ func TestPrivateVariantInvitesAndRematches(t *testing.T) {
 	}
 }
 
-// Replay the pre-variant writer's first three statements against the pending
+// Replay a legacy writer creating a default Classic, untimed room for a pending
 // offer. A later retry through the current HTTP handler must still succeed.
-func checkLegacyRematchRollback(t *testing.T, pool *pgxpool.Pool, sourceID string) {
+func checkLegacyRematchRollback(t *testing.T, pool *pgxpool.Pool, sourceID, wantConstraint string) {
 	t.Helper()
 	ctx := t.Context()
 	tx, err := pool.Begin(ctx)
@@ -174,7 +174,7 @@ func checkLegacyRematchRollback(t *testing.T, pool *pgxpool.Pool, sourceID strin
 	}
 	_, err = tx.Exec(ctx, "UPDATE room_rematches SET status = 'ready', new_room_id = $2 WHERE room_id = $1", sourceID, targetID)
 	var violation *pgconn.PgError
-	if !errors.As(err, &violation) || violation.Code != "23514" || violation.ConstraintName != "room_rematch_variant" {
+	if !errors.As(err, &violation) || violation.Code != "23514" || violation.ConstraintName != wantConstraint {
 		t.Fatalf("wanted a mismatched-rematch violation, got %v", err)
 	}
 	if err := tx.Commit(ctx); !errors.Is(err, pgx.ErrTxCommitRollback) {

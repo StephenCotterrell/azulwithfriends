@@ -72,6 +72,17 @@ export type HumanRematch = {
   { status: "ready"; roomSlug: string }
 );
 
+export type ClockRules = { initialMinutes: number; incrementSeconds: number };
+export type GameClock = { remainingMs: [number, number]; deadline?: string; serverNow: string };
+
+export function formatClockRules(rules: ClockRules) {
+  return `${rules.initialMinutes} min per player · +${rules.incrementSeconds} sec per move`;
+}
+
+export function runningMilliseconds(clock: GameClock) {
+  return clock.deadline ? Math.max(0, Date.parse(clock.deadline) - Date.parse(clock.serverNow)) : 0;
+}
+
 export type Room = {
   id: string;
   slug: string;
@@ -80,6 +91,7 @@ export type Room = {
   seats: Seat[];
   yourSeat: number;
   game: Game | null;
+  clockRules?: ClockRules;
   humanRematch?: HumanRematch;
 };
 
@@ -134,6 +146,7 @@ export type HistoricalTable = {
   markerInCenter: boolean;
   players: Board[];
   winners: number[];
+  timedOutSeat?: number;
   lastMove?: (Move & { seat: number; count: number }) | null;
   lastRound?: { round: number; players: RoundScore[] } | null;
 };
@@ -143,12 +156,13 @@ export type Game = HistoricalTable & {
   revision: number;
   anticipatedScores: [number, number];
   legalMoves: Move[];
+  clock?: GameClock;
   undoMode?: BotUndoMode;
   canUndo?: boolean;
 };
 
 export type HistoryEvent = {
-  kind: "opening" | "baseline" | "draft" | "scoring" | "refill" | "final";
+  kind: "opening" | "baseline" | "draft" | "scoring" | "refill" | "final" | "timeout";
   table: HistoricalTable;
 };
 
