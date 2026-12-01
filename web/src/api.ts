@@ -28,12 +28,31 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}): P
   }
 }
 
-export function postJSON<T>(path: string, body: object = {}): Promise<T> {
+export function postJSON<T>(path: string, body: object = {}, signal?: AbortSignal): Promise<T> {
   return requestJSON<T>(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
+}
+
+export async function prepareHistoryBrowser() {
+  const request = new AbortController();
+  const timeout = window.setTimeout(() => request.abort(), 3000);
+  const prepare = () => postJSON("/api/my-games/browser", {}, request.signal);
+  try {
+    // Serialize first-time issuance across tabs before they claim their seats.
+    if (navigator.locks) {
+      await navigator.locks.request("azul-history-browser", { signal: request.signal }, prepare);
+    } else {
+      await prepare();
+    }
+  } catch {
+    // A failed history request should still allow the player to enter a game.
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 export const botPersonalities = {
@@ -180,3 +199,17 @@ export type MatchHistory = {
   complete: boolean;
   events: HistoryEvent[];
 };
+
+export type CompletedMatch = {
+  matchId: string;
+  completedAt: string;
+  opponentName: string;
+  opponentType: "human" | "bot";
+  botLevel?: BotLevel;
+  boardSize: Variant;
+  result: "win" | "loss" | "tie";
+  replayAvailable: boolean;
+};
+
+export type MyGamesHistory = { matches: CompletedMatch[] };
+export type MyGamesReplay = { history: MatchHistory; names: [string, string] };

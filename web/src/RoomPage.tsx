@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
 import { BotUndoPicker } from "./BotUndoPicker";
 import { TurnAlerts } from "./TurnAlerts";
 import { ClockSummary } from "./ChessClock";
@@ -488,6 +488,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
         window.location.replace(sectionHome);
         return;
       }
+      if (action.name === "join") await prepareHistoryBrowser();
       const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
       // A concurrent room action may have taken its snapshot before the rename.
       const renamed = lastRename.current;

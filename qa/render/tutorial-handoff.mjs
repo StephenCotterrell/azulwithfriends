@@ -4,7 +4,9 @@ import { prepareBeginnerExchange } from './tutorial.mjs';
 
 export async function verifyTutorialHandoff(page, fixtures, api) {
   const guestPath = '/api/session/guest';
+  const historyBrowserPath = '/api/my-games/browser';
   const soloPath = '/api/solo-games';
+  const startWrites = [guestPath, historyBrowserPath, soloPath];
   const classicKey = 'azul.solo-attempt.v1';
   const unrelated = {id: 'a1210000-0000-4000-8000-000000000002', level: 'master'};
   await page.evaluate(([key, attempt]) => sessionStorage.setItem(key, JSON.stringify(attempt)), [classicKey, unrelated]);
@@ -29,12 +31,12 @@ export async function verifyTutorialHandoff(page, fixtures, api) {
       page.getByRole('button', {name: 'Play a full game', exact: true}).dblclick(),
     ]);
     assert(await page.getByRole('button', {name: 'Starting game…', exact: true}).isDisabled());
-    assert.deepEqual(writes.map(write => write.path), [guestPath, soloPath], 'Double activation must send one start');
+    assert.deepEqual(writes.map(write => write.path), startWrites, 'Double activation must send one start');
   } finally {
     gate.resolve();
   }
 
-  const attempt = writes[1].body;
+  const attempt = writes.at(-1).body;
   assert.match(attempt.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.notEqual(attempt.id, unrelated.id);
   assert.deepEqual(attempt, {id: attempt.id, level: 'beginner'});
@@ -49,7 +51,7 @@ export async function verifyTutorialHandoff(page, fixtures, api) {
   await page.locator(`.game-table[data-game-revision="${opening.revision}"][data-turn="${opening.turn}"]`).waitFor();
   await page.getByRole('heading', {name: 'Azul Bot (Beginner)', exact: true}).waitFor();
   await page.getByText('Your turn', {exact: true}).waitFor();
-  assert.deepEqual(writes.map(write => write.path), [guestPath, soloPath, guestPath, soloPath]);
-  assert.deepEqual(writes[3].body, attempt, 'Retry must recover the same Classic Beginner game');
+  assert.deepEqual(writes.map(write => write.path), [...startWrites, ...startWrites]);
+  assert.deepEqual(writes.at(-1).body, attempt, 'Retry must recover the same Classic Beginner game');
   assert.deepEqual(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), classicKey), unrelated);
 }

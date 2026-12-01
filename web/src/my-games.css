@@ -1,0 +1,146 @@
+.my-games-page {
+  width: min(100% - 40px, 760px);
+  margin: 0 auto;
+  padding: clamp(20px, 5vh, 48px) 0 42px;
+}
+.my-games-page .masthead { max-width: none; --tile-size: 32px; }
+.my-games-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: var(--text-heading);
+  text-decoration: none;
+  font: 1.22rem/1.2 Georgia, serif;
+}
+.my-games-home-link:hover { text-decoration: underline; }
+.my-games-page h1 {
+  margin: clamp(22px, 4vw, 40px) 0 0;
+  font-size: clamp(3.15rem, 10vw, 5rem);
+  line-height: 1;
+}
+.my-games-intro { margin: 9px 0 24px; color: var(--text-muted); }
+.my-games-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.my-games-filters > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.my-games-filters label {
+  color: var(--text-heading);
+  font-size: .86rem;
+  font-weight: 650;
+}
+.my-games-filters select { width: 100%; min-width: 0; font-weight: 450; }
+.my-games-filters select:disabled { cursor: default; }
+.my-games-totals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 16px 0 28px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.my-games-totals > div { padding: 12px clamp(9px, 2vw, 18px); }
+.my-games-totals > div + div { border-inline-start: 1px solid var(--border-subtle); }
+.my-games-totals dt { font-size: .82rem; color: var(--text-muted); }
+.my-games-totals dd {
+  margin: 3px 0 0;
+  color: var(--text-heading);
+  font: 400 clamp(1.65rem, 4vw, 2.2rem)/1.05 Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.my-games-totals > :last-child dd { color: var(--text-accent); }
+.my-games-history h2 {
+  margin: 0 0 9px;
+  color: var(--text-heading);
+  font: 400 1.8rem/1.1 Georgia, serif;
+  letter-spacing: -.035em;
+}
+.my-games-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.my-games-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.8rem 4rem 8.2rem;
+  grid-template-areas: "opponent date result replay";
+  align-items: center;
+  gap: 12px;
+  padding: 8px clamp(12px, 2vw, 20px);
+}
+.my-games-match + .my-games-match { border-top: 1px solid var(--border-subtle); }
+.my-games-opponent { min-width: 0; grid-area: opponent; overflow-wrap: anywhere; }
+.my-games-opponent strong { display: block; color: var(--text-heading); line-height: 1.25; }
+.my-games-opponent small, .my-games-match time { color: var(--text-muted); font-size: .85rem; line-height: 1.4; }
+.my-games-opponent small { display: block; margin-top: 3px; }
+.my-games-match time { grid-area: date; }
+.my-games-outcome {
+  grid-area: result;
+  justify-self: start;
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  font-size: .82rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.my-games-outcome[data-result="win"] { color: var(--text-accent); background: var(--selected); }
+.my-games-outcome[data-result="loss"] { color: var(--error); background: var(--error-surface); }
+.my-games-replay-link {
+  display: inline-flex;
+  grid-area: replay;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+  min-height: 44px;
+  font-size: .86rem;
+}
+.my-games-replay-link .table-icon { width: 14px; height: 14px; }
+span.my-games-replay-link { color: var(--text-muted); }
+.my-games-empty, .my-games-status {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.my-games-empty p, .my-games-status p { margin: 0 0 8px; }
+.my-games-empty a { display: inline-flex; align-items: center; min-height: 44px; }
+.my-games-note { max-width: 62ch; margin: 17px 0 0; color: var(--text-muted); font-size: .85rem; }
+.my-games-replay {
+  width: min(100% - 32px, 34rem);
+  margin: 0 auto;
+  padding-block: 18px;
+}
+.my-games-replay .history-board-view {
+  height: min(850px, calc(100dvh - 36px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+@media (max-width: 600px) {
+  .my-games-match {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "opponent result" "date replay";
+    gap: 1px 8px;
+    padding-block: 9px 3px;
+  }
+  .my-games-outcome { justify-self: end; }
+  .my-games-replay { width: 100%; padding: 0; }
+  .my-games-replay .history-board-view { height: 100dvh; border: 0; border-radius: 0; }
+}
+@media (max-width: 420px) {
+  .my-games-page { width: calc(100% - 28px); }
+  .my-games-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .my-games-filters > div:last-child { grid-column: 1 / -1; }
+  .my-games-totals { grid-template-columns: 1.25fr .8fr 1fr .75fr 1.2fr; }
+  .my-games-totals > div { padding: 9px 5px; }
+  .my-games-totals dt { font-size: .73rem; }
+  .my-games-totals dd { font-size: 1.48rem; }
+}

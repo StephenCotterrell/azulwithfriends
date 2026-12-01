@@ -63,6 +63,15 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 	if err != nil {
 		return Room{}, false, err
 	}
+	// A closed room with an archived match permanently used this request ID.
+	// Check after taking the ID so a concurrent close cannot precede this insert.
+	var archived bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM my_games WHERE room_id = $1)", id).Scan(&archived); err != nil {
+		return Room{}, false, err
+	}
+	if archived {
+		return Room{}, false, ErrSoloStartConflict
+	}
 	room, newSession, err := seatPlayer(ctx, tx, room, session)
 	if err != nil {
 		return Room{}, false, err
@@ -257,6 +266,11 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 	}
 	if err := snapshot.saveGameState(ctx, tx); err != nil {
 		return Room{}, err
+	}
+	if snapshot.state.Finished {
+		if err := snapshot.saveCompletedMatch(ctx, tx); err != nil {
+			return Room{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Room{}, err
