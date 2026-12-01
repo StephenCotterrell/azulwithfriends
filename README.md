@@ -8,7 +8,15 @@ The game uses the standard colored wall. The server randomly selects the first p
 
 Choose **Learn to play** in the Classic lobby, or open `/learn` directly. Compare two places for the same yellow tiles, then choose **Practice with Beginner** to see how a computer opponent can take the tiles you leave in the center. Both lessons run in the browser. Choose **Play a full game** in the opening lesson or after practice to start a fresh private Classic game against Beginner as a guest. The local setup below supports the entire path through the first computer reply.
 
-After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. The new game replaces the previous scores in that room.
+During your turn in a Classic game against the computer, open **Practice with coach**. Pick a tile group and destination as a prediction, or leave the prediction empty. Choose **Reveal coach’s pick** to compare moves while the board stays in place. Use the normal table controls when you're ready to play.
+
+The coach uses the Competitive bot's search on the visible board. It considers your draft and up to one opponent reply, even when you're playing against Beginner. Its score breakdown covers your draft alone. If the draft empties the table, round scoring follows immediately. If tiles remain, “if scored now” shows what the filled lines and current floor would be worth. Later choices can change the result.
+
+Choose **What would this bot play?** to see what your current opponent’s difficulty would choose **from your seat**. You can reveal either suggestion first. Revealing both lets you see whether the two policies chose the same move.
+
+After a Classic solo game, choose **Replay match** on the final scores. Step forward to one of your drafts, then choose **Explain this move** to compare it with up to two legal alternatives from that position. Explanations use the same local Go game engine and require a complete replay.
+
+Choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. The new game replaces the previous scores in that room.
 
 Before starting a bot game, choose **Off** (the default), **Once per round**, or **Unlimited** under **Undo**. The setting applies to every round and carries into bot rematches. **Undo** restores the board to before your latest draft, including any bot reply. It can only rewind moves made in the current unscored round.
 

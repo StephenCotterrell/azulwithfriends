@@ -3,6 +3,8 @@ package database
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 	"github.com/jackc/pgx/v5"
@@ -15,6 +17,8 @@ type MatchHistory struct {
 	Complete bool                `json:"complete"`
 	Events   []game.HistoryEvent `json:"events"`
 }
+
+var ErrExplanationUnavailable = errors.New("This move can only be explained from your complete, finished Classic solo replay.")
 
 type historyWrite struct {
 	before *game.Table // nil for a new game
@@ -65,6 +69,58 @@ func rewindHistory(ctx context.Context, tx pgx.Tx, s roomSnapshot, targetRevisio
 }
 
 func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte) (MatchHistory, error) {
+	return readHistory(ctx, pool, key, sessionHash, "")
+}
+
+// ExplainHistoryDraft takes its move and both public frames from the same
+// participant-authorized recording. The index counts every event, including
+// automatic bot drafts, scoring and refills.
+func ExplainHistoryDraft(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, index int) (game.DraftAnalysis, error) {
+	if matchID == "" {
+		return game.DraftAnalysis{}, ErrExplanationUnavailable
+	}
+	history, err := readHistory(ctx, pool, key, sessionHash, matchID)
+	if err != nil {
+		return game.DraftAnalysis{}, err
+	}
+	if index <= 0 || index >= len(history.Events) {
+		return game.DraftAnalysis{}, ErrExplanationUnavailable
+	}
+	analysis, err := game.AnalyzeRecordedClassicDraft(history.Events[index-1], history.Events[index])
+	if err != nil || !matchesRecordedOutcome(analysis, history.Events[index+1:]) {
+		return game.DraftAnalysis{}, ErrExplanationUnavailable
+	}
+	return analysis, nil
+}
+
+// The recorded draft precedes wall tiling. Check the actual line against the
+// separate award checkpoints before explaining its points with today's engine.
+func matchesRecordedOutcome(analysis game.DraftAnalysis, following []game.HistoryEvent) bool {
+	b := analysis.Actual
+	if !b.RoundEnded {
+		return len(following) > 0 && following[0].Kind == "draft" && following[0].Table.Round == analysis.Round && !following[0].Table.Finished
+	}
+	if len(following) < 2 || following[0].Kind != "scoring" {
+		return false
+	}
+	scored := following[0].Table
+	if scored.Finished || scored.Turn != 0 || scored.Round != analysis.Round || scored.LastRound == nil || scored.LastRound.Round != analysis.Round ||
+		scored.LastRound.Players[0] != b.Awarded || scored.Players[0].Bonus != (game.Bonus{}) || scored.Players[0].Score != b.ScoreBefore+b.Awarded.Wall-b.Awarded.Penalty {
+		return false
+	}
+	settled := following[1]
+	if settled.Table.Finished != b.GameEnded || settled.Table.Players[0].Score != b.ScoreAfter || settled.Table.Players[0].Bonus != b.AwardedBonus {
+		return false
+	}
+	if b.GameEnded {
+		return len(following) == 2 && settled.Kind == "final" && settled.Table.Round == analysis.Round
+	}
+	return settled.Kind == "refill" && settled.Table.Round > 0 && settled.Table.Round-1 == analysis.Round
+}
+
+// An explanation pins the room and recording to the supplied match ID. Plain
+// replay reads also support active matches, multiplayer, variants and gaps.
+func readHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, explanationMatchID string) (MatchHistory, error) {
 	if len(sessionHash) == 0 {
 		return MatchHistory{}, ErrNoSeat
 	}
@@ -85,6 +141,10 @@ func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	if s.state == nil {
 		return MatchHistory{}, ErrNotStarted
 	}
+	if explanationMatchID != "" && (s.matchID() != explanationMatchID || s.room.YourSeat != 1 || !s.isBotGame() ||
+		s.room.Variant != game.ClassicSize || s.state.Variant != game.ClassicSize || !s.state.Finished || s.state.TimedOutSeat != 0) {
+		return MatchHistory{}, ErrExplanationUnavailable
+	}
 	rows, err := tx.Query(ctx, `
 		SELECT revision, events FROM room_history
 		WHERE room_id = $1 AND revision > $2 AND revision <= $3 ORDER BY revision`,
@@ -100,8 +160,10 @@ func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 		if err := rows.Scan(&lastRevision, &batch); err != nil {
 			return MatchHistory{}, err
 		}
-		if batch[0].Kind == "baseline" {
-			history.Complete = false
+		for _, event := range batch {
+			if event.Kind == "baseline" {
+				history.Complete = false
+			}
 		}
 		history.Events = append(history.Events, batch...)
 	}
@@ -113,6 +175,16 @@ func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 		// read never invents the missed drafts or mutates the stored log.
 		history.Complete = false
 		history.Events = append(history.Events, game.HistoryEvent{Kind: "baseline", Table: s.state.PublicTable()})
+	}
+	if explanationMatchID != "" {
+		if !history.Complete || len(history.Events) < 2 || history.Events[0].Kind != "opening" {
+			return MatchHistory{}, ErrExplanationUnavailable
+		}
+		last := history.Events[len(history.Events)-1]
+		recorded := game.State{Table: last.Table}
+		if last.Kind != "final" || !reflect.DeepEqual(recorded.PublicTable(), s.state.PublicTable()) {
+			return MatchHistory{}, ErrExplanationUnavailable
+		}
 	}
 	return history, tx.Commit(ctx)
 }

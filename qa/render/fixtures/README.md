@@ -21,6 +21,9 @@ Each entry in `variants` is a complete synthetic match keyed by its board size (
 | `rooms.final` | The finished game with totals, bonuses, and winners. |
 | `history` | The complete match with chronological opening, draft, scoring, refill, and final events. |
 | `landmarks` | Zero-based event indices for `pastDraft`, `scoring`, and `final`. The first two are from round two. |
+| `explanation` | Classic only. The Go coach's result for the human center draft at `landmarks.explainedDraft`. |
+| `liveAdvice` | Classic only. The public-board coach's direct reveal for `rooms.active`. |
+| `picks.beginnerPreview` | Classic only. Beginner’s move from the human seat on the same active board. |
 
 For the floor branch, serve `historyAfterFloor` directly. For the main match, serve the history prefix for the room on screen. The event count differs from the game revision because a round-ending draft records several events.
 

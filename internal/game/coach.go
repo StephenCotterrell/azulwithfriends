@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 )
 
@@ -43,6 +44,32 @@ type DraftBranch struct {
 	BonusOnProjectedWall Bonus       `json:"bonusOnProjectedWall"`
 }
 
+// AnalyzeRecordedClassicDraft checks that the adjacent public replay frames
+// actually show this draft before using the coach to compare its alternatives.
+func AnalyzeRecordedClassicDraft(before, draft HistoryEvent) (DraftAnalysis, error) {
+	switch before.Kind {
+	case "opening", "refill", "draft":
+	default:
+		return DraftAnalysis{}, errors.New("expected a playable position before the draft")
+	}
+	move := draft.Table.LastMove
+	if draft.Kind != "draft" || move == nil || move.Seat != 1 {
+		return DraftAnalysis{}, errors.New("expected a recorded human draft")
+	}
+	analysis, err := AnalyzeClassicDraft(before.Table, move.Move)
+	if err != nil {
+		return DraftAnalysis{}, err
+	}
+	// A draft frame precedes any automatic scoring, even on the last turn.
+	position := State{Table: before.Table}
+	next := position.simulateDraft(move.Move)
+	recorded := State{Table: draft.Table}
+	if !reflect.DeepEqual(next.PublicTable(), recorded.PublicTable()) {
+		return DraftAnalysis{}, errors.New("draft does not reproduce the recorded position")
+	}
+	return analysis, nil
+}
+
 // AnalyzeClassicDraft uses only the pre-draft public board. The caller supplies
 // solo match provenance, which a Table alone does not encode. Alternatives rank
 // by the human's wall points less floor penalties if scored now, plus bonuses
@@ -57,9 +84,13 @@ func AnalyzeClassicDraft(before Table, actual Move) (DraftAnalysis, error) {
 	if !slices.Contains(moves, actual) {
 		return DraftAnalysis{}, errors.New("actual draft is not legal in this position")
 	}
-	analysis := DraftAnalysis{Round: before.Round, Seat: before.Turn, Alternatives: []DraftBranch{}}
+	return compareDrafts(&position, moves, actual), nil
+}
+
+func compareDrafts(position *State, moves []Move, actual Move) DraftAnalysis {
+	analysis := DraftAnalysis{Round: position.Round, Seat: position.Turn, Alternatives: []DraftBranch{}}
 	for _, move := range moves {
-		branch := analyzeBranch(&position, move)
+		branch := analyzeBranch(position, move)
 		if move == actual {
 			analysis.Actual = branch
 		} else {
@@ -77,7 +108,7 @@ func AnalyzeClassicDraft(before Table, actual Move) (DraftAnalysis, error) {
 		)
 	})
 	analysis.Alternatives = analysis.Alternatives[:min(2, len(analysis.Alternatives))]
-	return analysis, nil
+	return analysis
 }
 
 func validateCoachTable(t Table) error {
@@ -85,7 +116,7 @@ func validateCoachTable(t Table) error {
 	if t.Variant != ClassicSize || len(t.Center) > 4*ClassicSize || !t.validBoard() {
 		return errors.New("expected a valid Classic board")
 	}
-	if t.Round < 1 || t.Turn != 1 || t.Finished || len(t.Winners) != 0 {
+	if t.Round < 1 || t.Turn != 1 || t.Finished || t.TimedOutSeat != 0 || len(t.Winners) != 0 {
 		return errors.New("expected an active pre-draft board for human seat 1")
 	}
 	offered := len(t.Center)
@@ -133,11 +164,7 @@ func analyzeBranch(position *State, move Move) DraftBranch {
 		Move: move, Taken: next.LastMove.Count, TookMarker: move.Source == 0 && position.MarkerInCenter,
 		RoundEnded: next.offersEmpty(), ScoreBefore: before.Score, ScoreAfter: before.Score,
 	}
-	if move.Row > 0 {
-		row := move.Row - 1
-		b.Placed = after.Lines[row].Count - before.Lines[row].Count
-		b.CompletedLine = after.Lines[row].Count == move.Row
-	}
+	b.Placed, b.CompletedLine = linePlacement(before, after, move.Row)
 	for _, tile := range after.Floor[len(before.Floor):] {
 		if tile == firstMarker {
 			b.MarkerToFloor = true
@@ -156,4 +183,12 @@ func analyzeBranch(position *State, move Move) DraftBranch {
 		b.ScoreAfter = after.Score
 	}
 	return b
+}
+
+func linePlacement(before, after *Player, row int) (int, bool) {
+	if row == 0 {
+		return 0, false
+	}
+	line := after.Lines[row-1]
+	return line.Count - before.Lines[row-1].Count, line.Count == row
 }

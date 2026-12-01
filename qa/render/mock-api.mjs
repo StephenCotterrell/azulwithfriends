@@ -59,7 +59,8 @@ export async function installMockApi(page, baseURL, screen, data) {
     return {matchId: room.game.matchId, revision: room.game.revision, complete: spec.history !== 'partial', events};
   }
   const json = (status, body) => ({status, json: body});
-  function dispatch(method, path, body) {
+  function dispatch(method, url, body) {
+    const path = url.pathname;
     if (method === 'GET' && path === '/api/lobby') {
       if (spec.lobby === 'error') return json(503, {error: unavailable});
       const rooms = spec.lobby === 'populated' ? [
@@ -97,7 +98,7 @@ export async function installMockApi(page, baseURL, screen, data) {
       }
       return json(201, room);
     }
-    const match = /^\/api\/rooms\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+    const match = /^\/api\/rooms\/([^/]+)(?:\/(.+))?$/.exec(path);
     requireState(match && [room.id,room.slug].includes(match[1]), 'Unrecognized API route or room');
     const action = match[2];
     if (method === 'GET' && !action) {
@@ -109,8 +110,24 @@ export async function installMockApi(page, baseURL, screen, data) {
       if (spec.history === 'error') return json(503, {error: unavailable});
       return json(200, history());
     }
+    if (method === 'GET' && action === 'history/explain') {
+      requireState(room.yourSeat === 1 && room.seats[1]?.isBot && stage === 'final' && family.explanation &&
+        url.searchParams.get('matchId') === room.game.matchId &&
+        url.searchParams.get('event') === String(family.landmarks.explainedDraft), 'Unexpected explanation request');
+      return json(200, family.explanation);
+    }
     requireState(method === 'POST' && !closed, 'Unexpected method or closed room');
     switch (action) {
+      case 'coach':
+        requireState(room.yourSeat === 1 && room.seats[1]?.isBot && stage === 'active' && family.liveAdvice &&
+          body.matchId === room.game.matchId && body.revision === room.game.revision && body.prediction == null,
+          'Expected a direct coach reveal on the saved active position');
+        return json(200, {...family.liveAdvice, matchId: room.game.matchId, revision: room.game.revision});
+      case 'bot-pick':
+        requireState(room.yourSeat === 1 && room.seats[1]?.botLevel === 'beginner' && stage === 'active' &&
+          family.picks.beginnerPreview && body.matchId === room.game.matchId && body.revision === room.game.revision,
+          'Expected the Beginner preview on the saved active position');
+        return json(200, {matchId: room.game.matchId, revision: room.game.revision, difficulty: 'beginner', move: family.picks.beginnerPreview});
       case 'join':
         requireState(!room.game && room.seats.length === 1 && room.yourSeat === 0, 'Expected an open guest seat');
         room.seats.push(copy(guest));
@@ -171,7 +188,7 @@ export async function installMockApi(page, baseURL, screen, data) {
     if (!/^\/api(?:\/|$)/.test(url.pathname)) return route.fallback();
     let reply;
     try {
-      reply = dispatch(method, url.pathname, request.postDataJSON() || {});
+      reply = dispatch(method, url, request.postDataJSON() || {});
     } catch (error) {
       const message = `${screen.id}: ${method} ${url.pathname} — ${error.message}`;
       errors.push(message);

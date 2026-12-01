@@ -6,6 +6,70 @@ import (
 	"testing"
 )
 
+func TestCoachUsesTheAdjacentRecordedDraft(t *testing.T) {
+	s := tutorialOpening(t)
+	apply(t, &s, 1, Move{1, "blue", 3})
+	previous, err := s.ApplyRecorded(2, Move{2, "red", 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	move := Move{0, "yellow", 1}
+	events, err := s.ApplyRecorded(1, move)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, draft := previous[0], events[0]
+	got, err := AnalyzeRecordedClassicDraft(before, draft)
+	if err != nil || got.Actual.Move != move || got.Actual.Awarded != (RoundPoints{Wall: 2, Penalty: 2}) {
+		t.Fatalf("recorded last draft: %+v, %v", got.Actual, err)
+	}
+	if _, err := AnalyzeRecordedClassicDraft(before, events[1]); err == nil {
+		t.Fatal("scoring frame retained the last move but is not a draft")
+	}
+	// A legal move with the same metadata still needs the right resulting board.
+	draft.Table.Players[0].Score++
+	if _, err := AnalyzeRecordedClassicDraft(before, draft); err == nil {
+		t.Fatal("accepted a board that the recorded move did not produce")
+	}
+}
+
+func TestLiveCoachComparesVisibleOpponentReplies(t *testing.T) {
+	// Blue gives the human more wall points if scored now. Leaving red lets
+	// the opponent finish a wall row on the only remaining draft.
+	s := State{Table: classicTable(5, 1, true)}
+	s.Factories[0], s.Factories[1] = []string{"blue"}, []string{"red"}
+	s.Players[0].Wall[1][0] = true
+	s.Players[1].Wall[0] = []bool{true, true, false, true, true}
+	original := encoded(t, s)
+	prediction := Move{1, "blue", 1}
+	advice, err := CoachClassicTurn(s.Table, &prediction)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if advice.Pick.Move.Color != "red" || advice.Prediction == nil || advice.Prediction.Move != prediction {
+		t.Fatalf("expected a red coach pick compared with blue: %+v", advice)
+	}
+	for _, tc := range []struct {
+		branch DraftBranch
+		reply  *CoachReply
+		color  string
+	}{{advice.Pick, advice.ReplyToPick, "blue"}, {*advice.Prediction, advice.ReplyToPrediction, "red"}} {
+		next := s.simulateDraft(tc.branch.Move)
+		if tc.reply == nil || !slices.Contains(next.legalMoves(), tc.reply.Move) || tc.reply.Move.Color != tc.color || tc.reply.Taken != 1 {
+			t.Fatalf("bad modeled reply to %+v: %+v", tc.branch.Move, tc.reply)
+		}
+	}
+	if advice.ReplyToPrediction.Move.Row != 1 || !advice.ReplyToPrediction.CompletedLine {
+		t.Fatalf("expected modeled red reply to complete line 1: %+v", advice.ReplyToPrediction)
+	}
+	if advice.Pick.ScoreAfter != s.Players[0].Score || advice.Prediction.ScoreAfter != s.Players[0].Score {
+		t.Fatal("the human draft left a factory, so no points could be awarded yet")
+	}
+	if encoded(t, s) != original {
+		t.Fatal("coaching mutated the saved position")
+	}
+}
+
 func TestCoachDistinguishesProjectedAndAwardedPoints(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

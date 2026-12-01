@@ -28,6 +28,8 @@ type variantFixture struct {
 	Rooms             map[string]database.Room      `json:"rooms"`
 	History           database.MatchHistory         `json:"history"`
 	HistoryAfterFloor database.MatchHistory         `json:"historyAfterFloor"`
+	Explanation       *game.DraftAnalysis           `json:"explanation,omitempty"`
+	LiveAdvice        *game.TurnAdvice              `json:"liveAdvice,omitempty"`
 	EventCounts       map[string]int                `json:"eventCounts"`
 	Picks             map[string]game.Move          `json:"picks"`
 	Landmarks         map[string]int                `json:"landmarks"`
@@ -153,13 +155,37 @@ func playFixture(t *testing.T, size int, word string) variantFixture {
 			if _, exists := f.Landmarks["pastDraft"]; !exists {
 				f.Landmarks["pastDraft"] = index
 			}
+			if size == game.ClassicSize && event.Table.LastMove.Seat == 1 && f.Explanation == nil {
+				report, err := game.AnalyzeRecordedClassicDraft(f.History.Events[index-1], event)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.Explanation = &report
+				f.Landmarks["explainedDraft"] = index
+			}
 		case event.Table.Round == 2 && event.Kind == "scoring":
 			f.Landmarks["scoring"] = index
 		case event.Kind == "final":
 			f.Landmarks["final"] = index
 		}
 	}
+	if size == game.ClassicSize && (f.Explanation == nil || len(f.Explanation.Alternatives) != 2) {
+		t.Fatal("expected a Classic human draft with two alternatives")
+	}
 	checkFixture(t, f)
+	if size == game.ClassicSize {
+		advice, err := game.CoachClassicTurn(f.Rooms["active"].Game.Table, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.LiveAdvice = &advice
+		active := game.State{Table: f.Rooms["active"].Game.Table}
+		pick, ok := active.BotMoveAtLevel(game.BotBeginner)
+		if !ok {
+			t.Fatal("expected a Beginner move on the visible active position")
+		}
+		f.Picks["beginnerPreview"] = pick
+	}
 	return f
 }
 

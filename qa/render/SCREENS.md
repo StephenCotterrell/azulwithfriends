@@ -25,6 +25,9 @@ The following 12 suffixes each have a `classic-`, `4x4-`, `6x6-`, and `7x7-` cas
 | `history`, `snapshot` | Open the live history sheet. Inspect an earlier draft and choose the other player's recorded board. |
 | `final`, `replay` | View final scores and the round chart. In the replay case, open the match, seek to the end and step back to the final round's scoring event. |
 
+The Classic `replay-explain` case opens a finished solo match, selects a human center draft, and displays the played move and two legal alternatives with scores from the Go coach.
+The `live-coach` case reveals Beginner’s own move and the Competitive coach’s pick from the same seat on a Classic solo turn.
+
 Other screens exercise the table menu, help, editable room settings, solo leave confirmation, interrupted reads with moves paused, and dark mode. Review cases include empty history, partial history from a genuine baseline, failed history reads with a retry button, the opening replay with factory supply expanded, and the score chart's accessible data table. Finished-game cases include a solo result, a human sending an offer, the recipient's incoming dialog, and the declined state.
 
 ## Extent of the check

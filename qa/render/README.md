@@ -24,6 +24,17 @@ Use `--screen`, `--device`, or `--browser` to select a subset; use `--jobs` to s
 
 Build the frontend with `npm --prefix web run build` and run `node --test qa/render/*.test.mjs` for the regression suite. To run only the live keyboard checks, use `node --test qa/render/keyboard-play.test.mjs`. This test generates synthetic rooms and opens them on loopback in Chromium, Firefox and WebKit. Set `AZUL_KEYBOARD_ENGINES` to a comma-separated list to select browsers.
 
+## Check coaching against a local game
+
+Start the Go server with the built frontend and a migrated, disposable PostgreSQL database. These Chromium checks create local guest games. Set `AZUL_TEST_ORIGIN` if the server uses a port other than 8080. Set `CHROMIUM_EXECUTABLE` to use an installed Chromium binary and `AZUL_COACH_SCREENSHOTS` to save mobile screenshots.
+
+```sh
+node qa/render/replay-coach.mjs
+node qa/render/live-coach.mjs
+```
+
+The replay check finishes a solo game through the API, opens its final scores, and compares the visible explanation with the Go response at 320px and 375px. It also checks delayed responses, connection loss, incomplete history and an experimental board. The live check starts a game from the lobby, chooses a prediction and independently reveals the coach’s and configured opponent’s picks. It verifies that the room and replay are unchanged, then plays and undoes a normal draft.
+
 ## Run in GitHub Actions
 
 Open **Actions → Responsive render audit → Run workflow**. Select a ref containing the suite. Leave the cell input empty for the complete matrix or paste one `screen@device` pair from `--list`. GitHub enables the dispatch control after the workflow reaches the default branch.

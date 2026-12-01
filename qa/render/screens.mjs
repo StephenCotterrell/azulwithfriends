@@ -280,6 +280,24 @@ inRoom('history-error','History load error and retry','Review',7,{...active,hist
 inRoom('replay-opening','7 × 7 opening replay and full factory supply','Review',7,final,async p=>{
   await showResults(p); await button(p,'Replay match').click(); await visible(p,'[data-history-kind="opening"]'); await visible(p,'.history-factory');
 });
+inRoom('replay-explain','Compare a human draft against two alternatives','Review',5,{...final,bot:'beginner'},async (p,data)=>{
+  await showResults(p);
+  await button(p,'Replay match').click();
+  const slider = p.getByRole('slider', {name:'Choose a recorded step'});
+  for (let i = 0; i < data.landmarks.explainedDraft; i++) await slider.press('ArrowRight');
+  await button(p,'Explain this move').click();
+  const report = p.getByRole('region', {name:'Move explanation'});
+  await report.getByText('Alternative 2', {exact:true}).waitFor();
+  await report.scrollIntoViewIfNeeded();
+});
+inRoom('live-coach','Compare the coach and Beginner on a solo turn','Play',5,{...active,bot:'beginner'},async p=>{
+  await button(p,'Practice with coach').click();
+  await button(p,'What would this bot play?').click();
+  await button(p,'Reveal coach’s pick').click();
+  const pick = p.getByRole('heading', {name:'Coach’s pick', exact:true});
+  await pick.waitFor();
+  await pick.scrollIntoViewIfNeeded();
+});
 inRoom('score-checkpoints','Accessible final chart data expanded','Results',7,final,async p=>{
   await showResults(p); await p.locator('.score-history-data summary').click(); await visible(p,'.score-history-data[open] table');
 });
