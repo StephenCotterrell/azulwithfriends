@@ -37,25 +37,35 @@ const focusDirections = new Map<string, Direction>([
 function supplyNeighbor(root: HTMLElement, current: HTMLElement, direction: Direction) {
   const horizontal = direction === "left" || direction === "right";
   const sign = direction === "left" || direction === "up" ? -1 : 1;
-  const from = current.getBoundingClientRect();
-  let nearest: { button: HTMLButtonElement; inLane: boolean; distance: number } | null = null;
+  // The tile can be offset within its hit area, especially in a compact rack.
+  const from = (horizontal ? current.querySelector(".ceramic") ?? current : current).getBoundingClientRect();
+  let nearest: { button: HTMLButtonElement; inLane: boolean; distance: number; offset: number } | null = null;
   for (const button of root.querySelectorAll<HTMLButtonElement>(firstSupplyTile)) {
     if (button.dataset.source === current.dataset.source && button.dataset.color === current.dataset.color) continue;
-    const to = button.getBoundingClientRect();
+    const to = (horizontal ? button.querySelector(".ceramic") ?? button : button).getBoundingClientRect();
     if (!to.width || !to.height || getComputedStyle(button).visibility !== "visible") continue;
 
     const dx = to.left + to.width / 2 - (from.left + from.width / 2);
     const dy = to.top + to.height / 2 - (from.top + from.height / 2);
     const forward = sign * (horizontal ? dx : dy);
-    const sideways = Math.abs(horizontal ? dy : dx);
-    // A slight stagger between factories should not count as a move across rows.
-    const inLane = horizontal ? to.top < from.bottom && from.top < to.bottom :
-      to.left < from.right && from.left < to.right;
-    if (forward < 1 || (!inLane && sideways > 2 * forward)) continue;
+    if (forward < 1) continue;
 
-    const distance = Math.hypot(forward, 2 * sideways);
-    if (!nearest || (inLane && !nearest.inLane) || (inLane === nearest.inLane && distance < nearest.distance)) {
-      nearest = { button, inLane, distance };
+    if (horizontal) {
+      const offset = Math.abs(dy);
+      // Allow a slight stagger between tiles in the same visual row.
+      if (offset > Math.min(from.height, to.height) / 2) continue;
+      if (!nearest || forward < nearest.distance || (forward === nearest.distance && offset < nearest.offset)) {
+        nearest = { button, inLane: true, distance: forward, offset };
+      }
+    } else {
+      const offset = Math.abs(dx);
+      const inLane = to.left < from.right && from.left < to.right;
+      if (!inLane && offset > 2 * forward) continue;
+
+      const distance = Math.hypot(forward, 2 * offset);
+      if (!nearest || (inLane && !nearest.inLane) || (inLane === nearest.inLane && distance < nearest.distance)) {
+        nearest = { button, inLane, distance, offset };
+      }
     }
   }
   return nearest?.button;

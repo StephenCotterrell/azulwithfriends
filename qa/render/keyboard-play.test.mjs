@@ -86,12 +86,15 @@ async function enableShortcuts(page, key = 'Tab') {
 
 const isMove = request => request.method() === 'POST' && request.url().endsWith('/moves');
 
-async function inRoom(browser, { size, stage = 'active', viewport = { width: 1280, height: 720 }, resume = false }, exercise) {
+async function inRoom(browser, { size, stage = 'active', viewport = { width: 1280, height: 720 }, resume = false, bot, arrangeFactories }, exercise) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
-    const api = await installMockApi(page, server.baseURL, { id: 'keyboard-play', variant: size, fixture: { stage } }, fixtures);
+    const data = arrangeFactories ? structuredClone(fixtures) : fixtures;
+    const family = data.variants[size];
+    arrangeFactories?.(family.rooms[stage].game.factories);
+    const api = await installMockApi(page, server.baseURL, { id: 'keyboard-play', variant: size, fixture: { stage, bot } }, data);
     await page.route(server.baseURL + '/api/turn-alerts/config', route => route.fulfill({ json: { publicKey: '' } }));
     const posts = [];
     page.on('request', request => { if (isMove(request)) posts.push(request.postDataJSON()); });
@@ -107,7 +110,7 @@ async function inRoom(browser, { size, stage = 'active', viewport = { width: 128
       await page.goto(server.baseURL + (size === 5 ? '/room/' : '/experimental/room/') + slug);
     }
     await page.locator('.game-table[data-game-revision]').waitFor();
-    await exercise(page, fixtures.variants[size], posts);
+    await exercise(page, family, posts);
     api.assertClean();
   } finally {
     await context.close();
@@ -380,6 +383,22 @@ async function checkSettingsAndHistory(page, posts) {
   assert.deepEqual(posts, []);
 }
 
+function putFactoryThreeWhiteOnTheLowerLeft(factories) {
+  assert.deepEqual(factories[2], ['white', 'blue', 'blue', 'yellow']);
+  // Changing slot order leaves the draftable color groups and saved moves intact.
+  factories[2] = ['blue', 'yellow', 'white', 'blue'];
+}
+
+async function crossFactoryLane(page, left, right) {
+  assert.ok(await isFocused(left));
+  for (const [forward, back] of [['ArrowRight', 'ArrowLeft'], ['l', 'h']]) {
+    await page.keyboard.press(forward);
+    assert.ok(await isFocused(right), `${forward} crosses to the adjacent lower-row tile`);
+    await page.keyboard.press(back);
+    assert.ok(await isFocused(left), `${back} crosses back along the same row`);
+  }
+}
+
 async function checkClassicDirections(page, family, posts) {
   const { source, color, row } = family.picks.active;
   const black = canonicalTile(page, 2, 'black');
@@ -413,11 +432,21 @@ async function checkClassicDirections(page, family, posts) {
   assert.ok(await isFocused(yellow));
   await keyboard.press('ArrowRight');
   assert.ok(await isFocused(white));
+  await crossFactoryLane(page, white, canonicalTile(page, 3, 'white'));
 
   await keyboard.press('Digit5');
-  await tabTo(page, canonicalTile(page, 5, 'red'));
+  const upperRight = canonicalTile(page, 5, 'red');
+  await tabTo(page, upperRight);
+  for (const key of ['ArrowRight', 'l']) {
+    await keyboard.press(key);
+    assert.ok(await isFocused(upperRight), 'A horizontal key stays put when the center is on a different row');
+  }
+  await keyboard.press('Digit4');
+  const lowerWhite = canonicalTile(page, 4, 'white');
+  await tabTo(page, lowerWhite);
+  await crossFactoryLane(page, lowerWhite, center);
   await keyboard.press('ArrowRight');
-  assert.ok(await isFocused(center), 'A direction can cross from a factory into the center');
+  assert.ok(await isFocused(center), 'A direction can cross from a factory into the center along a shared row');
   await keyboard.press('l');
   assert.ok(await isFocused(center), 'Moving past the rightmost tile does not wrap');
   assert.equal(await page.locator('button[data-source][aria-pressed="true"]').count(), 0);
@@ -456,6 +485,34 @@ async function checkClassicDirections(page, family, posts) {
   assert.deepEqual(posts, [{ source, color, row, revision: family.rooms.active.game.revision }]);
   await keyboard.press('ArrowRight');
   assert.ok(await isFocused(roundHeading(page)), 'Directional shortcuts stay inactive on the opponent’s turn');
+}
+
+async function checkPortraitFactoryLane(page, _family, posts) {
+  await enableShortcuts(page);
+  await page.keyboard.press('Digit3');
+  const white = canonicalTile(page, 3, 'white');
+  await tabTo(page, white);
+  for (const key of ['ArrowLeft', 'h']) {
+    await page.keyboard.press(key);
+    assert.ok(await isFocused(white), 'Left at the portrait lower-row edge does not wrap up to the previous factory');
+  }
+  await crossFactoryLane(page, white, canonicalTile(page, 4, 'white'));
+  assert.deepEqual(posts, []);
+}
+
+async function checkLandscapeFactoryEdge(page, _family, posts) {
+  await enableShortcuts(page);
+  await page.keyboard.press('Digit4');
+  const white = canonicalTile(page, 4, 'white');
+  await tabTo(page, white);
+  for (const key of ['ArrowLeft', 'h']) {
+    await page.keyboard.press(key);
+    assert.ok(await isFocused(white), 'Left in short landscape does not jump diagonally to the center');
+  }
+  await page.keyboard.press('Digit0');
+  assert.ok(await isFocused(canonicalTile(page, 0)), '0 still jumps to the first center color across rows');
+  assert.equal(await page.locator('button[data-source][aria-pressed="true"]').count(), 0);
+  assert.deepEqual(posts, []);
 }
 
 async function checkNarrowDirections(page, _family, posts) {
@@ -596,7 +653,14 @@ for (const engine of requestedEngines) {
       await t.test('Classic Resume starts shortcuts at neutral focus and switches context after a pointer pick', () =>
         inRoom(browser, { size: 5, resume: true }, (page, family, posts) => checkEntryFocus(page, family, posts, engine)));
       await t.test('Classic Resume supports spatial drafting and skips unavailable placement lines', () =>
-        inRoom(browser, { size: 5, resume: true }, checkClassicDirections));
+        inRoom(browser, { size: 5, resume: true, arrangeFactories: putFactoryThreeWhiteOnTheLowerLeft }, checkClassicDirections));
+      await t.test('Classic portrait factory navigation stays in its visual row', () =>
+        inRoom(browser, {
+          size: 5, viewport: { width: 390, height: 844 }, arrangeFactories: putFactoryThreeWhiteOnTheLowerLeft,
+        }, checkPortraitFactoryLane));
+      await t.test('Classic Competitive short landscape does not jump diagonally to the center', () =>
+        inRoom(browser, { size: 5, stage: 'pressure', bot: 'competitive', viewport: { width: 667, height: 375 } },
+          checkLandscapeFactoryEdge));
       await t.test('7 × 7 directional shortcuts follow the narrow rack and reach the center', () =>
         inRoom(browser, { size: 7, viewport: { width: 390, height: 844 } }, checkNarrowDirections));
       await t.test('settings, text entry and history own their keyboard events', () => inRoom(browser, { size: 5 },
