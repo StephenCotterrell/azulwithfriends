@@ -167,7 +167,7 @@ func TestOnceBotUndoResetsAtRoundBoundaryAndKeepsPolicyForRematch(t *testing.T) 
 	if _, err := database.UndoMove(ctx, pool, room.Slug, host.NewHash, finished.Game.Revision); !errors.Is(err, database.ErrUndoUnavailable) {
 		t.Fatalf("finished game accepted undo: %v", err)
 	}
-	rematched, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, finished.Game.Revision)
+	rematched, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, finished.Game.Revision, nil)
 	if err != nil || rematched.Game.UndoMode != database.UndoOnce || rematched.Game.CanUndo || rematched.Game.Round != 1 {
 		t.Fatalf("rematch should retain the policy with no prior checkpoint: %v", err)
 	}

@@ -94,22 +94,22 @@ func StartGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash [
 	if !undoMode.Valid() {
 		return Room{}, ErrInvalidUndoMode
 	}
-	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode)
+	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode, nil)
 }
 
 func PlayMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, move game.Move) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff)
+	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil)
 }
 
-func RematchGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff)
+func RematchGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, historyHash []byte) (Room, error) {
+	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff, historyHash)
 }
 
 func UndoMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff)
+	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff, nil)
 }
 
-func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode) (Room, error) {
+func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode, historyHash []byte) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNoSeat
 	}
@@ -164,6 +164,18 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		}
 		if revision != snapshot.revision {
 			return Room{}, ErrStaleRematch
+		}
+		// Only a newly started match can acquire the host's refreshed browser
+		// credential. The previous result already has its own archived links.
+		historyGuestID, err := findSeatHistoryGuest(ctx, tx, historyHash)
+		if err != nil {
+			return Room{}, err
+		}
+		if historyGuestID != nil {
+			if _, err := tx.Exec(ctx, `UPDATE room_seats SET history_guest_id = $2
+				WHERE room_id = $1 AND number = 1 AND history_guest_id IS DISTINCT FROM $2::uuid`, snapshot.room.ID, historyGuestID); err != nil {
+				return Room{}, err
+			}
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM room_history WHERE room_id = $1", snapshot.room.ID); err != nil {
 			return Room{}, err

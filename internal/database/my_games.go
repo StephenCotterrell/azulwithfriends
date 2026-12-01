@@ -49,25 +49,31 @@ func FindHistoryGuest(ctx context.Context, db rowQuerier, tokenHash []byte) (str
 	return id, err
 }
 
+const guestMyGames = `
+	FROM history_guests g JOIN my_game_guest_links link ON link.guest_id = g.id
+	JOIN my_games m ON m.match_id = link.match_id
+	WHERE g.token_hash = $1 AND g.claimed_at IS NULL AND g.expires_at > statement_timestamp()`
+
 func ListMyGames(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte) ([]MyGame, error) {
-	matches := []MyGame{}
 	if len(tokenHash) == 0 {
-		return matches, nil
+		return []MyGame{}, nil
 	}
+	return listMyGames(ctx, pool, guestMyGames, tokenHash)
+}
+
+func listMyGames(ctx context.Context, pool *pgxpool.Pool, ownershipQuery string, args ...any) ([]MyGame, error) {
 	rows, err := pool.Query(ctx, `
 		SELECT m.match_id, m.completed_at, m.names[3 - link.seat],
 		       CASE WHEN m.bot_level IS NULL THEN 'human' ELSE 'bot' END,
 		       COALESCE(m.bot_level, ''), m.board_size,
 		       CASE WHEN m.winner = 0 THEN 'tie' WHEN m.winner = link.seat THEN 'win' ELSE 'loss' END,
-		       m.replay IS NOT NULL
-		FROM history_guests g JOIN my_game_guest_links link ON link.guest_id = g.id
-		JOIN my_games m ON m.match_id = link.match_id
-		WHERE g.token_hash = $1 AND g.claimed_at IS NULL AND g.expires_at > statement_timestamp()
-		ORDER BY m.completed_at DESC, m.match_id DESC`, tokenHash)
+		       m.replay IS NOT NULL`+ownershipQuery+`
+		ORDER BY m.completed_at DESC, m.match_id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	matches := []MyGame{}
 	for rows.Next() {
 		var match MyGame
 		if err := rows.Scan(&match.MatchID, &match.CompletedAt, &match.OpponentName, &match.OpponentType,
@@ -84,12 +90,8 @@ func GetMyGameReplay(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte, 
 		return MyGameReplay{}, pgx.ErrNoRows
 	}
 	var replay MyGameReplay
-	err := pool.QueryRow(ctx, `
-		SELECT m.replay, m.names
-		FROM history_guests g JOIN my_game_guest_links link ON link.guest_id = g.id
-		JOIN my_games m ON m.match_id = link.match_id
-		WHERE g.token_hash = $1 AND m.match_id = $2 AND m.replay IS NOT NULL
-		  AND g.claimed_at IS NULL AND g.expires_at > statement_timestamp()`, tokenHash, matchID).
+	err := pool.QueryRow(ctx, `SELECT m.replay, m.names`+guestMyGames+`
+		AND m.match_id = $2 AND m.replay IS NOT NULL`, tokenHash, matchID).
 		Scan(&replay.History, &replay.Names)
 	return replay, err
 }

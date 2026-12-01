@@ -92,6 +92,7 @@ export async function installMockApi(page, baseURL, screen, data) {
       return json(200, spec.resume ? {resumeGame: room.slug, resumeVariant: size} : {});
     }
     if (method === 'GET' && path === '/api/me') return json(200, {player: displayName ? {displayName} : null});
+    if (method === 'GET' && path === '/api/my-games/account/config') return json(200, {enabled: false});
     if (method === 'GET' && path === '/api/my-games' && spec.myGames) {
       return json(200, {matches: archives.map(({match}) => match)});
     }

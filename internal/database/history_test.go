@@ -78,10 +78,10 @@ func TestTimeoutPreservesScoreAndOriginalHistoryAfterRematch(t *testing.T) {
 	if err != nil || resume.Slug != "" {
 		t.Fatalf("timed-out game in resume list: %+v, %v", resume, err)
 	}
-	if _, err := database.RespondToRematch(ctx, pool, room.Slug, seats[leader-1].NewHash, 1, database.OfferRematch); err != nil {
+	if _, err := database.RespondToRematch(ctx, pool, room.Slug, seats[leader-1].NewHash, 1, database.OfferRematch, nil); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := database.RespondToRematch(ctx, pool, room.Slug, seats[winner-1].NewHash, 1, database.AcceptRematch)
+	finished, err := database.RespondToRematch(ctx, pool, room.Slug, seats[winner-1].NewHash, 1, database.AcceptRematch, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

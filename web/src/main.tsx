@@ -237,11 +237,13 @@ const experimental = /^\/experimental(?:\/|$)/.test(window.location.pathname);
 const learning = /^\/learn\/?$/.test(window.location.pathname);
 const myGames = /^\/my-games\/?$/.test(window.location.pathname);
 const replay = /^\/my-games\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
+const accountReplay = /^\/my-games\/account\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
 if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
 else if (learning) document.title = "Learn to play · Azul with friends";
 else if (myGames) document.title = "My Games · Azul with friends";
-else if (replay) document.title = "Match replay · Azul with friends";
+else if (replay || accountReplay) document.title = "Match replay · Azul with friends";
 createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> :
   learning ? <Tutorial /> : myGames ? <MyGamesPage /> : replay ? <MyGamesReplayPage matchId={replay[1]} /> :
+    accountReplay ? <MyGamesReplayPage matchId={accountReplay[1]} account /> :
     <Welcome experimental={experimental} />);

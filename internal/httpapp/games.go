@@ -170,7 +170,7 @@ func (a *app) rematchGame(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	room, err := database.RematchGame(ctx, a.db, id, a.sessionHash(r), input.Revision)
+	room, err := database.RematchGame(ctx, a.db, id, a.sessionHash(r), input.Revision, a.historyHash(r))
 	if err != nil {
 		roomError(w, err)
 		return
