@@ -34,7 +34,7 @@ func (a *app) respondToRematch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	room, err := database.RespondToRematch(ctx, a.db, id, a.sessionHash(r), input.Attempt, input.Response)
+	room, err := database.RespondToRematch(ctx, a.db, id, a.sessionHash(r), input.Attempt, input.Response, a.historyHash(r))
 	if err != nil {
 		roomError(w, err)
 		return

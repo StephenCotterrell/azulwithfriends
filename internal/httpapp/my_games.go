@@ -15,6 +15,10 @@ import (
 
 const historyCookieLifetime = 365 * 24 * time.Hour
 
+type myGamesResponse struct {
+	Matches []database.MyGame `json:"matches"`
+}
+
 func (a *app) historyCookieName() string {
 	if a.secureCookies {
 		return "__Host-azul_history"
@@ -68,9 +72,7 @@ func (a *app) listMyGames(w http.ResponseWriter, r *http.Request) {
 		historyError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		Matches []database.MyGame `json:"matches"`
-	}{Matches: matches})
+	writeJSON(w, http.StatusOK, myGamesResponse{Matches: matches})
 }
 
 func (a *app) myGameReplay(w http.ResponseWriter, r *http.Request) {

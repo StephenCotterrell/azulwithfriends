@@ -118,11 +118,11 @@ func TestMyGamesArchiveSurvivesBotRematchCloseAndSeatSessionChange(t *testing.T)
 		}
 	}
 
-	rematch, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, first.room.Game.Revision)
+	rematch, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, first.room.Game.Revision, nil)
 	if err != nil || rematch.ID != room.ID || rematch.Game.MatchID == matchID {
 		t.Fatalf("bot rematch did not create a distinct match in the same room: %v", err)
 	}
-	retry, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, first.room.Game.Revision)
+	retry, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, first.room.Game.Revision, nil)
 	if err != nil || retry.Game.MatchID != rematch.Game.MatchID {
 		t.Fatalf("retry created another rematch: %v", err)
 	}
@@ -213,10 +213,10 @@ func TestMyGamesArchivesBothHumanSeatsThroughClockAndRematch(t *testing.T) {
 			t.Fatalf("owner did not receive the timeout replay: %v", err)
 		}
 	}
-	if _, err := database.RespondToRematch(ctx, pool, room.Slug, seats[0].NewHash, 1, database.OfferRematch); err != nil {
+	if _, err := database.RespondToRematch(ctx, pool, room.Slug, seats[0].NewHash, 1, database.OfferRematch, nil); err != nil {
 		t.Fatal(err)
 	}
-	accepted, err := database.RespondToRematch(ctx, pool, room.Slug, seats[1].NewHash, 1, database.AcceptRematch)
+	accepted, err := database.RespondToRematch(ctx, pool, room.Slug, seats[1].NewHash, 1, database.AcceptRematch, nil)
 	if err != nil || accepted.HumanRematch == nil {
 		t.Fatalf("accept human rematch: %v", err)
 	}

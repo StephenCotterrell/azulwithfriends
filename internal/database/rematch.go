@@ -29,7 +29,7 @@ const (
 
 // RespondToRematch serializes replies on the finished room. Each reply names
 // its attempt so a delayed response cannot apply to a later invitation.
-func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, attempt int, response RematchResponse) (Room, error) {
+func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, attempt int, response RematchResponse, historyHash []byte) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNoSeat
 	}
@@ -59,12 +59,17 @@ func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessio
 		previous = *room.HumanRematch
 	}
 	if response == OfferRematch && attempt == previous.Attempt+1 && previous.Status != "offered" && previous.Status != "ready" {
+		guestID, err := findSeatHistoryGuest(ctx, tx, historyHash)
+		if err != nil {
+			return Room{}, err
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO room_rematches (room_id, attempt, offered_by, status)
-			VALUES ($1, $2, $3, 'offered')
+			INSERT INTO room_rematches (room_id, attempt, offered_by, status, offered_history_guest_id, offered_history_attempt)
+			VALUES ($1, $2, $3, 'offered', $4, $2)
 			ON CONFLICT (room_id) DO UPDATE
-			SET attempt = EXCLUDED.attempt, offered_by = EXCLUDED.offered_by, status = EXCLUDED.status`,
-			room.ID, attempt, room.YourSeat); err != nil {
+			SET attempt = EXCLUDED.attempt, offered_by = EXCLUDED.offered_by, status = EXCLUDED.status,
+			    offered_history_guest_id = EXCLUDED.offered_history_guest_id,
+			    offered_history_attempt = EXCLUDED.offered_history_attempt`, room.ID, attempt, room.YourSeat, guestID); err != nil {
 			return Room{}, err
 		}
 		room.HumanRematch = &HumanRematch{Attempt: attempt, OfferedBy: room.YourSeat, Status: "offered"}
@@ -78,7 +83,11 @@ func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessio
 	switch {
 	case !offeredByYou && (response == OfferRematch || response == AcceptRematch):
 		// Two players offering the same attempt concurrently have both agreed.
-		slug, err := createHumanRematch(ctx, tx, room)
+		guestID, err := findSeatHistoryGuest(ctx, tx, historyHash)
+		if err != nil {
+			return Room{}, err
+		}
+		slug, err := createHumanRematch(ctx, tx, room, guestID)
 		if err != nil {
 			return Room{}, err
 		}
@@ -92,27 +101,44 @@ func RespondToRematch(ctx context.Context, pool *pgxpool.Pool, id string, sessio
 	default:
 		return room, nil
 	}
-	if _, err := tx.Exec(ctx, "UPDATE room_rematches SET status = $2 WHERE room_id = $1", room.ID, room.HumanRematch.Status); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE room_rematches SET status = $2, offered_history_guest_id = NULL, offered_history_attempt = NULL
+		WHERE room_id = $1`, room.ID, room.HumanRematch.Status); err != nil {
 		return Room{}, err
 	}
 	return room, tx.Commit(ctx)
 }
 
-func createHumanRematch(ctx context.Context, tx pgx.Tx, previous Room) (string, error) {
+func createHumanRematch(ctx context.Context, tx pgx.Tx, previous Room, acceptedGuestID *string) (string, error) {
 	room, err := insertRoom(ctx, tx, RoomOptions{Variant: previous.Variant, ClockRules: previous.ClockRules})
 	if err != nil {
 		return "", err
 	}
+	// Each seat may use a credential supplied by its own authenticated action.
+	// Recheck the offerer's credential in case it was consumed while waiting.
+	// Older writers can change the offer but cannot move its credential to a new attempt.
 	seats, err := tx.Exec(ctx, `
+		WITH offered_guest AS (
+			SELECT guest.id FROM room_rematches offer
+			JOIN history_guests guest ON guest.id = offer.offered_history_guest_id
+			WHERE offer.room_id = $2 AND offer.offered_history_attempt = offer.attempt
+			  AND guest.claimed_at IS NULL AND guest.expires_at > statement_timestamp()
+			FOR SHARE OF guest
+		)
 		INSERT INTO room_seats (room_id, number, player_id, history_guest_id)
-		SELECT $1, number, player_id, history_guest_id FROM room_seats WHERE room_id = $2 AND NOT is_bot`, room.ID, previous.ID)
+		SELECT $1, seat.number, seat.player_id,
+		       CASE WHEN seat.number = offer.offered_by THEN COALESCE((SELECT id FROM offered_guest), seat.history_guest_id)
+		            ELSE COALESCE($3::uuid, seat.history_guest_id) END
+		FROM room_seats seat JOIN room_rematches offer ON offer.room_id = seat.room_id
+		WHERE seat.room_id = $2 AND NOT seat.is_bot`, room.ID, previous.ID, acceptedGuestID)
 	if err != nil {
 		return "", err
 	}
 	if seats.RowsAffected() != roomCapacity {
 		return "", ErrHumanRematchUnavailable
 	}
-	if _, err := tx.Exec(ctx, "UPDATE room_rematches SET status = 'ready', new_room_id = $2 WHERE room_id = $1", previous.ID, room.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE room_rematches SET status = 'ready', new_room_id = $2,
+		offered_history_guest_id = NULL, offered_history_attempt = NULL
+		WHERE room_id = $1`, previous.ID, room.ID); err != nil {
 		return "", err
 	}
 	state, err := game.NewWithVariant(room.Variant)

@@ -34,6 +34,7 @@ type app struct {
 	origins       *http.CrossOriginProtection
 	creations     creationWindow
 	historyGuests creationWindow
+	clerk         *ClerkAuth
 }
 
 func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
@@ -41,7 +42,11 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 }
 
 func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}) http.Handler {
-	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
+	return WithMyGamesAccounts(db, dist, secureCookies, push, clockChanges, nil)
+}
+
+func WithMyGamesAccounts(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth) http.Handler {
+	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}
@@ -55,6 +60,11 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 	mux.HandleFunc("POST /api/my-games/browser", a.prepareHistoryBrowser)
 	mux.HandleFunc("GET /api/my-games", a.listMyGames)
 	mux.HandleFunc("GET /api/my-games/{match}/replay", a.myGameReplay)
+	mux.HandleFunc("GET /api/my-games/account/config", a.myGamesAccountConfig)
+	mux.HandleFunc("GET /api/my-games/account", a.listAccountMyGames)
+	mux.HandleFunc("GET /api/my-games/account/{match}/replay", a.accountMyGameReplay)
+	mux.HandleFunc("GET /api/my-games/account/claim", a.countGuestClaim)
+	mux.HandleFunc("POST /api/my-games/account/claim", a.claimGuestHistory)
 	mux.HandleFunc("GET /api/turn-alerts/config", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"publicKey": push.PublicKey()})
 	})
@@ -93,6 +103,8 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 	mux.Handle("GET /my-games/{$}", files)
 	mux.Handle("GET /my-games/{match}/replay", files)
 	mux.Handle("GET /my-games/{match}/replay/{$}", files)
+	mux.Handle("GET /my-games/account/{match}/replay", files)
+	mux.Handle("GET /my-games/account/{match}/replay/{$}", files)
 	mux.Handle("GET /", files)
 	return mux
 }

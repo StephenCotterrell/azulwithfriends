@@ -21,6 +21,10 @@ type VerifiedHistoryIdentity struct {
 	Subject string
 }
 
+func (i VerifiedHistoryIdentity) present() bool {
+	return i.Issuer != "" && i.Subject != ""
+}
+
 type GuestHistoryClaim struct {
 	GameCount  int
 	AddedCount int
@@ -42,7 +46,7 @@ func CountGuestHistoryForClaim(ctx context.Context, pool *pgxpool.Pool, tokenHas
 // links, receipt and guest credential consumption together. Any remaining
 // active room continues with its independent seat session.
 func ClaimGuestHistory(ctx context.Context, pool *pgxpool.Pool, identity VerifiedHistoryIdentity, tokenHash []byte, expectedCount int) (GuestHistoryClaim, error) {
-	if identity.Issuer == "" || identity.Subject == "" {
+	if !identity.present() {
 		return GuestHistoryClaim{}, ErrHistoryIdentity
 	}
 	tx, err := pool.Begin(ctx)

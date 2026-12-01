@@ -488,7 +488,8 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
         window.location.replace(sectionHome);
         return;
       }
-      if (action.name === "join") await prepareHistoryBrowser();
+      if (action.name === "join" || action.name === "rematch" || (action.name === "rematch-offer" &&
+        (action.body.response === "offer" || action.body.response === "accept"))) await prepareHistoryBrowser();
       const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
       // A concurrent room action may have taken its snapshot before the rename.
       const renamed = lastRename.current;

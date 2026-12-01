@@ -20,6 +20,31 @@
   line-height: 1;
 }
 .my-games-intro { margin: 9px 0 24px; color: var(--text-muted); }
+.my-games-account {
+  margin: 14px 0 18px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.my-games-account p { margin: 0 0 8px; }
+.my-games-account-profile { color: var(--text-muted); overflow-wrap: anywhere; font-size: .87rem; }
+.my-games-account-actions, .my-games-account-actions [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.my-games-account button { padding-inline: 11px; font-size: .9rem; }
+.my-games-account button[aria-pressed="true"] {
+  color: var(--text-heading);
+  border-color: var(--border-selected);
+  background: var(--selected);
+}
+.my-games-sign-out { margin-inline-start: auto; }
+.my-games-account [role="alert"] { color: var(--error); }
+.my-games-account-actions + p, .my-games-claim { margin-top: 10px; }
+.my-games-claim h3 { margin: 0 0 4px; color: var(--text-heading); font-family: Georgia, serif; }
 .my-games-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .my-games-filters > div {
   display: grid;

@@ -58,6 +58,9 @@ var myGamesMigration string
 //go:embed migrations/016_my_games_account_claim.sql
 var myGamesAccountClaimMigration string
 
+//go:embed migrations/017_my_games_account_access.sql
+var myGamesAccountAccessMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -108,6 +111,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{14, chessClockMigration},
 		{15, myGamesMigration},
 		{16, myGamesAccountClaimMigration},
+		{17, myGamesAccountAccessMigration},
 	} {
 		var applied bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
@@ -130,7 +134,8 @@ func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err := pool.Exec(ctx, `
 		SELECT p.id, p.display_name, s.token_hash, s.expires_at, r.id, r.game_revision, r.game_state, r.rematch_from_revision,
 		       r.clock_initial_minutes, r.clock_increment_seconds, r.clock_remaining_ms, r.clock_deadline, r.clock_revision,
-		       r.slug, r.listed_at, r.variant, r.bot_undo_mode, r.bot_undo_state, seat.number, seat.is_bot, seat.bot_level, h.revision, h.events, proposal.attempt, proposal.offered_by, proposal.status, proposal.new_room_id
+		       r.slug, r.listed_at, r.variant, r.bot_undo_mode, r.bot_undo_state, seat.number, seat.is_bot, seat.bot_level, h.revision, h.events,
+		       proposal.attempt, proposal.offered_by, proposal.status, proposal.new_room_id, proposal.offered_history_guest_id, proposal.offered_history_attempt
 		FROM players p JOIN sessions s ON s.player_id = p.id
 		JOIN room_seats seat ON seat.player_id = p.id JOIN rooms r ON r.id = seat.room_id
 		LEFT JOIN turn_subscriptions sub ON sub.session_hash = s.token_hash
