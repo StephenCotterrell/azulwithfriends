@@ -60,11 +60,17 @@ async function openSettings(page, key = 'Tab') {
   await switchControl(page).waitFor();
 }
 
-async function closeSettings(page, key = 'Escape', target = button(page, 'More')) {
-  if (key === 'Enter') await tabTo(page, button(page, 'Done'), 'Shift+Tab');
+async function closeSettings(page, key = 'Escape', target = button(page, 'More'), tabKey = 'Shift+Tab') {
+  if (key === 'Enter') await tabTo(page, button(page, 'Done'), tabKey);
   await page.keyboard.press(key);
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.ok(await isFocused(target), `Closing settings returns focus to ${target}`);
+  // The native dialog close event can run after the dialog is already hidden.
+  const targetElement = await target.elementHandle();
+  try {
+    await page.waitForFunction(element => element === document.activeElement, targetElement);
+  } finally {
+    await targetElement.dispose();
+  }
 }
 
 async function enableShortcuts(page, key = 'Tab') {
@@ -272,7 +278,7 @@ async function checkEntryFocus(page, family, posts, engine) {
   assert.deepEqual(posts, []);
 
   await openSettings(page, 'Shift+Tab');
-  await closeSettings(page, 'Enter');
+  await closeSettings(page, 'Enter', more, 'Tab');
   await keyboard.press(`Digit${secondFactory}`);
   assert.ok(await isFocused(more), 'Keyboard shortcuts leave More alone');
   await openSettings(page);
