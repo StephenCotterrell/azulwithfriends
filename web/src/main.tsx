@@ -218,7 +218,6 @@ function Welcome({ experimental }: { experimental: boolean }) {
         <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
           onJoin={joinRoom} onOpenPublic={() => createRoom(true, undefined, true)} onResumeGame={setResumeGame} />
         {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
-        {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
         <HomeScreenApp disabled={busy} />
       </div>
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
@@ -230,8 +229,19 @@ function Welcome({ experimental }: { experimental: boolean }) {
 const route = /^\/(?:r|room|experimental\/room)\/([^/]+)\/?$/.exec(window.location.pathname);
 const experimental = /^\/experimental(?:\/|$)/.test(window.location.pathname);
 const learning = /^\/learn\/?$/.test(window.location.pathname);
+const labs = /^\/labs\/?$/.test(window.location.pathname);
+const root = createRoot(document.getElementById("root")!);
 if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
 else if (learning) document.title = "Learn to play · Azul with friends";
-createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> :
-  learning ? <Tutorial /> : <Welcome experimental={experimental} />);
+if (labs) {
+  document.title = "Labs · Azul with friends";
+  root.render(<main className="room-page"><p role="status">Opening Labs…</p><a href="/">Back to game</a></main>);
+  void import("./Labs").then(({ Labs }) => root.render(<Labs />)).catch(() => {
+    root.render(<main className="room-page"><h1>Labs</h1><p role="alert">Labs could not be loaded.</p>
+      <a href="/labs">Retry</a> · <a href="/">Back to game</a></main>);
+  });
+} else {
+  root.render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> :
+    learning ? <Tutorial /> : <Welcome experimental={experimental} />);
+}

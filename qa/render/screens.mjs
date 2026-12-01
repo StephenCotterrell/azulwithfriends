@@ -70,6 +70,10 @@ async function showRematch(p) {
 const offerFromGuest = {stage:'final', rematch:{attempt:1, offeredBy:2, status:'offered'}};
 
 onHome('home', 'Classic entry with empty lobby', 5, {}, p => textVisible(p, 'No open games right now.'));
+add('labs-disabled', 'Private Labs disabled', 'Entry', 5, '/labs', {}, async p => {
+  await textVisible(p, 'Labs is turned off.');
+  await p.getByRole('link', {name: 'Back to game', exact: true}).waitFor();
+});
 onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', resume:true}, async p => {
   await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
 });

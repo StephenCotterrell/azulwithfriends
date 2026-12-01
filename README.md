@@ -58,6 +58,8 @@ ALLOW_INSECURE_COOKIES=true go run ./cmd/server
 
 Open `http://localhost:8080`. For frontend development, leave Go running and run `npm --prefix web run dev` in a second terminal. Vite forwards `/api` requests to Go. Set `ALLOW_INSECURE_COOKIES=true` only for local HTTP development.
 
+To try the optional private Labs shell with the existing AzulWithFriends Clerk development application, follow the [local Labs sign-in walkthrough](docs/private-labs.md). Guest games work with the default settings.
+
 ## Styling new components
 
 Use the CSS variables in [the shared palette](web/src/theme.css) for surfaces, text, borders and interactive states. Components inherit the active color scheme, so a panel uses the same rule in either theme.

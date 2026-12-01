@@ -60,6 +60,7 @@ export async function installMockApi(page, baseURL, screen, data) {
   }
   const json = (status, body) => ({status, json: body});
   function dispatch(method, path, body) {
+    if (method === 'GET' && path === '/api/labs/config' && screen.id === 'labs-disabled') return json(200, {enabled: false});
     if (method === 'GET' && path === '/api/lobby') {
       if (spec.lobby === 'error') return json(503, {error: unavailable});
       const rooms = spec.lobby === 'populated' ? [
