@@ -315,6 +315,8 @@ async function checkSettingsAndHistory(page, posts) {
   await tabTo(page, first);
   await first.dispatchEvent('keydown', { key: '0', isComposing: true, cancelable: true });
   assert.ok(await isFocused(first), 'An IME keydown leaves focus in place');
+  await first.dispatchEvent('keydown', { key: 'ArrowRight', isComposing: true, cancelable: true });
+  assert.ok(await isFocused(first), 'A composing directional key leaves focus in place');
   await first.dispatchEvent('keydown', { key: '0', ctrlKey: true, cancelable: true });
   assert.ok(await isFocused(first), 'Modified digits leave focus in place');
   await page.keyboard.press('0');
@@ -332,6 +334,9 @@ async function checkSettingsAndHistory(page, posts) {
   await tabTo(page, entry);
   await page.keyboard.press('1');
   assert.ok(await isFocused(entry), 'Number keys stay out of the history list');
+  await page.keyboard.press('l');
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await isFocused(entry), 'Directional shortcuts stay out of the history list');
   await page.keyboard.press('Enter');
   const snapshot = page.getByRole('dialog', { name: 'Board snapshot' });
   await snapshot.waitFor();
@@ -351,8 +356,10 @@ async function checkSettingsAndHistory(page, posts) {
   await page.keyboard.press('Enter');
   const field = page.getByRole('textbox', { name: 'Your display name', exact: true });
   await field.fill('Azul ');
-  await page.keyboard.type('123');
-  assert.equal(await field.inputValue(), 'Azul 123');
+  await page.keyboard.type('123hjkl');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('x');
+  assert.equal(await field.inputValue(), 'Azul 123hjkxl');
   assert.ok(await isFocused(field), 'Typing leaves focus in the text field');
   await closeSettings(page);
   assert.equal(await center.getAttribute('aria-pressed'), 'true', 'Escape closes settings without changing the draft');
@@ -370,6 +377,106 @@ async function checkSettingsAndHistory(page, posts) {
   await page.keyboard.press('Space');
   assert.ok(await isFocused(center), 'The native Change tiles button works with shortcuts off');
   assert.equal(await center.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(posts, []);
+}
+
+async function checkClassicDirections(page, family, posts) {
+  const { source, color, row } = family.picks.active;
+  const black = canonicalTile(page, 2, 'black');
+  const red = canonicalTile(page, source, color);
+  const yellow = canonicalTile(page, 2, 'yellow');
+  const white = canonicalTile(page, 2, 'white');
+  const center = canonicalTile(page, 0, 'black');
+  const keyboard = page.keyboard;
+
+  await tabTo(page, black);
+  await keyboard.press('l');
+  await keyboard.press('ArrowRight');
+  assert.ok(await isFocused(black), 'Directional shortcuts start disabled');
+  await enableShortcuts(page, 'Shift+Tab');
+  assert.ok(await isFocused(black));
+
+  await keyboard.press('Shift+ArrowRight');
+  await keyboard.press('Control+ArrowRight');
+  assert.ok(await isFocused(black), 'Modified directions leave focus in place');
+  await keyboard.press('l');
+  assert.ok(await isFocused(red), 'l finds the neighboring tile to the right');
+  await keyboard.press('ArrowLeft');
+  assert.ok(await isFocused(black));
+  await keyboard.press('j');
+  assert.ok(await isFocused(yellow), 'j finds the tile directly below');
+  await keyboard.press('k');
+  assert.ok(await isFocused(black));
+  await keyboard.press('h');
+  assert.ok(await isFocused(black), 'The empty factory to the left is skipped without wrapping');
+  await keyboard.press('ArrowDown');
+  assert.ok(await isFocused(yellow));
+  await keyboard.press('ArrowRight');
+  assert.ok(await isFocused(white));
+
+  await keyboard.press('Digit5');
+  await tabTo(page, canonicalTile(page, 5, 'red'));
+  await keyboard.press('ArrowRight');
+  assert.ok(await isFocused(center), 'A direction can cross from a factory into the center');
+  await keyboard.press('l');
+  assert.ok(await isFocused(center), 'Moving past the rightmost tile does not wrap');
+  assert.equal(await page.locator('button[data-source][aria-pressed="true"]').count(), 0);
+  assert.deepEqual(posts, []);
+
+  await keyboard.press('Digit2');
+  await tabTo(page, white);
+  await keyboard.press('Space');
+  assert.equal(await white.getAttribute('aria-pressed'), 'true');
+  assert.ok(await isFocused(line(page, 1)));
+  await keyboard.press('j');
+  assert.ok(await isFocused(line(page, 5)), 'Placement navigation skips unavailable lines 2–4');
+  await keyboard.press('ArrowDown');
+  assert.ok(await isFocused(line(page, 5)), 'Down does not focus the floor or wrap to line 1');
+  await keyboard.press('k');
+  assert.ok(await isFocused(line(page, 1)));
+  await keyboard.press('ArrowDown');
+  assert.ok(await isFocused(line(page, 5)));
+  await keyboard.press('ArrowUp');
+  assert.ok(await isFocused(line(page, 1)));
+  await keyboard.press('Escape');
+  assert.ok(await isFocused(white));
+  assert.equal(await white.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(posts, [], 'Directional navigation and cancel send no move');
+
+  await keyboard.press('ArrowUp');
+  assert.ok(await isFocused(red), 'Escape returns directional navigation to the drafting area');
+  await keyboard.press('Enter');
+  await keyboard.press('ArrowDown');
+  assert.ok(await isFocused(line(page, 2)));
+  await keyboard.press('k');
+  assert.ok(await isFocused(line(page, row)));
+  assert.deepEqual(posts, []);
+  await keyboard.press('Space');
+  await page.locator(`[data-game-revision="${family.rooms.afterActive.game.revision}"]`).waitFor();
+  assert.deepEqual(posts, [{ source, color, row, revision: family.rooms.active.game.revision }]);
+  await keyboard.press('ArrowRight');
+  assert.ok(await isFocused(roundHeading(page)), 'Directional shortcuts stay inactive on the opponent’s turn');
+}
+
+async function checkNarrowDirections(page, _family, posts) {
+  await enableShortcuts(page);
+  const keyboard = page.keyboard;
+  const red = canonicalTile(page, 7, 'red');
+  const blue = canonicalTile(page, 7, 'blue');
+  const duplicate = page.locator('button[data-source="7"][data-color="green"][tabindex="-1"]');
+  assert.ok(await duplicate.isVisible(), 'The angled rack includes a visible duplicate tile');
+  await keyboard.press('Digit7');
+  await keyboard.press('ArrowRight');
+  assert.ok(await isFocused(red));
+  await keyboard.press('ArrowDown');
+  assert.ok(await isFocused(blue), 'Directional focus skips a duplicate tile directly below');
+
+  await keyboard.press('Digit7');
+  await keyboard.press('ArrowRight');
+  await keyboard.press('ArrowRight');
+  assert.ok(await isFocused(canonicalTile(page, 0, 'purple')),
+    'The adjacent rendered center tile wins over the first center color in DOM order');
+  assert.equal(await page.locator('button[data-source][aria-pressed="true"]').count(), 0);
   assert.deepEqual(posts, []);
 }
 
@@ -399,6 +506,9 @@ async function checkFloorOnly(page, family, posts) {
   assert.equal(await isFocused(floor), false);
   await keyboard.press('Enter');
   await keyboard.press('0');
+  await keyboard.press('j');
+  await keyboard.press('ArrowDown');
+  assert.equal(await isFocused(floor), false);
   assert.deepEqual(posts, [], 'Neither Enter on the prompt nor 0 spends tiles');
   await keyboard.press('Escape');
   assert.ok(await isFocused(tile), 'Escape from the floor-only prompt restores the tile');
@@ -459,6 +569,7 @@ async function checkReplay(page, posts) {
   const final = await slider.inputValue();
   assert.ok(Number(final) > 0);
   await page.keyboard.press('2');
+  await page.keyboard.press('h');
   assert.ok(await isFocused(slider));
   assert.equal(await slider.inputValue(), final);
   await page.keyboard.press('ArrowLeft');
@@ -484,6 +595,10 @@ for (const engine of requestedEngines) {
       }
       await t.test('Classic Resume starts shortcuts at neutral focus and switches context after a pointer pick', () =>
         inRoom(browser, { size: 5, resume: true }, (page, family, posts) => checkEntryFocus(page, family, posts, engine)));
+      await t.test('Classic Resume supports spatial drafting and skips unavailable placement lines', () =>
+        inRoom(browser, { size: 5, resume: true }, checkClassicDirections));
+      await t.test('7 × 7 directional shortcuts follow the narrow rack and reach the center', () =>
+        inRoom(browser, { size: 7, viewport: { width: 390, height: 844 } }, checkNarrowDirections));
       await t.test('settings, text entry and history own their keyboard events', () => inRoom(browser, { size: 5 },
         (page, _family, posts) => checkSettingsAndHistory(page, posts)));
       await t.test('floor-only placement requires deliberately activating the floor button', () => inRoom(browser, {

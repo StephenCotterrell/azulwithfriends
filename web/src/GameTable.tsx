@@ -23,9 +23,64 @@ type Pick = TileGroup & { matchId?: string; revision: number; keyboard: boolean 
 const supplyTile = "button[data-source]:enabled";
 const firstSupplyTile = `${supplyTile}:not([tabindex="-1"])`;
 const placementButton = "button[data-row]:enabled";
+const patternLineButton = `${placementButton}:not([data-row="0"])`;
 const floorHeading = "[data-floor-only]";
 const placementControls = `${floorHeading}, ${placementButton}`;
 const draftControls = `${supplyTile}, ${placementControls}, .change-draft:enabled`;
+
+type Direction = "left" | "down" | "up" | "right";
+const focusDirections = new Map<string, Direction>([
+  ["h", "left"], ["ArrowLeft", "left"], ["j", "down"], ["ArrowDown", "down"],
+  ["k", "up"], ["ArrowUp", "up"], ["l", "right"], ["ArrowRight", "right"],
+]);
+
+function supplyNeighbor(root: HTMLElement, current: HTMLElement, direction: Direction) {
+  const horizontal = direction === "left" || direction === "right";
+  const sign = direction === "left" || direction === "up" ? -1 : 1;
+  const from = current.getBoundingClientRect();
+  let nearest: { button: HTMLButtonElement; inLane: boolean; distance: number } | null = null;
+  for (const button of root.querySelectorAll<HTMLButtonElement>(firstSupplyTile)) {
+    if (button.dataset.source === current.dataset.source && button.dataset.color === current.dataset.color) continue;
+    const to = button.getBoundingClientRect();
+    if (!to.width || !to.height || getComputedStyle(button).visibility !== "visible") continue;
+
+    const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+    const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+    const forward = sign * (horizontal ? dx : dy);
+    const sideways = Math.abs(horizontal ? dy : dx);
+    // A slight stagger between factories should not count as a move across rows.
+    const inLane = horizontal ? to.top < from.bottom && from.top < to.bottom :
+      to.left < from.right && from.left < to.right;
+    if (forward < 1 || (!inLane && sideways > 2 * forward)) continue;
+
+    const distance = Math.hypot(forward, 2 * sideways);
+    if (!nearest || (inLane && !nearest.inLane) || (inLane === nearest.inLane && distance < nearest.distance)) {
+      nearest = { button, inLane, distance };
+    }
+  }
+  return nearest?.button;
+}
+
+function patternLineNeighbor(root: HTMLElement, current: HTMLElement, direction: Direction) {
+  if (!current.matches(patternLineButton) || (direction !== "up" && direction !== "down")) return;
+  const rows = Array.from(root.querySelectorAll<HTMLElement>(patternLineButton));
+  return rows[rows.indexOf(current) + (direction === "up" ? -1 : 1)];
+}
+
+function draftFocusTarget(root: HTMLElement, target: HTMLElement, event: KeyboardEvent, neutral: boolean) {
+  const { key } = event;
+  const supply = target.matches(supplyTile);
+  if (!event.repeat && /^[0-7]$/.test(key)) {
+    if (neutral || supply) return root.querySelector<HTMLButtonElement>(`${firstSupplyTile}[data-source="${key}"]`);
+    if (key !== "0" && target.matches(placementButton)) {
+      return root.querySelector<HTMLButtonElement>(`${patternLineButton}[data-row="${key}"]`);
+    }
+    return;
+  }
+  const direction = focusDirections.get(key.length === 1 ? key.toLowerCase() : key);
+  if (!direction || neutral || event.shiftKey) return;
+  return supply ? supplyNeighbor(root, target, direction) : patternLineNeighbor(root, target, direction);
+}
 
 function draftKeyUnavailable(event: KeyboardEvent) {
   return event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey ||
@@ -78,8 +133,8 @@ function Supply({ game, palette, active, selected, onPick, showHint, showFactory
     <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active} showFactoryKeys={showFactoryKeys}
       onPick={(group, button, keyboard) => onPick({ ...group, matchId: game.matchId, revision: game.revision, keyboard }, button)} />
     {showFactoryKeys && <p className={`draft-key-help${active ? "" : " draft-sizer"}`} aria-hidden={!active || undefined}>
-      <span data-keyboard-mode="source">Factories <kbd>1</kbd>–<kbd>{palette.length}</kbd> · Center <kbd>0</kbd></span>
-      <span data-keyboard-mode="placement">Pattern lines <kbd>1</kbd>–<kbd>{palette.length}</kbd> · <kbd>Esc</kbd> to change tiles</span>
+      <span data-keyboard-mode="source">Arrows or <kbd>hjkl</kbd> · Factories <kbd>1</kbd>–<kbd>{palette.length}</kbd> · Center <kbd>0</kbd></span>
+      <span data-keyboard-mode="placement"><kbd>↑</kbd><kbd>↓</kbd> or <kbd>jk</kbd> · Pattern lines <kbd>1</kbd>–<kbd>{palette.length}</kbd> · <kbd>Esc</kbd> to change tiles</span>
     </p>}
   </section>;
 }
@@ -169,24 +224,19 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     const { target, key } = event;
     const root = table.current;
-    if (!root || !active || !keyboardShortcuts || reviewOpen || event.repeat || draftKeyUnavailable(event) ||
+    if (!root || !active || !keyboardShortcuts || reviewOpen || draftKeyUnavailable(event) ||
       !(target instanceof HTMLElement) || target !== document.activeElement || target.isContentEditable ||
       document.querySelector("dialog[open]")) return;
 
     // A resumed room may have no focused control. Interactive controls still own their keys.
     const neutral = target === document.body || target === heading.current;
     if (!neutral && (!root.contains(target) || !target.matches(draftControls))) return;
-    if (key === "Escape" && !neutral && !event.shiftKey && selected) {
+    if (key === "Escape" && !event.repeat && !neutral && !event.shiftKey && selected) {
       event.preventDefault();
       changeTiles(true);
       return;
     }
-    if (!/^[0-7]$/.test(key)) return;
-    const destination = neutral || target.matches(supplyTile)
-      ? root.querySelector<HTMLButtonElement>(`${firstSupplyTile}[data-source="${key}"]`)
-      : key !== "0" && target.matches(placementButton)
-        ? root.querySelector<HTMLButtonElement>(`${placementButton}[data-row="${key}"]`)
-        : null;
+    const destination = draftFocusTarget(root, target, event, neutral);
     if (!destination) return;
     event.preventDefault();
     focusControl(destination, true);
