@@ -132,10 +132,10 @@ function Supply({ game, palette, active, selected, onPick, showHint, showFactory
     </div>
     <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active} showFactoryKeys={showFactoryKeys}
       onPick={(group, button, keyboard) => onPick({ ...group, matchId: game.matchId, revision: game.revision, keyboard }, button)} />
-    {showFactoryKeys && <p className={`draft-key-help${active ? "" : " draft-sizer"}`} aria-hidden={!active || undefined}>
+    <p className={`draft-key-help${showFactoryKeys && active ? "" : " draft-sizer"}`} aria-hidden={!showFactoryKeys || !active || undefined}>
       <span data-keyboard-mode="source">Arrows or <kbd>hjkl</kbd> · Factories <kbd>1</kbd>–<kbd>{palette.length}</kbd> · Center <kbd>0</kbd></span>
       <span data-keyboard-mode="placement"><kbd>↑</kbd><kbd>↓</kbd> or <kbd>jk</kbd> · Pattern lines <kbd>1</kbd>–<kbd>{palette.length}</kbd> · <kbd>Esc</kbd> to change tiles</span>
-    </p>}
+    </p>
   </section>;
 }
 
