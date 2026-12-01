@@ -239,9 +239,9 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
       {!game.finished && (onUndo ? <div className="game-turn-controls">
-        <button type="button" className="secondary undo-draft" aria-disabled={!canUndo}
+        <button type="button" className="undo-draft" aria-disabled={!canUndo}
           title={game.canUndo ? "Undo your last draft and any computer reply" : "Undo is unavailable in this position"}
-          onClick={() => { if (canUndo) onUndo(game.revision); }}>Undo</button>
+          onClick={() => { if (canUndo) onUndo(game.revision); }}><span>Undo</span></button>
         {turnStatus}
       </div> : turnStatus)}
     </div>
