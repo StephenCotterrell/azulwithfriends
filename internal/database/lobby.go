@@ -91,6 +91,9 @@ func SetRoomListing(ctx context.Context, pool *pgxpool.Pool, key string, session
 	if err != nil {
 		return Room{}, err
 	}
+	if listed && room.ClockRules != nil {
+		return Room{}, ErrClockPrivate
+	}
 	if listed && room.Variant != game.ClassicSize {
 		return Room{}, ErrExperimentalListing
 	}

@@ -27,6 +27,7 @@ const sessionLifetime = 30 * 24 * time.Hour
 
 type app struct {
 	push          *turnpush.Service
+	clockChanges  chan<- struct{}
 	db            *pgxpool.Pool
 	secureCookies bool
 	cookieName    string
@@ -37,11 +38,11 @@ type app struct {
 }
 
 func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
-	return WithTurnAlerts(db, dist, secureCookies, nil)
+	return WithWorkers(db, dist, secureCookies, nil, nil)
 }
 
-func WithTurnAlerts(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service) http.Handler {
-	a := &app{db: db, push: push, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
+func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}) http.Handler {
+	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}
@@ -88,6 +89,15 @@ func WithTurnAlerts(db *pgxpool.Pool, dist string, secureCookies bool, push *tur
 	mux.Handle("GET /experimental/room/{id}/{$}", files)
 	mux.Handle("GET /", files)
 	return mux
+}
+
+func (a *app) wakeClockWorker(room database.Room) {
+	if room.ClockRules != nil {
+		select {
+		case a.clockChanges <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func staticFiles(dir http.Dir) http.HandlerFunc {

@@ -82,12 +82,12 @@ func (a *app) getRoom(w http.ResponseWriter, r *http.Request) {
 // after the seat and session have been committed together.
 func (a *app) saveRoom(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var enabled, ok bool
-	var variant int
+	var fromLobby, ok bool
+	var options database.RoomOptions
 	if id == "" {
-		enabled, variant, ok = a.readCreateOptions(w, r)
+		options, ok = a.readCreateOptions(w, r)
 	} else {
-		enabled, ok = a.readBoolOption(w, r, "fromLobby", false)
+		fromLobby, ok = a.readBoolOption(w, r, "fromLobby", false)
 	}
 	if !ok {
 		return
@@ -108,10 +108,10 @@ func (a *app) saveRoom(w http.ResponseWriter, r *http.Request) {
 	var err error
 	status := http.StatusOK
 	if id == "" {
-		room, newSession, err = database.CreateRoom(ctx, a.db, session, enabled, variant)
+		room, newSession, err = database.CreateRoom(ctx, a.db, session, options)
 		status = http.StatusCreated
 	} else {
-		room, newSession, err = database.JoinRoom(ctx, a.db, id, session, enabled)
+		room, newSession, err = database.JoinRoom(ctx, a.db, id, session, fromLobby)
 	}
 	if err != nil {
 		roomError(w, err)
@@ -145,35 +145,69 @@ func readVariant(w http.ResponseWriter, raw json.RawMessage) (int, bool) {
 	return variant, true
 }
 
-func (a *app) readCreateOptions(w http.ResponseWriter, r *http.Request) (bool, int, bool) {
+func (a *app) readCreateOptions(w http.ResponseWriter, r *http.Request) (database.RoomOptions, bool) {
+	var options database.RoomOptions
 	var input map[string]json.RawMessage
 	if !a.readJSON(w, r, &input) {
-		return false, 0, false
+		return options, false
 	}
 	if input == nil {
 		problem(w, http.StatusBadRequest, "Send a JSON object with the room settings.")
-		return false, 0, false
+		return options, false
 	}
 	for key := range input {
-		if key != "listed" && key != "variant" {
+		if key != "listed" && key != "variant" && key != "clockRules" {
 			problem(w, http.StatusBadRequest, "Unknown room setting.")
-			return false, 0, false
+			return options, false
 		}
 	}
-	variant, ok := readVariant(w, input["variant"])
+	var ok bool
+	options.Variant, ok = readVariant(w, input["variant"])
 	if !ok {
-		return false, 0, false
+		return options, false
 	}
 	var listed *bool
 	if raw := input["listed"]; raw != nil && (json.Unmarshal(raw, &listed) != nil || listed == nil) {
 		problem(w, http.StatusBadRequest, "Send a boolean listed field.")
-		return false, 0, false
+		return options, false
 	}
-	if listed != nil && *listed && variant != game.ClassicSize {
-		problem(w, http.StatusBadRequest, database.ErrExperimentalListing.Error())
-		return false, 0, false
+	options.Listed = listed != nil && *listed
+	if raw := input["clockRules"]; raw != nil {
+		options.ClockRules, ok = readClockRules(w, raw)
+		if !ok {
+			return options, false
+		}
 	}
-	return listed != nil && *listed, variant, true
+	if err := options.Validate(); err != nil {
+		problem(w, http.StatusBadRequest, err.Error())
+		return options, false
+	}
+	return options, true
+}
+
+func readClockRules(w http.ResponseWriter, raw json.RawMessage) (*database.ClockRules, bool) {
+	var fields map[string]*int
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
+		problem(w, http.StatusBadRequest, "Send clockRules as an object with whole-number minutes and seconds.")
+		return nil, false
+	}
+	rules := &database.ClockRules{InitialMinutes: 10, IncrementSeconds: 5}
+	for key, value := range fields {
+		if value == nil {
+			problem(w, http.StatusBadRequest, "Clock settings must be whole numbers.")
+			return nil, false
+		}
+		switch key {
+		case "initialMinutes":
+			rules.InitialMinutes = *value
+		case "incrementSeconds":
+			rules.IncrementSeconds = *value
+		default:
+			problem(w, http.StatusBadRequest, "Unknown clock setting.")
+			return nil, false
+		}
+	}
+	return rules, true
 }
 
 func (a *app) allowRoomWrite(w http.ResponseWriter) bool {
@@ -279,7 +313,7 @@ func roomError(w http.ResponseWriter, err error) {
 		problem(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, database.ErrInvalidUndoMode):
 		problem(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, database.ErrExperimentalListing), errors.Is(err, database.ErrExperimentalBot), errors.Is(err, database.ErrNotListed), errors.Is(err, database.ErrNeedPlayers), errors.Is(err, database.ErrNotStarted),
+	case errors.Is(err, database.ErrClockPrivate), errors.Is(err, database.ErrExperimentalListing), errors.Is(err, database.ErrExperimentalBot), errors.Is(err, database.ErrNotListed), errors.Is(err, database.ErrNeedPlayers), errors.Is(err, database.ErrNotStarted),
 		errors.Is(err, database.ErrStaleMove), errors.Is(err, database.ErrIllegalMove), errors.Is(err, database.ErrGameStarted),
 		errors.Is(err, database.ErrNeedBotGame), errors.Is(err, database.ErrRematchUnavailable), errors.Is(err, database.ErrStaleRematch),
 		errors.Is(err, database.ErrSoloStartConflict), errors.Is(err, database.ErrHumanRematchUnavailable),

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { TurnAlerts } from "./TurnAlerts";
+import { ClockSummary } from "./ChessClock";
 import { requestJSON, roomName, roomPath, type Room } from "./api";
 
 function invitationKey(input: string) {
@@ -53,6 +54,7 @@ export function HomeScreenApp({ disabled }: { disabled: boolean }) {
       {error && <p role="alert">{error}</p>}
       {room && <div aria-live="polite">
         <strong>{roomName(room.slug)}</strong>
+        {room.clockRules && <ClockSummary rules={room.clockRules} />}
         {room.yourSeat > 0 ? <p><a href={roomPath(room.slug, room.variant) + "?turn-alert=1"}>Resume your seat</a></p>
           : room.seats.length === 1 && !room.game ? <>
             <p>This app has no seat here. If you already play here in Safari, return there to keep your seat. Join only if the open seat is yours to take.</p>

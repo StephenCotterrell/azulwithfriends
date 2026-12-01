@@ -2,7 +2,7 @@ import type { MatchHistory } from "./api";
 import "./score-history.css";
 
 type Point = {
-  kind: "opening" | "baseline" | "scoring" | "final";
+  kind: "opening" | "baseline" | "scoring" | "final" | "timeout";
   round: number;
   label: string;
   tick: string;
@@ -12,11 +12,12 @@ type Point = {
 function checkpoints(history: MatchHistory): Point[] {
   const points: Point[] = [];
   for (const { kind, table } of history.events) {
-    if (kind !== "opening" && kind !== "baseline" && kind !== "scoring" && kind !== "final") continue;
+    if (kind !== "opening" && kind !== "baseline" && kind !== "scoring" && kind !== "final" && kind !== "timeout") continue;
     const round = kind === "scoring" ? table.lastRound?.round ?? table.round : table.round;
     const [label, tick] = kind === "opening" ? ["Opening", "Start"]
       : kind === "baseline" ? [table.finished ? "Final scores" : `Recorded position in round ${round}`, table.finished ? "Final" : "From"]
       : kind === "scoring" ? [`Round ${round}`, `R${round}`]
+      : kind === "timeout" ? ["At timeout", "Time"]
       : ["Final, including bonuses", "Final"];
     points.push({ kind, round, label, tick, scores: [table.players[0].score, table.players[1].score] });
   }
@@ -26,6 +27,7 @@ function checkpoints(history: MatchHistory): Point[] {
 // Connect only consecutive known checkpoints. A missing scoring record cannot establish a bonus leg.
 function follows(previous: Point, next: Point) {
   if (next.kind === "final") return previous.kind === "scoring" && previous.round === next.round;
+  if (next.kind === "timeout") return next.round === previous.round + (previous.kind === "scoring" ? 1 : 0);
   if (next.kind !== "scoring") return false;
   return next.round === (previous.kind === "scoring" ? previous.round + 1 : previous.round);
 }

@@ -15,10 +15,36 @@ import (
 const roomCapacity = 2
 
 var (
+	ErrClockPrivate        = errors.New("Chess clocks are available only in private games between two people.")
+	ErrClockRange          = errors.New("Choose 1–120 minutes per player and 0–60 seconds per move.")
 	ErrRoomFull            = errors.New("room is full")
 	ErrExperimentalListing = errors.New("Experimental rooms are link only.")
 	ErrExperimentalBot     = errors.New("That bot difficulty is unavailable for this board size.")
 )
+
+type ClockRules struct {
+	InitialMinutes   int `json:"initialMinutes"`
+	IncrementSeconds int `json:"incrementSeconds"`
+}
+
+type RoomOptions struct {
+	Variant    int
+	Listed     bool
+	ClockRules *ClockRules
+}
+
+func (o RoomOptions) Validate() error {
+	if o.Listed && o.ClockRules != nil {
+		return ErrClockPrivate
+	}
+	if o.Listed && o.Variant != game.ClassicSize {
+		return ErrExperimentalListing
+	}
+	if r := o.ClockRules; r != nil && (r.InitialMinutes < 1 || r.InitialMinutes > 120 || r.IncrementSeconds < 0 || r.IncrementSeconds > 60) {
+		return ErrClockRange
+	}
+	return nil
+}
 
 type Room struct {
 	ID           string        `json:"id"`
@@ -28,12 +54,14 @@ type Room struct {
 	Seats        []Seat        `json:"seats"`
 	YourSeat     int           `json:"yourSeat"`
 	Game         *RoomGame     `json:"game"`
+	ClockRules   *ClockRules   `json:"clockRules,omitempty"`
 	HumanRematch *HumanRematch `json:"humanRematch,omitempty"`
 }
 
 type RoomGame struct {
-	Revision int    `json:"revision"`
-	MatchID  string `json:"matchId"`
+	Revision int        `json:"revision"`
+	MatchID  string     `json:"matchId"`
+	Clock    *GameClock `json:"clock,omitempty"`
 	game.View
 	*BotUndo
 }
@@ -66,7 +94,47 @@ type roomReader interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-func GetRoom(ctx context.Context, db roomReader, id string, sessionHash []byte) (Room, error) {
+// GetRoom normally takes a single read-only snapshot. A seated player who
+// observes an overdue clock receives the settled result even after a missed
+// worker wakeup. An invitation preview never has access to a running clock.
+func GetRoom(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte) (Room, error) {
+	snapshot, err := readRoom(ctx, pool, id, sessionHash)
+	if err != nil {
+		return Room{}, err
+	}
+	clock := snapshot.clock
+	if clock == nil || clock.Deadline == nil || clock.Deadline.After(clock.ServerNow) {
+		return snapshot.publicRoom(), nil
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return Room{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := lockRoom(ctx, tx, id); err != nil {
+		return Room{}, err
+	}
+	// A move or the worker may have committed while this read waited.
+	// Recheck both the seat's visibility and the current turn's deadline.
+	snapshot, err = readRoom(ctx, tx, id, sessionHash)
+	if err != nil {
+		return Room{}, err
+	}
+	if clock := snapshot.clock; clock != nil && clock.Deadline != nil {
+		cutoff, err := databaseTime(ctx, tx)
+		if err != nil {
+			return Room{}, err
+		}
+		if !clock.Deadline.After(cutoff) {
+			return commitTimeout(ctx, tx, snapshot, cutoff)
+		}
+		clock.ServerNow = cutoff
+	}
+	return snapshot.publicRoom(), nil
+}
+
+func readPublicRoom(ctx context.Context, db roomReader, id string, sessionHash []byte) (Room, error) {
 	snapshot, err := readRoom(ctx, db, id, sessionHash)
 	if err != nil {
 		return Room{}, err
@@ -78,6 +146,7 @@ func GetRoom(ctx context.Context, db roomReader, id string, sessionHash []byte) 
 type roomSnapshot struct {
 	room                Room
 	state               *game.State
+	clock               *GameClock
 	revision            int
 	rematchFromRevision int
 	undoMode            UndoMode
@@ -86,7 +155,7 @@ type roomSnapshot struct {
 
 func (s roomSnapshot) publicRoom() Room {
 	if s.state != nil {
-		s.room.Game = &RoomGame{Revision: s.revision, MatchID: s.matchID(), View: s.state.View()}
+		s.room.Game = &RoomGame{Revision: s.revision, MatchID: s.matchID(), Clock: s.clock, View: s.state.View()}
 		if s.room.YourSeat == 1 && s.isBotGame() {
 			s.room.Game.BotUndo = &BotUndo{UndoMode: s.undoMode, CanUndo: s.canUndo()}
 		}
@@ -124,7 +193,10 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		       CASE WHEN s.player_id IS NOT NULL AND proposal.room_id IS NOT NULL THEN
 		         jsonb_build_object('attempt', proposal.attempt, 'offeredBy', proposal.offered_by,
 		                            'status', proposal.status, 'roomSlug', next_room.slug)
-		       END
+		       END,
+		       CASE WHEN r.clock_initial_minutes IS NOT NULL THEN
+		         jsonb_build_object('initialMinutes', r.clock_initial_minutes, 'incrementSeconds', r.clock_increment_seconds)
+		       END, r.clock_remaining_ms, r.clock_deadline, statement_timestamp()
 		FROM room_seats seat
 		JOIN rooms r ON r.id = seat.room_id
 		LEFT JOIN players p ON p.id = seat.player_id
@@ -145,13 +217,19 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		var state *game.State
 		var undoState *botUndoState
 		var proposal *HumanRematch
-		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal); err != nil {
+		var remaining []int64
+		var deadline *time.Time
+		var now time.Time
+		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
 			return roomSnapshot{}, err
 		}
 		snapshot.room.Seats = append(snapshot.room.Seats, seatLabel(number, name, level))
 		if ownsSeat {
 			snapshot.room.YourSeat = number
 			snapshot.state = state
+			if len(remaining) == 2 {
+				snapshot.clock = &GameClock{RemainingMS: [2]int64{remaining[0], remaining[1]}, Deadline: deadline, ServerNow: now}
+			}
 			snapshot.undoState = undoState
 			snapshot.room.HumanRematch = proposal
 		}
@@ -169,19 +247,31 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 	return snapshot, nil
 }
 
-func CreateRoom(ctx context.Context, pool *pgxpool.Pool, session RoomSession, listed bool, variant int) (Room, bool, error) {
-	if listed && variant != game.ClassicSize {
-		return Room{}, false, ErrExperimentalListing
+// insertRoom commits the invitation's rules when its slug is first assigned.
+func insertRoom(ctx context.Context, tx pgx.Tx, opts RoomOptions) (Room, error) {
+	var initial, increment *int
+	if opts.ClockRules != nil {
+		initial, increment = &opts.ClockRules.InitialMinutes, &opts.ClockRules.IncrementSeconds
+	}
+	room := Room{Listed: opts.Listed, Variant: opts.Variant, ClockRules: opts.ClockRules}
+	err := tx.QueryRow(ctx, `
+		INSERT INTO rooms (listed_at, variant, clock_initial_minutes, clock_increment_seconds)
+		VALUES (CASE WHEN $1::boolean THEN statement_timestamp() END, $2, $3, $4)
+		RETURNING id::text, slug`, opts.Listed, opts.Variant, initial, increment).Scan(&room.ID, &room.Slug)
+	return room, err
+}
+
+func CreateRoom(ctx context.Context, pool *pgxpool.Pool, session RoomSession, opts RoomOptions) (Room, bool, error) {
+	if err := opts.Validate(); err != nil {
+		return Room{}, false, err
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return Room{}, false, err
 	}
 	defer tx.Rollback(ctx)
-	room := Room{Listed: listed, Variant: variant}
-	if err := tx.QueryRow(ctx, `
-		INSERT INTO rooms (listed_at, variant) VALUES (CASE WHEN $1::boolean THEN statement_timestamp() END, $2)
-		RETURNING id::text, slug`, listed, variant).Scan(&room.ID, &room.Slug); err != nil {
+	room, err := insertRoom(ctx, tx, opts)
+	if err != nil {
 		return Room{}, false, err
 	}
 	return seatAndCommit(ctx, tx, room, session)
@@ -198,11 +288,11 @@ func JoinRoom(ctx context.Context, pool *pgxpool.Pool, id string, session RoomSe
 	if err := lockRoom(ctx, tx, id); err != nil {
 		return Room{}, false, err
 	}
-	room, err := GetRoom(ctx, tx, id, session.ExistingHash)
+	room, err := readPublicRoom(ctx, tx, id, session.ExistingHash)
 	if err != nil {
 		return Room{}, false, err
 	}
-	if fromLobby && room.Variant != game.ClassicSize {
+	if fromLobby && (room.Variant != game.ClassicSize || room.ClockRules != nil) {
 		return Room{}, false, ErrNotListed
 	}
 	if room.YourSeat != 0 {
@@ -226,7 +316,7 @@ func lockHostRoom(ctx context.Context, tx pgx.Tx, key string, sessionHash []byte
 	if err := lockRoom(ctx, tx, key); err != nil {
 		return Room{}, err
 	}
-	room, err := GetRoom(ctx, tx, key, sessionHash)
+	room, err := readPublicRoom(ctx, tx, key, sessionHash)
 	if err != nil {
 		return Room{}, err
 	}

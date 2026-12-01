@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 	"github.com/jackc/pgx/v5"
@@ -50,7 +51,7 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 	err = tx.QueryRow(ctx, "INSERT INTO rooms (id, variant) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING slug", id, variant).Scan(&room.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A retry can recover the board only with the original host's cookie.
-		room, err := GetRoom(ctx, tx, id, session.ExistingHash)
+		room, err := readPublicRoom(ctx, tx, id, session.ExistingHash)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return Room{}, false, err
 		}
@@ -125,6 +126,9 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		return Room{}, ErrStartRequiresHost
 	}
 	isBotGame := snapshot.isBotGame()
+	if isBotGame && snapshot.room.ClockRules != nil {
+		return Room{}, ErrClockPrivate
+	}
 	var history historyWrite
 	switch action {
 	case start:
@@ -161,6 +165,17 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		if snapshot.state == nil {
 			return Room{}, ErrNotStarted
 		}
+		clock := snapshot.clock
+		var cutoff time.Time
+		if clock != nil && clock.Deadline != nil {
+			cutoff, err = databaseTime(ctx, tx)
+			if err != nil {
+				return Room{}, err
+			}
+			if !clock.Deadline.After(cutoff) {
+				return commitTimeout(ctx, tx, snapshot, cutoff)
+			}
+		}
 		if revision != snapshot.revision {
 			return Room{}, ErrStaleMove
 		}
@@ -172,6 +187,9 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		history.events, err = snapshot.state.ApplyRecorded(snapshot.room.YourSeat, move)
 		if err != nil {
 			return Room{}, ErrIllegalMove
+		}
+		if clock != nil {
+			clock.creditDraft(before.Turn, cutoff, snapshot.room.ClockRules.IncrementSeconds)
 		}
 	case undo:
 		return rewindBotTurn(ctx, tx, snapshot, revision)
@@ -194,6 +212,10 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 	}
 	if history.before == nil {
 		history.events = []game.HistoryEvent{{Kind: "opening", Table: snapshot.state.PublicTable()}}
+		if rules := snapshot.room.ClockRules; rules != nil {
+			initialMS := int64(rules.InitialMinutes) * 60_000
+			snapshot.clock = &GameClock{RemainingMS: [2]int64{initialMS, initialMS}}
+		}
 	}
 	// Revisions are scoped to the room, so a draft from an earlier game stays stale.
 	snapshot.revision++
@@ -217,10 +239,23 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 	} else if snapshot.undoState != nil {
 		snapshot.undoState.Revision = snapshot.revision
 	}
-	if err := snapshot.saveGameState(ctx, tx); err != nil {
+	if err := history.save(ctx, tx, snapshot, previousRevision); err != nil {
 		return Room{}, err
 	}
-	if err := history.save(ctx, tx, snapshot, previousRevision); err != nil {
+	// Start the next clock after scoring, refilling and recording the boards.
+	// The final turn can belong to the same seat that just moved.
+	if clock := snapshot.clock; clock != nil {
+		if !snapshot.state.Finished {
+			now, err := databaseTime(ctx, tx)
+			if err != nil {
+				return Room{}, err
+			}
+			clock.startTurn(snapshot.state.Turn, now)
+		} else {
+			clock.Deadline = nil
+		}
+	}
+	if err := snapshot.saveGameState(ctx, tx); err != nil {
 		return Room{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -246,10 +281,17 @@ func (s roomSnapshot) saveGameState(ctx context.Context, tx pgx.Tx) error {
 		}
 		undoState = string(encoded)
 	}
+	var balances []int64
+	var deadline *time.Time
+	if s.clock != nil {
+		balances, deadline = s.clock.RemainingMS[:], s.clock.Deadline
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE rooms SET game_state = $2::jsonb, game_revision = $3, rematch_from_revision = $4,
 		                 bot_undo_mode = CASE WHEN game_revision = 0 THEN $5 ELSE bot_undo_mode END,
-		                 bot_undo_state = $6::jsonb
-		WHERE id = $1`, s.room.ID, string(encoded), s.revision, s.rematchFromRevision, mode, undoState)
+		                 bot_undo_state = $6::jsonb,
+		                 clock_remaining_ms = $7, clock_deadline = $8,
+		                 clock_revision = CASE WHEN $7::bigint[] IS NOT NULL THEN $3::int END
+		WHERE id = $1`, s.room.ID, string(encoded), s.revision, s.rematchFromRevision, mode, undoState, balances, deadline)
 	return err
 }
