@@ -257,6 +257,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const [draftHints, setDraftHints] = useDraftHints();
   const [keyboardShortcuts, setKeyboardShortcuts] = useKeyboardShortcuts();
   const more = useRef<HTMLButtonElement>(null);
+  const focusDraftAfterSettings = useRef(false);
   const [checkingMove, setCheckingMove] = useState(false);
   const [manualRetry, setManualRetry] = useState(false);
   const returnAfterRetry = useRef(false);
@@ -270,8 +271,19 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       ?? document.querySelector<HTMLElement>(".game-heading h1");
     next?.focus({ preventScroll: true });
   }, [readError]);
-  function closeMenu() {
+  function closeMenu(confirmed: boolean) {
     setMenuOpen(false);
+    const focusDraft = focusDraftAfterSettings.current;
+    focusDraftAfterSettings.current = false;
+    if (confirmed && focusDraft && keyboardShortcuts) {
+      const tile = document.querySelector<HTMLElement>(".game-table button[data-source]:enabled:not([tabindex='-1'])");
+      if (tile) {
+        const next = document.querySelector<HTMLElement>(".game-table :is([data-floor-only], button[data-row]:enabled)") ?? tile;
+        next.focus({ preventScroll: true });
+        next.scrollIntoView({ block: "nearest", inline: "nearest" });
+        return;
+      }
+    }
     more.current?.focus({ preventScroll: true });
   }
   const writing = useRef(false);
@@ -510,8 +522,16 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           <GuestPanel onSaved={nameSaved} />
           <TableSwitch id="keyboard-shortcuts-detail" label="Keyboard shortcuts"
             description={<KeyboardShortcutGuide size={room.game.variant ?? 5} />}
-            enabled={keyboardShortcuts} onChange={setKeyboardShortcuts} />
-        </div>} onLeave={closeRoomPath ? () => { setMenuOpen(false); setActionError(""); setConfirmClose(true); } : undefined} />}
+            enabled={keyboardShortcuts} onChange={enabled => {
+              focusDraftAfterSettings.current = enabled;
+              setKeyboardShortcuts(enabled);
+            }} />
+        </div>} onLeave={closeRoomPath ? () => {
+          focusDraftAfterSettings.current = false;
+          setMenuOpen(false);
+          setActionError("");
+          setConfirmClose(true);
+        } : undefined} />}
       {confirmClose && closeRoomPath && <CloseRoomDialog busy={pending?.name === "close"} error={readError || actionError}
         onConfirm={() => void act({ name: "close", roomPath: closeRoomPath })} onCancel={() => { setConfirmClose(false); setActionError(""); setMenuOpen(true); }} />}
       {actionError && !confirmClose && <p className="game-error" role="alert">{actionError}</p>}

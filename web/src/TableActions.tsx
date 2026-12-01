@@ -41,8 +41,8 @@ export function useKeyboardShortcuts() {
 
 export function KeyboardShortcutGuide({ size }: { size: number }) {
   return <>
-    With a tile focused, press <kbd>0</kbd> for center or <kbd>1</kbd>–<kbd>{size}</kbd> for a factory.
-    Use Tab to reach a color and Enter or Space to pick it. With a destination focused,{" "}
+    On your turn, press <kbd>0</kbd> for center or <kbd>1</kbd>–<kbd>{size}</kbd> for a factory.
+    Use Tab to reach a color and Enter or Space to pick it. Picking a tile moves focus to a destination, where{" "}
     <kbd>1</kbd>–<kbd>{size}</kbd> focuses a legal line. Tab to Place on floor to choose the floor.
     Enter or Space places the tiles. Esc clears your pick.
   </>;
@@ -84,7 +84,7 @@ type Pane = keyof typeof paneTitles;
 
 export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, help, settings }: {
   trigger: RefObject<HTMLButtonElement | null>;
-  hints: boolean; onHints: (enabled: boolean) => void; onDone: () => void;
+  hints: boolean; onHints: (enabled: boolean) => void; onDone: (confirmed: boolean) => void;
   onLeave?: () => void; busy: boolean; help: ReactNode; settings: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -121,7 +121,7 @@ export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, h
   }, [pane]);
 
   return <dialog ref={dialog} id="table-actions" data-keep-draft className="table-actions" aria-labelledby="table-actions-heading"
-    onClose={onDone} onClick={event => {
+    onClose={event => onDone(event.currentTarget.returnValue === "done")} onClick={event => {
       if (event.target !== event.currentTarget) return;
       const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
       if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) event.currentTarget.close();
@@ -129,7 +129,7 @@ export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, h
     <header className="actions-heading">
       {pane !== "menu" && <button type="button" className="pane-back" aria-label="Back to table actions" onClick={() => setPane("menu")}><TableIcon name="back" /></button>}
       <h2 id="table-actions-heading" ref={heading} tabIndex={-1}>{paneTitles[pane]}</h2>
-      <button ref={done} className="text-button pane-done" type="button" onClick={() => dialog.current?.close()}>Done</button>
+      <button ref={done} className="text-button pane-done" type="button" onClick={() => dialog.current?.close("done")}>Done</button>
     </header>
     {pane === "menu" ? <div className="actions-list">
       <TableSwitch id="hint-switch-detail" label="Draft hints" description="Show pick and placement prompts."

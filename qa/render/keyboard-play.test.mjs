@@ -39,6 +39,9 @@ const canonicalTile = (page, source, color) => {
 };
 const line = (page, row) => page.locator(`button[data-row="${row}"]`);
 const isFocused = locator => locator.evaluate(node => document.activeElement === node);
+const firstSupplyTile = page => page.locator('button[data-source]:enabled:not([tabindex="-1"])').first();
+const roundHeading = page => page.locator('.game-heading h1');
+const keyboardCue = (page, mode) => page.locator(`[data-keyboard-mode="${mode}"]`);
 
 async function tabTo(page, locator, key = 'Tab') {
   for (let attempt = 0; attempt < 64; attempt++) {
@@ -57,10 +60,17 @@ async function openSettings(page, key = 'Tab') {
   await switchControl(page).waitFor();
 }
 
-async function closeSettings(page) {
-  await page.keyboard.press('Escape');
+async function closeSettings(page, key = 'Escape', target = button(page, 'More'), tabKey = 'Shift+Tab') {
+  if (key === 'Enter') await tabTo(page, button(page, 'Done'), tabKey);
+  await page.keyboard.press(key);
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  assert.ok(await isFocused(button(page, 'More')), 'More regains focus when settings close');
+  // The native dialog close event can run after the dialog is already hidden.
+  const targetElement = await target.elementHandle();
+  try {
+    await page.waitForFunction(element => element === document.activeElement, targetElement);
+  } finally {
+    await targetElement.dispose();
+  }
 }
 
 async function enableShortcuts(page, key = 'Tab') {
@@ -70,7 +80,8 @@ async function enableShortcuts(page, key = 'Tab') {
   await tabTo(page, control);
   await page.keyboard.press('Space');
   assert.equal(await control.getAttribute('aria-checked'), 'true');
-  await closeSettings(page);
+  const first = firstSupplyTile(page);
+  await closeSettings(page, 'Enter', await first.count() ? first : button(page, 'More'));
 }
 
 const isMove = request => request.method() === 'POST' && request.url().endsWith('/moves');
@@ -107,7 +118,7 @@ async function playDraft(page, family, posts, size) {
   const start = family.rooms.active.game;
   const { source, color, row } = family.picks.active;
   await enableShortcuts(page);
-  const firstTile = page.locator('button[data-source]:enabled:not([tabindex="-1"])').first();
+  const firstTile = firstSupplyTile(page);
   await tabTo(page, firstTile);
   await page.keyboard.press(String(size));
   assert.ok(await isFocused(canonicalTile(page, size)), 'The last factory has its printed number');
@@ -157,13 +168,138 @@ async function playDraft(page, family, posts, size) {
   await page.locator(`[data-game-revision="${family.rooms.afterActive.game.revision}"]`).waitFor();
   assert.deepEqual(posts, [{ source, color, row, revision: start.revision }]);
   assert.equal(await page.locator('button[data-source]:enabled').count(), 0, 'The opponent now has the turn');
-  assert.ok(await isFocused(page.locator('.game-heading h1')), 'After placement, focus moves to the round heading');
+  assert.ok(await isFocused(roundHeading(page)), 'After placement, focus moves to the round heading');
   await keyboard.press('1');
-  assert.ok(await isFocused(page.locator('.game-heading h1')), 'Accelerators stay inactive on the opponent’s turn');
+  assert.ok(await isFocused(roundHeading(page)), 'Accelerators stay inactive on the opponent’s turn');
+}
+
+async function captureKeydown(page, press) {
+  await page.evaluate(() => {
+    document.addEventListener('keydown', ({ key, code, location, isTrusted }) => {
+      window.lastKeyboardTestEvent = { key, code, location, isTrusted };
+    }, { capture: true, once: true });
+  });
+  await press();
+  return page.evaluate(() => window.lastKeyboardTestEvent);
+}
+
+async function checkEntryFocus(page, family, posts, engine) {
+  const game = family.rooms.active.game;
+  const [firstFactory, secondFactory] = game.factories
+    .flatMap((tiles, index) => tiles.length ? [index + 1] : []);
+  assert.ok(secondFactory, 'The Classic resume fixture offers at least two factories');
+  const first = canonicalTile(page, firstFactory);
+  const second = canonicalTile(page, secondFactory);
+  const body = page.locator('body');
+  const originalLabel = await first.getAttribute('aria-label');
+  const keyboard = page.keyboard;
+  const more = button(page, 'More');
+
+  assert.ok(await isFocused(body), 'The resumed page starts with neutral focus');
+  await keyboard.press(`Digit${secondFactory}`);
+  assert.ok(await isFocused(body), 'Neutral shortcuts are off before opting in');
+  assert.equal(await keyboardCue(page, 'source').isVisible(), false, 'The shortcut cue is hidden before opting in');
+
+  await enableShortcuts(page);
+  assert.ok(await isFocused(first), 'Done after opting in goes directly to the first live tile');
+  const sourceCue = keyboardCue(page, 'source');
+  assert.ok(await sourceCue.isVisible());
+  assert.match(await sourceCue.innerText(), /Factories/i);
+  await page.reload();
+  await first.waitFor();
+  assert.ok(await isFocused(body), 'Reload keeps a neutral starting focus');
+  const topRow = await captureKeydown(page, () => keyboard.press(`Digit${secondFactory}`));
+  assert.deepEqual(topRow, { key: String(secondFactory), code: `Digit${secondFactory}`, location: 0, isTrusted: true });
+  assert.ok(await isFocused(second), 'The persisted shortcut jumps to a factory immediately after resuming');
+  await keyboard.press(`Digit${firstFactory}`);
+  assert.ok(await isFocused(first), 'Another digit changes factories without selecting a tile');
+  await roundHeading(page).focus();
+  await keyboard.press('Digit0');
+  assert.ok(await isFocused(canonicalTile(page, 0)), '0 jumps to the center from the round heading');
+
+  const numpad = await captureKeydown(page, () => keyboard.press(`Numpad${secondFactory}`));
+  assert.equal(numpad.code, `Numpad${secondFactory}`);
+  assert.equal(numpad.location, 3);
+  assert.equal(numpad.isTrusted, true);
+  if (numpad.key === String(secondFactory)) {
+    assert.ok(await isFocused(second), 'A keypad digit has the same effect as the top row');
+  } else {
+    assert.ok(await isFocused(canonicalTile(page, 0)), 'The keypad navigation key leaves focus in place');
+  }
+  // Chromium's generic Numpad input may send a navigation key. CDP can send
+  // the trusted numeric event a keypad emits with Num Lock on.
+  if (engine === 'chromium') {
+    const session = await page.context().newCDPSession(page);
+    try {
+      await roundHeading(page).focus();
+      const event = await captureKeydown(page, async () => {
+        const key = { key: String(secondFactory), code: `Numpad${secondFactory}`, location: 3,
+          isKeypad: true, windowsVirtualKeyCode: 96 + secondFactory };
+        await session.send('Input.dispatchKeyEvent', { ...key, type: 'keyDown' });
+        await session.send('Input.dispatchKeyEvent', { ...key, type: 'keyUp' });
+      });
+      assert.deepEqual(event, { key: String(secondFactory), code: `Numpad${secondFactory}`, location: 3, isTrusted: true });
+      assert.ok(await isFocused(second), 'Num Lock on uses the same shortcut from neutral focus');
+    } finally {
+      await session.detach();
+    }
+  }
+
+  const { source, color } = family.picks.active;
+  const tile = canonicalTile(page, source, color);
+  await tile.click();
+  assert.equal(await tile.getAttribute('aria-pressed'), 'true', 'Clicking a tile actually picks it');
+  const placementCue = keyboardCue(page, 'placement');
+  assert.ok(await placementCue.isVisible());
+  assert.match(await placementCue.innerText(), /Pattern lines/i);
+  const focusedRow = await page.locator(':focus').getAttribute('data-row');
+  assert.ok(Number(focusedRow) > 0);
+  const otherLine = game.legalMoves.find(move =>
+    move.source === source && move.color === color && move.row > 0 && move.row !== Number(focusedRow));
+  assert.ok(otherLine);
+  await keyboard.press(`Digit${otherLine.row}`);
+  assert.ok(await isFocused(line(page, otherLine.row)), 'A pointer pick gives digits the placement meaning');
+  assert.deepEqual(posts, [], 'Navigating legal lines never places tiles');
+  await keyboard.press('Escape');
+  assert.ok(await isFocused(tile));
+  assert.equal(await tile.getAttribute('aria-pressed'), 'false');
+  assert.ok(await sourceCue.isVisible());
+  await keyboard.press(`Digit${secondFactory}`);
+  assert.ok(await isFocused(second), 'Escape returns digits to source navigation');
+
+  await tile.click();
+  await tabTo(page, tile, 'Shift+Tab');
+  assert.ok(await sourceCue.isVisible(), 'Tabbing back to supply changes the cue with a draft still selected');
+  assert.equal(await tile.getAttribute('aria-pressed'), 'true');
+  await button(page, 'Change tiles').click();
+  assert.ok(await isFocused(tile));
+  await keyboard.press(`Digit${secondFactory}`);
+  assert.ok(await isFocused(second), 'Change tiles also returns digits to source navigation');
+  assert.deepEqual(posts, []);
+
+  await openSettings(page, 'Shift+Tab');
+  await closeSettings(page, 'Enter', more, 'Tab');
+  await keyboard.press(`Digit${secondFactory}`);
+  assert.ok(await isFocused(more), 'Keyboard shortcuts leave More alone');
+  await openSettings(page);
+  await tabTo(page, switchControl(page));
+  await keyboard.press('Space');
+  await closeSettings(page, 'Enter');
+  await roundHeading(page).focus();
+  await keyboard.press(`Digit${secondFactory}`);
+  assert.ok(await isFocused(roundHeading(page)), 'Turning shortcuts off restores neutral heading behavior');
+  assert.equal(await sourceCue.isVisible(), false);
+  assert.equal(await first.getAttribute('aria-label'), originalLabel);
+
+  await openSettings(page, 'Shift+Tab');
+  await tabTo(page, switchControl(page));
+  await keyboard.press('Space');
+  await closeSettings(page);
+  assert.deepEqual(posts, []);
 }
 
 async function checkSettingsAndHistory(page, posts) {
-  const first = page.locator('button[data-source]:enabled:not([tabindex="-1"])').first();
+  const first = firstSupplyTile(page);
   const center = canonicalTile(page, 0);
   await tabTo(page, first);
   await page.keyboard.press('0');
@@ -346,6 +482,8 @@ for (const engine of requestedEngines) {
           viewport: size === 7 ? { width: 390, height: 844 } : undefined,
         }, (page, family, posts) => playDraft(page, family, posts, size)));
       }
+      await t.test('Classic Resume starts shortcuts at neutral focus and switches context after a pointer pick', () =>
+        inRoom(browser, { size: 5, resume: true }, (page, family, posts) => checkEntryFocus(page, family, posts, engine)));
       await t.test('settings, text entry and history own their keyboard events', () => inRoom(browser, { size: 5 },
         (page, _family, posts) => checkSettingsAndHistory(page, posts)));
       await t.test('floor-only placement requires deliberately activating the floor button', () => inRoom(browser, {

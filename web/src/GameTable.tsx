@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { colorsForVariant, isExperimentalVariant, seatName, type Color, type Game, type Move, type Room } from "./api";
 import { Ceramic } from "./Ceramic";
 import { MatchClocks } from "./ChessClock";
@@ -26,6 +26,11 @@ const placementButton = "button[data-row]:enabled";
 const floorHeading = "[data-floor-only]";
 const placementControls = `${floorHeading}, ${placementButton}`;
 const draftControls = `${supplyTile}, ${placementControls}, .change-draft:enabled`;
+
+function draftKeyUnavailable(event: KeyboardEvent) {
+  return event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey ||
+    event.metaKey || event.altKey || event.getModifierState("AltGraph");
+}
 
 function currentDestination(root: HTMLElement) {
   return root.querySelector<HTMLElement>(placementControls);
@@ -72,6 +77,10 @@ function Supply({ game, palette, active, selected, onPick, showHint, showFactory
     </div>
     <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active} showFactoryKeys={showFactoryKeys}
       onPick={(group, button, keyboard) => onPick({ ...group, matchId: game.matchId, revision: game.revision, keyboard }, button)} />
+    {showFactoryKeys && <p className={`draft-key-help${active ? "" : " draft-sizer"}`} aria-hidden={!active || undefined}>
+      <span data-keyboard-mode="source">Factories <kbd>1</kbd>–<kbd>{palette.length}</kbd> · Center <kbd>0</kbd></span>
+      <span data-keyboard-mode="placement">Pattern lines <kbd>1</kbd>–<kbd>{palette.length}</kbd> · <kbd>Esc</kbd> to change tiles</span>
+    </p>}
   </section>;
 }
 
@@ -157,6 +166,39 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const selected = yourTurn && pick?.revision === game.revision && pick.matchId === game.matchId ? pick : null;
   const takesMarker = selected?.source === 0 && game.markerInCenter;
 
+  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const { target, key } = event;
+    const root = table.current;
+    if (!root || !active || !keyboardShortcuts || reviewOpen || event.repeat || draftKeyUnavailable(event) ||
+      !(target instanceof HTMLElement) || target !== document.activeElement || target.isContentEditable ||
+      document.querySelector("dialog[open]")) return;
+
+    // A resumed room may have no focused control. Interactive controls still own their keys.
+    const neutral = target === document.body || target === heading.current;
+    if (!neutral && (!root.contains(target) || !target.matches(draftControls))) return;
+    if (key === "Escape" && !neutral && !event.shiftKey && selected) {
+      event.preventDefault();
+      changeTiles(true);
+      return;
+    }
+    if (!/^[0-7]$/.test(key)) return;
+    const destination = neutral || target.matches(supplyTile)
+      ? root.querySelector<HTMLButtonElement>(`${firstSupplyTile}[data-source="${key}"]`)
+      : key !== "0" && target.matches(placementButton)
+        ? root.querySelector<HTMLButtonElement>(`${placementButton}[data-row="${key}"]`)
+        : null;
+    if (!destination) return;
+    event.preventDefault();
+    focusControl(destination, true);
+  });
+
+  useEffect(() => {
+    if (!keyboardShortcuts || !active) return;
+    const handleKey = (event: KeyboardEvent) => handleShortcut(event);
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [keyboardShortcuts, active]);
+
   useLayoutEffect(() => {
     const panel = opponent.current;
     if (!panel) return;
@@ -232,33 +274,15 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     submission.current = { revision: selected.revision, keyboard: clickCount === 0 };
     onMove({ source: selected.source, color: selected.color, row, revision: selected.revision });
   }
-  function handleDraftKey(event: KeyboardEvent<HTMLDivElement>) {
-    const { currentTarget, target, key, nativeEvent } = event;
-    if (!active || reviewOpen || event.defaultPrevented || nativeEvent.isComposing || nativeEvent.keyCode === 229 ||
-      event.ctrlKey || event.metaKey || event.altKey || event.getModifierState("AltGraph") ||
-      !(target instanceof HTMLElement) || target !== document.activeElement || !currentTarget.contains(target) ||
-      !target.matches(draftControls) || target.isContentEditable || document.querySelector("dialog[open]")) return;
-
+  function preventRepeatedEnter(event: ReactKeyboardEvent<HTMLDivElement>) {
     // Repeated Enter must not activate the destination reached by the original press.
-    if (key === "Enter" && event.repeat) {
+    const { target } = event;
+    if (event.key === "Enter" && event.repeat && active && !reviewOpen && !draftKeyUnavailable(event.nativeEvent) &&
+      target instanceof HTMLElement && target === document.activeElement && event.currentTarget.contains(target) &&
+      target.matches(draftControls) && !target.isContentEditable &&
+      !document.querySelector("dialog[open]")) {
       event.preventDefault();
-      return;
     }
-    if (!keyboardShortcuts || event.repeat) return;
-    if (key === "Escape" && !event.shiftKey && selected) {
-      event.preventDefault();
-      changeTiles(true);
-      return;
-    }
-    if (!/^[0-7]$/.test(key)) return;
-    const destination = target.matches(supplyTile)
-      ? currentTarget.querySelector<HTMLButtonElement>(`${firstSupplyTile}[data-source="${key}"]`)
-      : key !== "0" && target.matches(placementButton)
-        ? currentTarget.querySelector<HTMLButtonElement>(`${placementButton}[data-row="${key}"]`)
-        : null;
-    if (!destination) return;
-    event.preventDefault();
-    focusControl(destination, true);
   }
   const seatLabel = (seat: number) => room.seats.find(s => s.number === seat)?.displayName || name(seat);
   const names: [string, string] = [seatLabel(1), seatLabel(2)];
@@ -299,7 +323,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       floorOnlyFocus={seat === room.yourSeat && floorOnly && selected?.keyboard}
       busy={locked} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
   return <div ref={table} className="game-table" data-variant={experimental ? palette.length : undefined} data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
-    onKeyDown={handleDraftKey}
+    onKeyDown={preventRepeatedEnter}
     onFocus={event => { focusedPlacement.current = event.target.matches(placementControls) ? event.target : null; }}
     onBlur={event => { if (event.relatedTarget && event.relatedTarget !== document.body) focusedPlacement.current = null; }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
