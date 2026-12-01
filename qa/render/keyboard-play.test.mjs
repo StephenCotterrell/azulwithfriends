@@ -48,8 +48,8 @@ async function tabTo(page, locator, key = 'Tab') {
   assert.fail(`${key} never reached ${locator}`);
 }
 
-async function openSettings(page) {
-  await tabTo(page, button(page, 'More'));
+async function openSettings(page, key = 'Tab') {
+  await tabTo(page, button(page, 'More'), key);
   await page.keyboard.press('Enter');
   const open = button(page, 'Room settings');
   await tabTo(page, open);
@@ -63,8 +63,8 @@ async function closeSettings(page) {
   assert.ok(await isFocused(button(page, 'More')), 'More regains focus when settings close');
 }
 
-async function enableShortcuts(page) {
-  await openSettings(page);
+async function enableShortcuts(page, key = 'Tab') {
+  await openSettings(page, key);
   const control = switchControl(page);
   assert.equal(await control.getAttribute('aria-checked'), 'false');
   await tabTo(page, control);
@@ -170,7 +170,8 @@ async function checkSettingsAndHistory(page, posts) {
   assert.ok(await isFocused(first), 'Number shortcuts start disabled');
   assert.equal(await center.getAttribute('aria-pressed'), 'false');
 
-  await enableShortcuts(page);
+  // More precedes the table. Forward Tab can leave the page for browser chrome.
+  await enableShortcuts(page, 'Shift+Tab');
   await page.reload();
   await openSettings(page);
   assert.equal(await switchControl(page).getAttribute('aria-checked'), 'true');
@@ -209,7 +210,7 @@ async function checkSettingsAndHistory(page, posts) {
   assert.ok(await isFocused(history), 'History returns to its trigger');
   assert.equal(await center.getAttribute('aria-pressed'), 'true');
 
-  await openSettings(page);
+  await openSettings(page, 'Shift+Tab');
   await tabTo(page, button(page, 'Display name'));
   await page.keyboard.press('Enter');
   const field = page.getByRole('textbox', { name: 'Your display name', exact: true });
