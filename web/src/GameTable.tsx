@@ -5,6 +5,7 @@ import { floorCosts, placementPrompt, PlayerBoard, sourceName, SupplyTiles, type
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
 import { ScoreHistory } from "./ScoreHistory";
 import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
+import { OpponentDraftMotion } from "./OpponentDraftMotion";
 import "./table.css";
 import { TableIcon } from "./TableActions";
 import "./match-controls.css";
@@ -112,8 +113,9 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
   </section>;
 }
 
-export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, onMove, onUndo, onRefresh, rematch, humanRematch }: {
-  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
+export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, tileAnimations, liveRoomUpdate, onMove, onUndo, onRefresh, rematch, humanRematch }: {
+  room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean; tileAnimations: boolean; liveRoomUpdate: boolean;
+  onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
@@ -276,6 +278,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       history={history && (history.revision >= review.revision || error) ? history : null} error={error} retry={retry} names={names} yourSeat={room.yourSeat}
       returnLabel={game.finished ? "Return to final scores" : yourTurn ? "Return to draft" : "Return to table"}
       interrupted={networkPaused} onClose={() => setReview(null)} />}
+    <OpponentDraftMotion table={table} game={game} yourSeat={room.yourSeat} liveRoomUpdate={liveRoomUpdate}
+      enabled={tileAnimations && !networkPaused && !reviewOpen} />
   </div>;
 }
 

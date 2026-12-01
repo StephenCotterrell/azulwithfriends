@@ -34,12 +34,12 @@
 .pane-done.text-button { min-height: 44px; padding: 2px 4px; color: var(--link); font-size: .86rem; font-weight: 650; }
 .pane-back { background: transparent; color: var(--link); border: 0; min-height: 44px; min-width: 38px; padding: 5px; }
 .actions-list { padding: 0 10px; }
-.draft-hints-switch, .pane-action {
+.table-switch, .pane-action {
   border: 0; background: transparent; color: var(--text); border-radius: 0; width: 100%; margin: 0;
   min-height: 48px;
 }
-.draft-hints-switch:hover, .pane-action:hover, .pane-back:hover { background: var(--hover); }
-.draft-hints-switch {
+.table-switch:hover, .pane-action:hover, .pane-back:hover { background: var(--hover); }
+.table-switch {
   display: flex; align-items: center; gap: 6px; text-align: start; padding: 10px 4px;
   border-bottom: 1px solid var(--border-subtle);
 }

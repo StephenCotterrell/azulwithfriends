@@ -20,6 +20,7 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
     const enabled = canPick(source, color);
     const duplicate = source !== 0 && tiles.indexOf(color) !== index;
     return <button key={source === 0 ? color : index} type="button" className="tile-group" data-source={source} data-color={color}
+      data-draft-slot={source === 0 ? undefined : index}
       aria-label={`Take ${count} ${color} from ${sourceName(source)}`} tabIndex={duplicate ? -1 : undefined}
       aria-pressed={selected?.source === source && selected.color === color}
       aria-describedby={enabled ? guideId : undefined} data-tutorial-target={guideId && enabled && !duplicate ? true : undefined}
@@ -61,7 +62,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
       const preview = previewMarker && index === player.floor.length;
       const tile = preview ? "first" : player.floor[index];
       const label = tile === "first" ? "first-player marker" : tile ?? "empty";
-      return <li key={index}>
+      return <li key={index} data-draft-floor={compact ? index : undefined}>
         <span className="sr-only">Floor space {index + 1}, {preview && "preview of "}{label}, minus {cost}</span>
         <Ceramic color={tile} preview={preview} /><span className="floor-cost" aria-hidden="true">{`−${cost}`}</span>
       </li>;
@@ -114,7 +115,8 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
               </span>}
             </span>
             <span className="pattern-tiles">{slots}</span>
-          </button> : <div className="pattern-row" role="img" aria-label={description}><span className="row-note">{row}</span>{slots}</div>}
+          </button> : <div className="pattern-row" data-draft-pattern={compact ? row : undefined}
+            role="img" aria-label={description}><span className="row-note">{row}</span>{slots}</div>}
           <div className="wall-row" role="group" aria-label={`Wall row ${row}`}>
             {wall.map((filled, col) => {
               const color = palette[(col - index + palette.length) % palette.length];

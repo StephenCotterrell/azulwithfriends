@@ -1,34 +1,52 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
-const preferenceKey = "azul.draftHints.v1";
-
-function readHints() {
+function readPreference(key: string) {
   try {
-    return localStorage.getItem(preferenceKey) !== "off";
+    return localStorage.getItem(key) !== "off";
   } catch {
     return true;
   }
 }
 
-export function useDraftHints() {
-  const [enabled, setEnabled] = useState(readHints);
+function useEnabledPreference(key: string) {
+  const [enabled, setEnabled] = useState(() => readPreference(key));
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key === preferenceKey || event.key === null) setEnabled(readHints());
+      if (event.key === key || event.key === null) setEnabled(readPreference(key));
     }
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, []);
+  }, [key]);
 
-  function setHints(value: boolean) {
+  function setPreference(value: boolean) {
     setEnabled(value);
     try {
-      localStorage.setItem(preferenceKey, value ? "on" : "off");
+      localStorage.setItem(key, value ? "on" : "off");
     } catch {
       // Browsers with storage disabled still keep the preference for this game.
     }
   }
-  return [enabled, setHints] as const;
+  return [enabled, setPreference] as const;
+}
+
+export function useDraftHints() {
+  return useEnabledPreference("azul.draftHints.v1");
+}
+
+export function useTileAnimations() {
+  return useEnabledPreference("azul.tileAnimations.v1");
+}
+
+export function TableSwitch({ label, detail, enabled, onChange }: {
+  label: string; detail: string; enabled: boolean; onChange: (enabled: boolean) => void;
+}) {
+  const detailId = useId();
+  return <button type="button" role="switch" aria-checked={enabled} aria-label={label} aria-describedby={detailId}
+    className="table-switch" onClick={() => onChange(!enabled)}>
+    <span className="switch-label"><strong>{label}</strong><small id={detailId}>{detail}</small></span>
+    <span className="switch-state" aria-hidden="true">{enabled ? "On" : "Off"}</span>
+    <span className="switch-track" aria-hidden="true"><span /></span>
+  </button>;
 }
 
 const paths = {
@@ -104,12 +122,7 @@ export function TableActions({ trigger, hints, onHints, onDone, onLeave, busy, h
       <button ref={done} className="text-button pane-done" type="button" onClick={() => dialog.current?.close()}>Done</button>
     </header>
     {pane === "menu" ? <div className="actions-list">
-      <button type="button" role="switch" aria-checked={hints} aria-label="Draft hints" aria-describedby="hint-switch-detail"
-        className="draft-hints-switch" onClick={() => onHints(!hints)}>
-        <span className="switch-label"><strong>Draft hints</strong><small id="hint-switch-detail">Show pick and placement prompts.</small></span>
-        <span className="switch-state" aria-hidden="true">{hints ? "On" : "Off"}</span>
-        <span className="switch-track" aria-hidden="true"><span /></span>
-      </button>
+      <TableSwitch label="Draft hints" detail="Show pick and placement prompts." enabled={hints} onChange={onHints} />
       {(["help", "settings"] as const).map(target =>
         <button key={target} className="pane-action" type="button" data-open-pane={target} onClick={() => {
           returnTo.current = target;
