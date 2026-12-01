@@ -42,9 +42,10 @@ export function useKeyboardShortcuts() {
 export function KeyboardShortcutGuide({ size }: { size: number }) {
   return <>
     On your turn, press <kbd>0</kbd> for center or <kbd>1</kbd>–<kbd>{size}</kbd> for a factory.
-    Use Tab to reach a color and Enter or Space to pick it. Picking a tile moves focus to a destination, where{" "}
-    <kbd>1</kbd>–<kbd>{size}</kbd> focuses a legal line. Tab to Place on floor to choose the floor.
-    Enter or Space places the tiles. Esc clears your pick.
+    With a tile focused, use the arrow keys or <kbd>h</kbd> left, <kbd>j</kbd> down, <kbd>k</kbd> up, and <kbd>l</kbd> right.
+    Enter or Space picks the tiles. Then use <kbd>↑</kbd> and <kbd>↓</kbd>, <kbd>k</kbd> and <kbd>j</kbd>, or{" "}
+    <kbd>1</kbd>–<kbd>{size}</kbd> to focus a legal line. Use Tab to reach Place on floor. Enter or Space places the tiles.
+    Esc clears your pick before placement.
   </>;
 }
 
