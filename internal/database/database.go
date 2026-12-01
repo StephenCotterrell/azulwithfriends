@@ -55,6 +55,9 @@ var chessClockMigration string
 //go:embed migrations/015_my_games.sql
 var myGamesMigration string
 
+//go:embed migrations/016_my_games_account_claim.sql
+var myGamesAccountClaimMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -104,6 +107,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{13, botUndoMigration},
 		{14, chessClockMigration},
 		{15, myGamesMigration},
+		{16, myGamesAccountClaimMigration},
 	} {
 		var applied bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
