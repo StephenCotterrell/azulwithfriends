@@ -11,7 +11,7 @@ import { forgetRecoveredAttempt } from "./soloAttempt";
 import { rememberGame } from "./recentGame";
 import { GameTable, PlayGuide } from "./GameTable";
 import { ThemeToggle } from "./ThemeToggle";
-import { TableActions, TableIcon, useDraftHints } from "./TableActions";
+import { KeyboardShortcutGuide, TableActions, TableIcon, TableSwitch, useDraftHints, useKeyboardShortcuts } from "./TableActions";
 
 function withOwnName(room: Room, displayName: string): Room {
   return { ...room, seats: room.seats.map(seat =>
@@ -255,6 +255,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const [confirmClose, setConfirmClose] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [draftHints, setDraftHints] = useDraftHints();
+  const [keyboardShortcuts, setKeyboardShortcuts] = useKeyboardShortcuts();
   const more = useRef<HTMLButtonElement>(null);
   const [checkingMove, setCheckingMove] = useState(false);
   const [manualRetry, setManualRetry] = useState(false);
@@ -263,7 +264,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     if (readError || !returnAfterRetry.current) return;
     returnAfterRetry.current = false;
     if (document.activeElement !== document.body && !document.activeElement?.matches(".retry-now")) return;
-    const next = document.querySelector<HTMLElement>(".own button[data-row]:enabled")
+    if (document.querySelector("dialog[open]")) return;
+    const next = document.querySelector<HTMLElement>(".game-table :is([data-floor-only], button[data-row]:enabled)")
       ?? document.querySelector<HTMLElement>(".supply .tile-group:enabled")
       ?? document.querySelector<HTMLElement>(".game-heading h1");
     next?.focus({ preventScroll: true });
@@ -506,6 +508,9 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           {!bot && <InviteLink url={roomLink} variant={variant} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
           <GuestPanel onSaved={nameSaved} />
+          <TableSwitch id="keyboard-shortcuts-detail" label="Keyboard shortcuts"
+            description={<KeyboardShortcutGuide size={room.game.variant ?? 5} />}
+            enabled={keyboardShortcuts} onChange={setKeyboardShortcuts} />
         </div>} onLeave={closeRoomPath ? () => { setMenuOpen(false); setActionError(""); setConfirmClose(true); } : undefined} />}
       {confirmClose && closeRoomPath && <CloseRoomDialog busy={pending?.name === "close"} error={readError || actionError}
         onConfirm={() => void act({ name: "close", roomPath: closeRoomPath })} onCancel={() => { setConfirmClose(false); setActionError(""); setMenuOpen(true); }} />}
@@ -519,8 +524,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         }}>{manualRetry ? "Retrying…" : "Retry now"}</button>
       </aside> : <div className="read-error"><p role="alert">{readError}</p><button className="secondary" type="button" onClick={refresh}>Refresh room</button></div>)}
       {room?.game ? <>
-        <GameTable room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
-          draftHints={draftHints} onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
+        <GameTable key={room.id} room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
+          draftHints={draftHints} keyboardShortcuts={keyboardShortcuts} onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
           onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
           rematch={finishedBotGame ? {
             pending: pending?.name === "rematch",

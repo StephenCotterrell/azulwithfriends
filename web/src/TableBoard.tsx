@@ -9,8 +9,8 @@ export const sourceName = (source: number) => source === 0 ? "Center" : `Factory
 export type TileGroup = { source: number; color: Color; count: number };
 export type TileSupply = Pick<HistoricalTable, "factories" | "center" | "markerInCenter">;
 
-export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId }: {
-  table: TileSupply; palette: readonly Color[]; selected: TileGroup | null; guideId?: string;
+export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId, showFactoryKeys }: {
+  table: TileSupply; palette: readonly Color[]; selected: TileGroup | null; guideId?: string; showFactoryKeys?: boolean;
   canPick: (source: number, color: Color) => boolean;
   onPick: (group: TileGroup, button: HTMLButtonElement, keyboard: boolean) => void;
 }) {
@@ -30,7 +30,8 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
   }
   return <>
     <div className="factory-rack">{table.factories.map((tiles, index) =>
-      <div className="plate" key={index} role="group" aria-label={`${sourceName(index + 1)}${tiles.length ? "" : ", empty"}`}>
+      <div className="plate" key={index} role="group" data-factory-key={showFactoryKeys ? index + 1 : undefined}
+        aria-label={`${sourceName(index + 1)}${tiles.length ? "" : ", empty"}`}>
         {tiles.map((color, slot) => draftButton(index + 1, color, tiles, slot))}
       </div>
     )}</div>
@@ -47,16 +48,17 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
   </>;
 }
 
-export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, guideId, scoredRows }: {
+export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorOnlyFocus, guideId, scoredRows }: {
   player: Board; palette: readonly Color[]; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: TileGroup | null; legalMoves: Move[];
   previewMarker: boolean; busy: boolean;
   onPlace: (row: number, clickCount: number) => void; instruction?: string; saving: boolean; previous?: RoundScore; round?: number; compact?: boolean; alignedFloor?: boolean;
-  guideId?: string; scoredRows?: number[];
+  floorOnlyFocus?: boolean; guideId?: string; scoredRows?: number[];
 }) {
   const allowed = (row: number) => own && !!selected && legalMoves.some(move =>
     move.source === selected.source && move.color === selected.color && move.row === row);
   const savingSelection = !!selected && saving;
-  const floorHeading = <h3 className="board-heading">Floor</h3>;
+  const floorHeading = <h3 className="board-heading" data-floor-only={floorOnlyFocus || undefined}
+    tabIndex={floorOnlyFocus ? -1 : undefined} aria-describedby={floorOnlyFocus ? "draft-selection" : undefined}>Floor</h3>;
   const floor = <ol className="floor" aria-label="Floor penalties">{floorCosts.map((cost, index) => {
       const preview = previewMarker && index === player.floor.length;
       const tile = preview ? "first" : player.floor[index];
