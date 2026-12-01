@@ -74,6 +74,21 @@ onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', 
   await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
 });
 onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, p => textVisible(p, 'Couldn’t update the lobby. Refresh to try again.'));
+async function openMyGames(p) {
+  await p.getByRole('link', {name:'My Games', exact:true}).click();
+  await p.waitForURL(url => url.pathname === '/my-games');
+  await heading(p, 'My Games');
+  await p.getByRole('list', {name:'Completed matches'}).getByRole('listitem').nth(2).waitFor();
+}
+add('my-games', 'Guest history with matches and stats', 'My Games', 5, '/', {myGames:true}, openMyGames);
+add('my-games-replay', 'Archived 7 × 7 match replay', 'My Games', 7, '/', {myGames:true}, async p => {
+  await openMyGames(p);
+  await p.getByLabel('Board size', {exact:true}).selectOption('7');
+  await p.getByRole('link', {name:'Replay match', exact:true}).click();
+  await p.waitForURL(url => /^\/my-games\/[^/]+\/replay$/.test(url.pathname));
+  await heading(p, 'Match replay');
+  await visible(p, '[data-history-board][data-variant="7"][data-history-kind="opening"]');
+});
 for (const [id, title, stage] of [
   ['learn-factory', 'First guided factory draft', 'factory'],
   ['learn-choice', 'Two legal pattern lines', 'choose'],

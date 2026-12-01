@@ -102,7 +102,7 @@ func (a *app) saveRoom(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	cookie, hash := a.newGuestCookie()
-	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires}
+	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires, HistoryHash: a.historyHash(r)}
 	var room database.Room
 	var newSession bool
 	var err error

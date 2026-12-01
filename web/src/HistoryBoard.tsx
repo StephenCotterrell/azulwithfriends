@@ -10,8 +10,7 @@ type ViewerProps = {
   names: [string, string];
   initialIndex: number;
   full: boolean;
-  onBack: () => void;
-};
+} & ({ onBack: () => void; backLink?: never } | { backLink: { href: string; label: string }; onBack?: never });
 
 const floorCosts = [1, 1, 2, 2, 2, 3, 3];
 
@@ -124,7 +123,7 @@ function BoardNote({ event, seat, previous }: { event: HistoryEvent; seat: numbe
   </div> : null;
 }
 
-function RecordedPosition({ history, names, initialIndex, full, onBack }: ViewerProps) {
+function RecordedPosition({ history, names, initialIndex, full, onBack, backLink }: ViewerProps) {
   const [position, setPosition] = useState(initialIndex);
   const [chosenSeat, setChosenSeat] = useState<number | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -135,7 +134,10 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   const previous = list[index - 1]?.table;
   const last = list.at(-1)?.table;
   const title = full ? "Match replay" : "Board snapshot";
-  const back = <button type="button" className="history-board-back" data-history-back onClick={onBack}><TableIcon name="back" />{full ? "Final scores" : "Move history"}</button>;
+  const Title = backLink ? "h1" : "h2";
+  const back = backLink ?
+    <a className="history-board-back" href={backLink.href}><TableIcon name="back" />{backLink.label}</a> :
+    <button type="button" className="history-board-back" data-history-back onClick={onBack}><TableIcon name="back" />{full ? "Final scores" : "Move history"}</button>;
   if (!event) return <section className="history-board-view" data-history-board>{back}<p>No positions have been recorded.</p></section>;
 
   const table = event.table;
@@ -156,7 +158,7 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   return <section className="history-board-view" data-history-board data-variant={experimental ? palette.length : undefined} data-history-index={index} data-history-kind={event.kind} aria-labelledby={titleId}>
     <nav className="history-board-nav" aria-label="Match review">{back}<span>Read-only</span></nav>
     <div className="history-board-scroll" tabIndex={0} ref={viewport} role="region" aria-label="Recorded position">
-      <header className="history-board-title"><h2 id={titleId}>{title}</h2><p>{last?.timedOutSeat ? `${names[last.winners[0] - 1]} won on time` : last?.finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p></header>
+      <header className="history-board-title"><Title id={titleId}>{title}</Title><p>{last?.timedOutSeat ? `${names[last.winners[0] - 1]} won on time` : last?.finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p></header>
       {!history.complete && event.kind !== "baseline" && <p className="history-partial">Only recorded moves are numbered.</p>}
       <div className="history-draft-caption">{description.color && <span className="history-draft-tile"><Ceramic color={description.color} /></span>}
         <div><p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>

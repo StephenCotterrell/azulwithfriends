@@ -132,6 +132,7 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
     <div className="actions">
       {rematch && <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>}
       <a href={isExperimentalVariant(game.variant) ? "/experimental" : "/"}>Create another room</a>
+      <a href="/my-games">My Games</a>
     </div>
   </section>;
 }

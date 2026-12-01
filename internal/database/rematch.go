@@ -104,8 +104,8 @@ func createHumanRematch(ctx context.Context, tx pgx.Tx, previous Room) (string, 
 		return "", err
 	}
 	seats, err := tx.Exec(ctx, `
-		INSERT INTO room_seats (room_id, number, player_id)
-		SELECT $1, number, player_id FROM room_seats WHERE room_id = $2 AND NOT is_bot`, room.ID, previous.ID)
+		INSERT INTO room_seats (room_id, number, player_id, history_guest_id)
+		SELECT $1, number, player_id, history_guest_id FROM room_seats WHERE room_id = $2 AND NOT is_bot`, room.ID, previous.ID)
 	if err != nil {
 		return "", err
 	}

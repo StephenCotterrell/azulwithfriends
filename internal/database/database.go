@@ -52,6 +52,9 @@ var botUndoMigration string
 //go:embed migrations/014_chess_clock.sql
 var chessClockMigration string
 
+//go:embed migrations/015_my_games.sql
+var myGamesMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -100,6 +103,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{12, turnAlertMigration},
 		{13, botUndoMigration},
 		{14, chessClockMigration},
+		{15, myGamesMigration},
 	} {
 		var applied bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
@@ -128,6 +132,9 @@ func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		LEFT JOIN turn_subscriptions sub ON sub.session_hash = s.token_hash
 		LEFT JOIN room_history h ON h.room_id = r.id
 		LEFT JOIN room_rematches proposal ON proposal.room_id = r.id
+		LEFT JOIN history_guests guest ON guest.id = seat.history_guest_id
+		LEFT JOIN my_game_guest_links guest_game ON guest_game.guest_id = guest.id
+		LEFT JOIN my_games played ON played.match_id = guest_game.match_id
 		LIMIT 0`)
 	return err
 }

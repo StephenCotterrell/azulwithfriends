@@ -85,6 +85,14 @@ func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	if s.state == nil {
 		return MatchHistory{}, ErrNotStarted
 	}
+	history, err := readMatchHistory(ctx, tx, s)
+	if err != nil {
+		return MatchHistory{}, err
+	}
+	return history, tx.Commit(ctx)
+}
+
+func readMatchHistory(ctx context.Context, tx pgx.Tx, s roomSnapshot) (MatchHistory, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT revision, events FROM room_history
 		WHERE room_id = $1 AND revision > $2 AND revision <= $3 ORDER BY revision`,
@@ -114,5 +122,5 @@ func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 		history.Complete = false
 		history.Events = append(history.Events, game.HistoryEvent{Kind: "baseline", Table: s.state.PublicTable()})
 	}
-	return history, tx.Commit(ctx)
+	return history, nil
 }
