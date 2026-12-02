@@ -11,8 +11,9 @@ const tile = 'button.tile-group[data-source]:not([tabindex="-1"])';
 const postsMove = request => request.method() === 'POST' && request.url().endsWith('/moves');
 const slot = (source, index) => `${tile}[data-source="${source}"][data-draft-slot="${index}"]`;
 
-async function placeWithPointer(page) {
-  await page.locator(`${tile}[data-source="1"]:enabled`).first().click();
+async function placeWithPointer(page, source) {
+  const sourceFilter = source === undefined ? '' : `[data-source="${source}"]`;
+  await page.locator(`${tile}${sourceFilter}:enabled`).first().click();
   const result = page.waitForResponse(response => postsMove(response.request()));
   await page.locator('.own button[data-row="1"]:enabled').click();
   const response = await result;
@@ -34,10 +35,17 @@ async function openPrivateRoom(host, guest) {
   return seat === 1 ? [host, guest] : [guest, host];
 }
 
-async function enableKeyboard(viewer, motion) {
+async function openRoomSettings(viewer) {
   await viewer.getByRole('button', { name: 'More', exact: true }).click();
   await viewer.getByRole('button', { name: 'Room settings', exact: true }).click();
   const animations = viewer.getByRole('switch', { name: 'Tile animations', exact: true });
+  const description = await animations.evaluate(button => document.getElementById(button.getAttribute('aria-describedby'))?.textContent);
+  assert.equal(description, 'Animate live opponent drafts when you play another person.');
+  return animations;
+}
+
+async function enableKeyboard(viewer, motion) {
+  const animations = await openRoomSettings(viewer);
   const keys = viewer.getByRole('switch', { name: 'Keyboard shortcuts', exact: true });
   assert.equal(await keys.getAttribute('aria-checked'), 'false');
   assert.equal(await animations.getAttribute('aria-checked'), 'true');
@@ -129,7 +137,7 @@ async function checkReply(browser, direction, motion) {
       if (postsMove(request)) requests.push(request.postDataJSON());
     });
 
-    const incoming = await placeWithPointer(actor);
+    const incoming = await placeWithPointer(actor, 1);
     assert.equal(incoming.revision, expected.revision);
     await viewer.waitForFunction(() => window.keyboardMotionProbe.start);
     const saved = viewer.waitForResponse(response => postsMove(response.request()), { timeout: 5000 });
@@ -166,11 +174,45 @@ async function checkReply(browser, direction, motion) {
   }
 }
 
+async function checkBeginner(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' });
+  try {
+    await page.goto(base.href);
+    await page.getByRole('button', { name: /Play the computer/ }).click();
+    await page.getByRole('button', { name: 'Start against Beginner', exact: true }).click();
+    const animations = await openRoomSettings(page);
+    assert.equal(await animations.getAttribute('aria-checked'), 'true');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+    const revision = Number(await page.locator(table).getAttribute('data-game-revision'));
+    await page.locator(table).evaluate(node => {
+      window.beginnerFlightCount = 0;
+      new MutationObserver(records => {
+        for (const { addedNodes } of records) {
+          for (const child of addedNodes) {
+            if (child instanceof HTMLElement && child.matches('.opponent-draft-flight')) window.beginnerFlightCount++;
+          }
+        }
+      }).observe(node, { childList: true });
+    });
+    const reply = await placeWithPointer(page);
+    assert.equal(reply.revision, revision + 2);
+    assert.equal(reply.lastMove.seat, 2);
+    await page.locator(`${table}[data-game-revision="${reply.revision}"]`).waitFor();
+    assert.equal(await page.locator('.turn[role=status]').innerText(), 'Your turn');
+    assert.equal(await page.evaluate(() => window.beginnerFlightCount), 0);
+    console.log(`PASS Beginner. The combined draft and bot reply advanced revision ${revision} → ${reply.revision} with no flight.`);
+  } finally {
+    await page.close();
+  }
+}
+
 for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['chromium']) {
   const browser = await engines[engine].launch(engine === 'chromium' && process.env.CHROMIUM_EXECUTABLE ?
     { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
   try {
     console.log(engine, browser.version());
+    await checkBeginner(browser);
     for (const [direction, motion] of [['ArrowLeft', 'on'], ['h', 'on'], ['ArrowLeft', 'off'], ['h', 'reduced']]) {
       await checkReply(browser, direction, motion);
     }

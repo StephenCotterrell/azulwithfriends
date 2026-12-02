@@ -534,7 +534,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
           {undoMode && undoMode !== "off" && <p className="hint">Undo · {botUndoModes[undoMode]}</p>}
-          <TableSwitch id="tile-animations-detail" label="Tile animations" description="Animate your opponent’s drafts."
+          <TableSwitch id="tile-animations-detail" label="Tile animations" description="Animate live opponent drafts when you play another person."
             enabled={tileAnimations} onChange={setTileAnimations} />
           {!bot && <InviteLink url={roomLink} variant={variant} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
