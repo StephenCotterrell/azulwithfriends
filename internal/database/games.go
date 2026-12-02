@@ -261,7 +261,9 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 	if err := tx.Commit(ctx); err != nil {
 		return Room{}, err
 	}
-	return snapshot.publicRoom(), nil
+	room := snapshot.publicRoom()
+	room.DraftMotion = history.draftMotion(previousRevision, room.Game)
+	return room, nil
 }
 
 func (s roomSnapshot) saveGameState(ctx context.Context, tx pgx.Tx) error {

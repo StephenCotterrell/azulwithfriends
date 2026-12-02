@@ -48,6 +48,7 @@ func TestUnlimitedBotUndoRestoresPrivateStateAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded, err := database.GetRoom(ctx, pool, opening.Slug, host.NewHash)
+	afterSecond.DraftMotion = nil
 	if err != nil || !reflect.DeepEqual(reloaded, afterSecond) {
 		t.Fatalf("reloading should retain the undo checkpoint: %v", err)
 	}
@@ -116,7 +117,7 @@ func TestOnceBotUndoResetsAtRoundBoundaryAndKeepsPolicyForRematch(t *testing.T) 
 	}
 	draft()
 	room, err = database.UndoMove(ctx, pool, waiting.Slug, host.NewHash, room.Game.Revision)
-	if err != nil || room.Game.CanUndo {
+	if err != nil || room.Game.CanUndo || room.DraftMotion != nil {
 		t.Fatalf("first undo should consume the round's allowance: %v", err)
 	}
 	draft()
@@ -161,14 +162,14 @@ func TestOnceBotUndoResetsAtRoundBoundaryAndKeepsPolicyForRematch(t *testing.T) 
 		t.Fatal(err)
 	}
 	finished, err := database.PlayMove(ctx, pool, room.Slug, host.NewHash, room.Game.Revision, game.Move{Source: 0, Color: "blue", Row: 1})
-	if err != nil || !finished.Game.Finished || finished.Game.CanUndo {
+	if err != nil || !finished.Game.Finished || finished.Game.CanUndo || finished.DraftMotion != nil {
 		t.Fatalf("undo must be unavailable after the final score: %v", err)
 	}
 	if _, err := database.UndoMove(ctx, pool, room.Slug, host.NewHash, finished.Game.Revision); !errors.Is(err, database.ErrUndoUnavailable) {
 		t.Fatalf("finished game accepted undo: %v", err)
 	}
 	rematched, err := database.RematchGame(ctx, pool, room.Slug, host.NewHash, finished.Game.Revision)
-	if err != nil || rematched.Game.UndoMode != database.UndoOnce || rematched.Game.CanUndo || rematched.Game.Round != 1 {
+	if err != nil || rematched.Game.UndoMode != database.UndoOnce || rematched.Game.CanUndo || rematched.Game.Round != 1 || rematched.DraftMotion != nil {
 		t.Fatalf("rematch should retain the policy with no prior checkpoint: %v", err)
 	}
 }

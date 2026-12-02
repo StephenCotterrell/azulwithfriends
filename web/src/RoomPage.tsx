@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
 import { BotUndoPicker } from "./BotUndoPicker";
 import { TurnAlerts } from "./TurnAlerts";
 import { ClockSummary } from "./ChessClock";
@@ -236,9 +236,9 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
-  const [{ room, liveRoomUpdate }, setRoomSnapshot] = useState<{ room: Room | null; liveRoomUpdate: boolean }>(
-    { room: null, liveRoomUpdate: false },
-  );
+  const [{ room, liveRoomUpdate, draftMotion }, setRoomSnapshot] = useState<{
+    room: Room | null; liveRoomUpdate: boolean; draftMotion?: DraftMotion;
+  }>({ room: null, liveRoomUpdate: false });
   const waitingForClock = Boolean(room?.clockRules && !room.game);
   const hasClock = Boolean(room?.game?.clock);
   const wasWaitingForClock = useRef(false);
@@ -293,6 +293,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const triedInvite = useRef(false);
   const currentRead = useRef<AbortController | null>(null);
   const interruptedRead = useRef(true);
+  const motionEpoch = useRef(0);
   const uncertainWrite = useRef<RoomAction | null>(null);
   const [revision, setRevision] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -305,6 +306,19 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     refresh();
   }
   const joinFromInvite = useEffectEvent(() => { void act({ name: "join" }); });
+
+  useEffect(() => {
+    // The room's polling effect is suspended while a move is in flight.
+    // Record interruptions even when waiting on that move's response.
+    const controller = new AbortController();
+    const { signal } = controller;
+    const interrupt = () => { motionEpoch.current++; };
+    document.addEventListener("visibilitychange", interrupt, { signal });
+    window.addEventListener("pagehide", interrupt, { signal });
+    window.addEventListener("offline", interrupt, { signal });
+    window.addEventListener("online", interrupt, { signal });
+    return () => controller.abort();
+  }, []);
 
   const slug = room?.slug;
   const ownedSoloId = !embedded && room?.game && room.yourSeat === 1 && room.seats[1]?.isBot ? room.id : null;
@@ -451,6 +465,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     const boardAction = action.name === "moves" || action.name === "undo" || action.name === "rematch";
     if ((boardAction || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
     const renameAtStart = lastRename.current;
+    const epochAtStart = motionEpoch.current;
     writing.current = true;
     currentRead.current?.abort();
     setPending(action);
@@ -473,6 +488,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       setRoomSnapshot({
         room: renamed && renamed !== renameAtStart ? withOwnName(updated, renamed.displayName) : updated,
         liveRoomUpdate: false,
+        draftMotion: action.name === "moves" && epochAtStart === motionEpoch.current && roomPageVisible() &&
+          updated.draftMotion?.fromRevision === action.body.revision ? updated.draftMotion : undefined,
       });
       setReadError("");
     } catch (cause) {
@@ -534,7 +551,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
           {undoMode && undoMode !== "off" && <p className="hint">Undo · {botUndoModes[undoMode]}</p>}
-          <TableSwitch id="tile-animations-detail" label="Tile animations" description="Animate your opponent’s drafts."
+          <TableSwitch id="tile-animations-detail" label="Tile animations" description="Animate drafts during live play."
             enabled={tileAnimations} onChange={setTileAnimations} />
           {!bot && <InviteLink url={roomLink} variant={variant} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
@@ -565,6 +582,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       {room?.game ? <>
         <GameTable key={room.id} room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
           draftHints={draftHints} keyboardShortcuts={keyboardShortcuts} tileAnimations={tileAnimations} liveRoomUpdate={liveRoomUpdate}
+          draftMotion={draftMotion}
           onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
           onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
           rematch={finishedBotGame ? {

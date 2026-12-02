@@ -131,7 +131,11 @@ func TestGameThroughHTTP(t *testing.T) {
 		if reply.Code == http.StatusConflict {
 			conflicts++
 		} else {
-			position = readGameRoom(t, reply).Game
+			accepted := readGameRoom(t, reply)
+			if motion := accepted.DraftMotion; motion == nil || motion.FromRevision != 1 || motion.Intermediate == nil || len(motion.Intermediate) != 0 {
+				t.Fatalf("direct draft has incorrect presentation metadata: %+v", motion)
+			}
+			position = accepted.Game
 			applied++
 		}
 	}
@@ -141,7 +145,7 @@ func TestGameThroughHTTP(t *testing.T) {
 	if got := sendRequest(handler, "POST", url+"/start", "{}", players[1]); got.Code != http.StatusForbidden {
 		t.Fatalf("non-host start during play: %d", got.Code)
 	}
-	if got := readGameRoom(t, sendRequest(handler, "POST", url+"/start", "{}", host)); !reflect.DeepEqual(got.Game, position) {
+	if got := readGameRoom(t, sendRequest(handler, "POST", url+"/start", "{}", host)); got.DraftMotion != nil || !reflect.DeepEqual(got.Game, position) {
 		t.Fatal("a repeated host start reset a game in progress")
 	}
 	pool.Close()
