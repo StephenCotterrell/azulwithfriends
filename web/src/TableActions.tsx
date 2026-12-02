@@ -39,6 +39,10 @@ export function useKeyboardShortcuts() {
   return useTablePreference("azul.keyboardShortcuts.v1", false);
 }
 
+export function useTileAnimations() {
+  return useTablePreference("azul.tileAnimations.v1", true);
+}
+
 export function KeyboardShortcutGuide({ size }: { size: number }) {
   return <>
     On your turn, press <kbd>0</kbd> for center or <kbd>1</kbd>–<kbd>{size}</kbd> for a factory.
