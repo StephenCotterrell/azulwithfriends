@@ -1,0 +1,28 @@
+.opponent-draft-flight {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.opponent-draft-tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
+.opponent-draft-tile > .ceramic {
+  display: grid;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-draft-arriving] { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opponent-draft-flight { display: none; }
+}

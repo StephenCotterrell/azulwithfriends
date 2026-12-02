@@ -11,7 +11,7 @@ import { forgetRecoveredAttempt } from "./soloAttempt";
 import { rememberGame } from "./recentGame";
 import { GameTable, PlayGuide } from "./GameTable";
 import { ThemeToggle } from "./ThemeToggle";
-import { KeyboardShortcutGuide, TableActions, TableIcon, TableSwitch, useDraftHints, useKeyboardShortcuts } from "./TableActions";
+import { KeyboardShortcutGuide, TableActions, TableIcon, TableSwitch, useDraftHints, useKeyboardShortcuts, useTileAnimations } from "./TableActions";
 
 function withOwnName(room: Room, displayName: string): Room {
   return { ...room, seats: room.seats.map(seat =>
@@ -236,7 +236,9 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
-  const [room, setRoom] = useState<Room | null>(null);
+  const [{ room, liveRoomUpdate }, setRoomSnapshot] = useState<{ room: Room | null; liveRoomUpdate: boolean }>(
+    { room: null, liveRoomUpdate: false },
+  );
   const waitingForClock = Boolean(room?.clockRules && !room.game);
   const hasClock = Boolean(room?.game?.clock);
   const wasWaitingForClock = useRef(false);
@@ -256,6 +258,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const [menuOpen, setMenuOpen] = useState(false);
   const [draftHints, setDraftHints] = useDraftHints();
   const [keyboardShortcuts, setKeyboardShortcuts] = useKeyboardShortcuts();
+  const [tileAnimations, setTileAnimations] = useTileAnimations();
   const more = useRef<HTMLButtonElement>(null);
   const focusDraftAfterSettings = useRef(false);
   const [checkingMove, setCheckingMove] = useState(false);
@@ -289,6 +292,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const writing = useRef(false);
   const triedInvite = useRef(false);
   const currentRead = useRef<AbortController | null>(null);
+  const interruptedRead = useRef(true);
   const uncertainWrite = useRef<RoomAction | null>(null);
   const [revision, setRevision] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -297,7 +301,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   function nameSaved(displayName: string) {
     lastRename.current = { displayName };
     currentRead.current?.abort();
-    setRoom(current => current && withOwnName(current, displayName));
+    setRoomSnapshot(current => current.room ? { room: withOwnName(current.room, displayName), liveRoomUpdate: false } : current);
     refresh();
   }
   const joinFromInvite = useEffectEvent(() => { void act({ name: "join" }); });
@@ -342,6 +346,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     const idlePollMs = 7000;
     function waitWhileHidden() {
       if (roomPageVisible()) return false;
+      interruptedRead.current = true;
       timer = window.setTimeout(resume, idlePollMs);
       return true;
     }
@@ -354,7 +359,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         const lookup = uncertain?.name === "close" ? uncertain.roomPath : path;
         const snapshot = await requestJSON<Room>(lookup, { signal: request.signal });
         if (request.signal.aborted || waitWhileHidden()) return;
-        setRoom(snapshot);
+        setRoomSnapshot({ room: snapshot, liveRoomUpdate: !interruptedRead.current && !uncertain });
+        interruptedRead.current = false;
         setReadError("");
         if (uncertain) {
           const confirmed = roomReflectsAction(snapshot, uncertain);
@@ -394,12 +400,13 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         timer = window.setTimeout(read, delay);
       } catch (cause) {
         if (request.signal.aborted) return;
+        interruptedRead.current = true;
         if (cause instanceof APIError && cause.status === 404) {
           if (uncertainWrite.current?.name === "close") {
             window.location.replace(sectionHome);
             return;
           }
-          setRoom(null);
+          setRoomSnapshot({ room: null, liveRoomUpdate: false });
           setMissing(true);
         } else {
           setReadError("Connection interrupted. Reconnecting to the room…");
@@ -409,7 +416,12 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         if (!request.signal.aborted) setManualRetry(false);
       }
     }
-    function resume() {
+    function interrupt() {
+      interruptedRead.current = true;
+    }
+    function resume(event?: Event) {
+      // Returning to the page or network catches the board up without replaying a draft.
+      if (event && event.type !== "focus") interrupt();
       stop();
       if (waitWhileHidden()) return;
       deadline = Date.now() + 5 * 60 * 1000;
@@ -422,6 +434,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
     window.addEventListener("focus", resume);
     window.addEventListener("pageshow", resume);
     window.addEventListener("online", resume);
+    window.addEventListener("offline", interrupt);
     return () => {
       stop();
       document.removeEventListener("visibilitychange", resume);
@@ -429,6 +442,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       window.removeEventListener("focus", resume);
       window.removeEventListener("pageshow", resume);
       window.removeEventListener("online", resume);
+      window.removeEventListener("offline", interrupt);
     };
   }, [path, embedded, resumeOnly, pending, missing, revision, sectionHome]);
 
@@ -456,7 +470,10 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
       // A concurrent room action may have taken its snapshot before the rename.
       const renamed = lastRename.current;
-      setRoom(renamed && renamed !== renameAtStart ? withOwnName(updated, renamed.displayName) : updated);
+      setRoomSnapshot({
+        room: renamed && renamed !== renameAtStart ? withOwnName(updated, renamed.displayName) : updated,
+        liveRoomUpdate: false,
+      });
       setReadError("");
     } catch (cause) {
       if (action.name === "join" && cause instanceof APIError && cause.status === 409) {
@@ -517,6 +534,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
           {undoMode && undoMode !== "off" && <p className="hint">Undo · {botUndoModes[undoMode]}</p>}
+          <TableSwitch id="tile-animations-detail" label="Tile animations" description="Animate your opponent’s drafts."
+            enabled={tileAnimations} onChange={setTileAnimations} />
           {!bot && <InviteLink url={roomLink} variant={variant} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
           <GuestPanel onSaved={nameSaved} />
@@ -545,7 +564,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       </aside> : <div className="read-error"><p role="alert">{readError}</p><button className="secondary" type="button" onClick={refresh}>Refresh room</button></div>)}
       {room?.game ? <>
         <GameTable key={room.id} room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
-          draftHints={draftHints} keyboardShortcuts={keyboardShortcuts} onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
+          draftHints={draftHints} keyboardShortcuts={keyboardShortcuts} tileAnimations={tileAnimations} liveRoomUpdate={liveRoomUpdate}
+          onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
           onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
           rematch={finishedBotGame ? {
             pending: pending?.name === "rematch",
