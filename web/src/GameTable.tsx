@@ -254,8 +254,9 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     focusControl(destination, true);
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!keyboardShortcuts || !active) return;
+    // The first key can arrive as soon as the next turn's controls are enabled.
     const handleKey = (event: KeyboardEvent) => handleShortcut(event);
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
