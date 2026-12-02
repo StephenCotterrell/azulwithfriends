@@ -245,7 +245,7 @@ func runClockRace(t *testing.T, draftHoldsRoom bool) {
 		if resulting.Finished || resulting.TimedOutSeat != 0 || resulting.LastMove == nil || resulting.LastMove.Seat != mover {
 			t.Fatalf("on-time draft lost the race: finished %t, timeout %d, last move %+v", resulting.Finished, resulting.TimedOutSeat, resulting.LastMove)
 		}
-	} else if !resulting.Finished || resulting.TimedOutSeat != mover || resulting.LastMove != nil {
+	} else if !resulting.Finished || resulting.TimedOutSeat != mover || resulting.LastMove != nil || reply.room.DraftMotion != nil {
 		t.Fatalf("late draft applied: finished %t, timeout %d, last move %+v", resulting.Finished, resulting.TimedOutSeat, resulting.LastMove)
 	}
 	if n, err := database.ExpireDueClocks(ctx, pool, 10); err != nil || n != 0 {

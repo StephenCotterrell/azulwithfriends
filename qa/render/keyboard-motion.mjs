@@ -79,6 +79,8 @@ async function prepareReply(viewer) {
       probe.start = {
         turn: table.querySelector('.turn[role=status]').textContent.trim(),
         flight: Boolean(flight),
+        seat: Number(flight?.dataset.seat),
+        stepRevision: Number(flight?.dataset.revision),
         decorative: flight?.inert && flight.getAttribute('aria-hidden') === 'true',
         durations: flight ? [...new Set(flight.getAnimations({ subtree: true }).map(animation =>
           animation.effect.getTiming().duration))] : [],
@@ -141,7 +143,13 @@ async function checkReply(browser, direction, motion) {
     const reply = (await response.json()).game;
     assert.equal(reply.revision, incoming.revision + 1);
     await viewer.locator(`${table}[data-game-revision="${reply.revision}"]`).waitFor();
-    assert.equal(await viewer.locator(layer).count(), 0);
+    const remaining = await viewer.locator(layer).evaluateAll(layers =>
+      layers.map(node => [Number(node.dataset.revision), Number(node.dataset.seat)]));
+    // The accepted reply clears the paused incoming layer. The responding
+    // player's own flight can now occupy the layer at the new revision.
+    assert.ok(remaining.length <= 1 && remaining.every(([stepRevision, seat]) =>
+      stepRevision === reply.revision && seat === incoming.turn));
+    await viewer.locator(layer).waitFor({ state: 'detached' });
     assert.equal(await viewer.locator('[data-draft-arriving]').count(), 0);
 
     const { start, presses, placement, removedAtRevision } = await viewer.evaluate(() => window.keyboardMotionProbe);
@@ -149,7 +157,13 @@ async function checkReply(browser, direction, motion) {
     assert.equal(start.turn, 'Your turn');
     assert.equal(start.flight, animated);
     assert.deepEqual(start.durations, animated ? [310] : []);
-    if (animated) assert.equal(start.decorative, true);
+    if (animated) {
+      assert.equal(start.decorative, true);
+      assert.equal(start.seat, 3 - incoming.turn);
+      assert.equal(start.stepRevision, incoming.revision);
+    } else {
+      assert.deepEqual(remaining, []);
+    }
     assert.equal(removedAtRevision, animated ? reply.revision : null);
     assert.deepEqual(presses.map(event => [event.key, event.source, event.slot, event.row]), [
       [direction, '3', expected.fromSlot, undefined],

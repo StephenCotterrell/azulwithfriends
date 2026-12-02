@@ -91,6 +91,7 @@ export type Room = {
   seats: Seat[];
   yourSeat: number;
   game: Game | null;
+  draftMotion?: DraftMotion;
   clockRules?: ClockRules;
   humanRematch?: HumanRematch;
 };
@@ -159,6 +160,11 @@ export type Game = HistoricalTable & {
   clock?: GameClock;
   undoMode?: BotUndoMode;
   canUndo?: boolean;
+};
+
+export type DraftMotion = {
+  fromRevision: number;
+  intermediate: (HistoricalTable & { matchId: string; revision: number })[];
 };
 
 export type HistoryEvent = {

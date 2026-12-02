@@ -83,4 +83,7 @@ func TestBotClosesOneRoundAndStartsTheNext(t *testing.T) {
 	if moved.Seats[1].BotLevel != game.BotCompetitive || board.Revision != 12 || board.Round != 2 || board.Turn != 1 || board.LastMove == nil || board.LastMove.Seat != 2 {
 		t.Fatalf("expected two automatic bot drafts: %+v", board)
 	}
+	if moved.DraftMotion != nil {
+		t.Fatalf("scoring and refill batch should have no draft motion: %+v", moved.DraftMotion)
+	}
 }

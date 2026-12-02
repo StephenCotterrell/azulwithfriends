@@ -64,12 +64,13 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
       const preview = previewMarker && index === player.floor.length;
       const tile = preview ? "first" : player.floor[index];
       const label = tile === "first" ? "first-player marker" : tile ?? "empty";
-      return <li key={index} data-draft-floor={compact ? index : undefined}>
+      return <li key={index} data-draft-floor={index}>
         <span className="sr-only">Floor space {index + 1}, {preview && "preview of "}{label}, minus {cost}</span>
         <Ceramic color={tile} preview={preview} /><span className="floor-cost" aria-hidden="true">{`−${cost}`}</span>
       </li>;
     })}</ol>;
-  return <section className={`player-board${own ? " own" : ""}${compact ? " compact" : ""}`} aria-label={`${name}, seat ${seat}${compact ? ", opponent board" : ""}`}>
+  return <section className={`player-board${own ? " own" : ""}${compact ? " compact" : ""}`} data-draft-seat={seat}
+    aria-label={`${name}, seat ${seat}${compact ? ", opponent board" : ""}`}>
     <header className="board-header">
       <div className="board-player">{compact && <span className="opponent-label">Opponent</span>}
         <h2 title={name}>{name} {own && !guideId && <small>You</small>}</h2>
@@ -106,7 +107,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
         });
         const wall = player.wall[index];
         return <div key={row} className="board-row">
-          {own ? <button type="button" className="pattern-row" data-row={row} data-legal={enabled ? "yes" : undefined}
+          {own ? <button type="button" className="pattern-row" data-row={row} data-draft-pattern={row} data-legal={enabled ? "yes" : undefined}
             data-tutorial-target={guideId && enabled ? true : undefined} disabled={!enabled || busy}
             aria-label={enabled ? `Place on pattern line ${row}, ${line.count} of ${row} filled${floorLabel ? `, ${floorLabel}` : ""}` : description + (blocked ? `, unavailable, ${blocked}` : "")}
             aria-describedby={enabled ? guideId ?? "draft-selection" : undefined} onClick={event => onPlace(row, event.detail)}>

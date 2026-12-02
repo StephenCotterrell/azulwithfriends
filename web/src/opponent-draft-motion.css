@@ -6,6 +6,16 @@
   pointer-events: none;
 }
 
+.match-layout .supply[data-draft-stage] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  margin: 0;
+  box-sizing: border-box;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .opponent-draft-tile {
   position: absolute;
   top: 0;
@@ -24,5 +34,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .opponent-draft-flight { display: none; }
+  .opponent-draft-flight, .match-layout .supply[data-draft-stage] { display: none; }
 }

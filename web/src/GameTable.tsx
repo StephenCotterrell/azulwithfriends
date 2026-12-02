@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { colorsForVariant, isExperimentalVariant, seatName, type Color, type Game, type Move, type Room } from "./api";
+import { colorsForVariant, isExperimentalVariant, seatName, type Color, type DraftMotion, type Game, type Move, type Room } from "./api";
 import { Ceramic } from "./Ceramic";
 import { MatchClocks } from "./ChessClock";
-import { floorCosts, placementPrompt, PlayerBoard, sourceName, SupplyTiles, type TileGroup } from "./TableBoard";
+import { floorCosts, placementPrompt, PlayerBoard, sourceName, SupplyTiles, type TileGroup, type TileSupply } from "./TableBoard";
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
 import { ScoreHistory } from "./ScoreHistory";
 import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
@@ -120,11 +120,13 @@ function PickSummary({ count, color, source, markerNote }: {
   </div>;
 }
 
-function Supply({ game, palette, active, selected, onPick, showHint, showFactoryKeys, markerNote, onChange }: {
+function Supply({ game, palette, active, selected, onPick, showHint, showFactoryKeys, markerNote, onChange, staged }: {
   showHint: boolean; showFactoryKeys: boolean; markerNote: string; onChange: (keyboard: boolean) => void;
-  game: Game; palette: readonly Color[]; active: boolean; selected: Pick | null; onPick: (pick: Pick, button: HTMLButtonElement) => void;
+  game: TileSupply & { matchId?: string; revision: number }; palette: readonly Color[];
+  active: boolean; selected: Pick | null; staged?: boolean; onPick: (pick: Pick, button: HTMLButtonElement) => void;
 }) {
-  return <section className="supply" aria-label="Drafting area">
+  return <section className="supply" aria-label={staged ? undefined : "Drafting area"}
+    data-draft-stage={staged || undefined} aria-hidden={staged || undefined} inert={staged || undefined}>
     <div className={`supply-bar ${selected ? "supply-summary" : showHint ? "supply-hint" : "supply-title"}`}>
       <div className="supply-copy">
         {/* Size the shared track to the longest draft label at the player's text size. */}
@@ -202,14 +204,16 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
   </section>;
 }
 
-export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, tileAnimations, liveRoomUpdate, onMove, onUndo, onRefresh, rematch, humanRematch }: {
+export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, tileAnimations, liveRoomUpdate, draftMotion, onMove, onUndo, onRefresh, rematch, humanRematch }: {
   room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean;
-  keyboardShortcuts: boolean; tileAnimations: boolean; liveRoomUpdate: boolean;
+  keyboardShortcuts: boolean; tileAnimations: boolean; liveRoomUpdate: boolean; draftMotion?: DraftMotion;
   onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
   const reader = reviewOpen ? "review" : game.finished ? "results" : "closed";
+  const animateDrafts = tileAnimations && !networkPaused && !reviewOpen && (!busy || savingMove);
+  const intermediate = animateDrafts && !game.finished ? draftMotion?.intermediate[0] : undefined;
   const { history, error, retry } = useMatchHistory(room.id, game.matchId, game.revision, reader, onRefresh);
   const resultHistory = history?.revision === game.revision ? history : null;
   const [pick, setPick] = useState<Pick | null>(null);
@@ -423,6 +427,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
             sourceButton.current = button;
             setPick(nextPick);
           }} />}
+        {intermediate && <Supply game={intermediate} palette={palette} active={false} selected={null} showHint={false}
+          showFactoryKeys={keyboardShortcuts} markerNote="" onChange={() => {}} onPick={() => {}} staged />}
         {game.finished && lastDraft}
         <div className="boards">{(game.finished ? [room.yourSeat, 3 - room.yourSeat] : [room.yourSeat]).map(seat => renderBoard(seat))}</div>
       </div>
@@ -432,7 +438,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       returnLabel={game.finished ? "Return to final scores" : yourTurn ? "Return to draft" : "Return to table"}
       interrupted={networkPaused} onClose={() => setReview(null)} />}
     <OpponentDraftMotion table={table} game={game} yourSeat={room.yourSeat} liveRoomUpdate={liveRoomUpdate}
-      enabled={tileAnimations && !networkPaused && !reviewOpen} />
+      acceptedDraft={draftMotion} enabled={animateDrafts} />
   </div>;
 }
 

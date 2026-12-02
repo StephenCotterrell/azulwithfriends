@@ -39,7 +39,7 @@ func TestGuestStartsPrivateSoloGame(t *testing.T) {
 		!room.Seats[1].IsBot || room.Seats[1].BotLevel != game.BotIntermediate {
 		t.Fatalf("unexpected solo room: %+v", room)
 	}
-	if room.Game == nil || room.Game.Round != 1 || room.Game.Turn != 1 || room.Game.Finished || len(room.Game.LegalMoves) == 0 {
+	if room.Game == nil || room.Game.Round != 1 || room.Game.Turn != 1 || room.Game.Finished || len(room.Game.LegalMoves) == 0 || room.DraftMotion != nil {
 		t.Fatalf("solo game is not ready for the host: %+v", room.Game)
 	}
 	if location := created.Header().Get("Location"); location != "/room/"+room.Slug {
@@ -58,10 +58,28 @@ func TestGuestStartsPrivateSoloGame(t *testing.T) {
 	if got := readGameRoom(t, sendRequest(handler, "GET", url, "", nil)); got.YourSeat != 0 || got.Game != nil {
 		t.Fatal("anonymous visitor received the private board")
 	}
-	move := moveBody(t, room.Game.Revision, shortRowMove(room.Game.LegalMoves))
-	played := readGameRoom(t, sendRequest(handler, "POST", url+"/moves", move, host))
-	if played.Game.Revision <= room.Game.Revision || played.Game.LastMove == nil || played.Game.LastMove.Seat != 2 {
+	move := shortRowMove(room.Game.LegalMoves)
+	played := readGameRoom(t, sendRequest(handler, "POST", url+"/moves", moveBody(t, room.Game.Revision, move), host))
+	if played.Game.Revision != room.Game.Revision+2 || played.Game.LastMove == nil || played.Game.LastMove.Seat != 2 {
 		t.Fatal("the bot did not respond to a draft")
+	}
+	motion := played.DraftMotion
+	if motion == nil || motion.FromRevision != room.Game.Revision || len(motion.Intermediate) != 1 {
+		t.Fatalf("solo draft did not report one intermediate position: %+v", motion)
+	}
+	between := motion.Intermediate[0]
+	if between.Revision != room.Game.Revision+1 || between.MatchID != played.Game.MatchID ||
+		between.Round != room.Game.Round || between.Turn != 2 || between.LastMove == nil ||
+		between.LastMove.Seat != 1 || between.LastMove.Move != move {
+		t.Fatalf("intermediate position is not the accepted player draft: %+v", between)
+	}
+	history := getHistory(t, handler, url, host, played.Game)
+	if n := len(history.Events); n < 2 || !reflect.DeepEqual(history.Events[n-2].Table, between.Table) {
+		t.Fatal("intermediate position differs from the recorded draft")
+	}
+	played.DraftMotion = nil
+	if got := readGameRoom(t, sendRequest(handler, "GET", url, "", host)); !reflect.DeepEqual(got, played) {
+		t.Fatal("reloading did not return just the committed room")
 	}
 	// A lost response can be retried with this UUID. Even an older client or a
 	// conflicting selection must get the original personality and latest board.

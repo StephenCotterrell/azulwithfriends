@@ -139,6 +139,7 @@ func TestHostCanPlayABotToCompletion(t *testing.T) {
 		t.Fatalf("stale move applied to the rematch: %d %s", got.Code, got.Body)
 	}
 	advanced := readGameRoom(t, sendRequest(handler, "POST", url+"/moves", moveBody(t, fresh.Revision, openingMove), host))
+	advanced.DraftMotion = nil // Only the draft response includes presentation metadata.
 	if retry := readGameRoom(t, sendRequest(handler, "POST", rematchURL, rematchBody, host)); !reflect.DeepEqual(retry, advanced) {
 		t.Fatal("retry reset the rematch after a draft")
 	}

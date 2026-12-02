@@ -54,6 +54,7 @@ type Room struct {
 	Seats        []Seat        `json:"seats"`
 	YourSeat     int           `json:"yourSeat"`
 	Game         *RoomGame     `json:"game"`
+	DraftMotion  *DraftMotion  `json:"draftMotion,omitempty"`
 	ClockRules   *ClockRules   `json:"clockRules,omitempty"`
 	HumanRematch *HumanRematch `json:"humanRematch,omitempty"`
 }
