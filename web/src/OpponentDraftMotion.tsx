@@ -294,8 +294,9 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       table.append(frame.layer);
       try {
         const duration = 310;
+        // Cubic smoothstep, with progress 3t² − 2t³.
         animations = frame.paths.map(({ piece, keyframes }) => piece.animate(keyframes,
-          { duration, easing: "cubic-bezier(.2, .65, .35, 1)", fill: "both" }));
+          { duration, easing: "cubic-bezier(0.3333333333, 0, 0.6666666667, 1)", fill: "both" }));
         if (startTime !== undefined) for (const animation of animations) animation.startTime = startTime;
         const lead = animations[0];
         void lead.finished.then(() => {
