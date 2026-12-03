@@ -61,9 +61,21 @@ function observePaints() {
       ...table.querySelectorAll(flight + ' [data-draft-resting="factory"]')]);
     const players = [1, 2].map(seat => {
       const board = table.querySelector(`[data-draft-seat="${seat}"]`);
+      const blank = board.querySelector('.ceramic.blank');
+      const blankStyle = blank && getComputedStyle(blank);
+      const slots = nodes => [...nodes].map(tile => {
+        if (!visible(tile)) return 'missing slot';
+        if (tile.classList.contains('blank')) return 'blank';
+        const motif = tile.querySelector('svg');
+        if (motif && visible(motif)) return color(tile);
+        const style = getComputedStyle(tile);
+        if (blankStyle && !['backgroundColor', 'borderTopColor', 'borderTopStyle', 'borderTopWidth']
+          .every(property => style[property] === blankStyle[property])) return 'wrong slot paint';
+        return 'blank';
+      });
       return {
-        lines: [...board.querySelectorAll('[data-draft-pattern]')].map(row => colors(row.querySelectorAll('.ceramic:not(.preview)'))),
-        floor: colors(board.querySelectorAll('[data-draft-floor] > .ceramic:not(.preview)')),
+        lines: [...board.querySelectorAll('[data-draft-pattern]')].map(row => slots(row.querySelectorAll('.ceramic'))),
+        floor: slots(board.querySelectorAll('[data-draft-floor] > .ceramic')),
       };
     });
     return { center: center.sort(), centerSlots: centerSlots(layer), markers: markers.length, factories: factories.sort(), players };
@@ -108,7 +120,8 @@ function expected(table, departing, after = table) {
     markers: Number(table.markerInCenter && departing?.source !== 0),
     factories: table.factories.flatMap((tiles, index) => departing?.source === index + 1 ? [] : tiles).sort(),
     players: table.players.map(player => ({
-      lines: player.lines.map(line => Array(line.count).fill(line.color)), floor: player.floor,
+      lines: player.lines.map((line, i) => [...Array(i + 1 - line.count).fill('blank'), ...Array(line.count).fill(line.color)]),
+      floor: [...player.floor, ...Array(7 - player.floor.length).fill('blank')],
     })),
   };
 }
@@ -130,7 +143,7 @@ function checkPhase(state, before, after) {
   assert.ok(phase.ready && phase.frames > 0);
   assert.equal(phase.duration, 310);
   assert.deepEqual(phase.snapshots.map(JSON.parse), [expected(before, after.lastMove, after)],
-    'new center groups need one visible destination slot while stationary tiles reflect only landed drafts');
+    'each board slot and new center landing stays visible until its tiles arrive');
   return phase;
 }
 
@@ -179,7 +192,7 @@ async function placeWithPointer(page, move) {
 
 async function disableDuringFlight(page) {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const withNewCenterGroup = game => game.legalMoves.find(move => move.source > 0 &&
+  const withNewCenterGroup = game => game.legalMoves.find(move => move.source > 0 && move.row === 0 &&
     game.factories[move.source - 1].some(color => color !== move.color && !game.center.includes(color)));
   const game = await botFirst(page, true, withNewCenterGroup);
   // Let the real write start the flight. Pause it only to synchronize the
@@ -200,6 +213,8 @@ async function disableDuringFlight(page) {
   });
   const after = await placeWithPointer(page, withNewCenterGroup(game));
   await page.locator('[data-draft-resting="centerSlot"]').first().waitFor();
+  assert.deepEqual(await page.evaluate(() => window.draftSurface().players), expected(game).players,
+    'both boards keep all their slots while the floor placement is in flight');
   await settings(page, 'Tile animations', false);
   assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
   await settled(page, after);
@@ -284,7 +299,7 @@ async function coverage(browser) {
     await settings(page, 'Tile animations', true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await botFirst(page, false);
-    console.log(`PASS ${batches} paired drafts, new center slots including a group immediately taken by the bot, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
+    console.log(`PASS ${batches} paired drafts, pattern and floor landing slots, new center slots including a group immediately taken by the bot, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
   } catch (error) {
     const focus = await page.evaluate(() => ({ control: document.activeElement?.getAttribute('aria-label') ||
       document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY }));

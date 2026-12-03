@@ -37,7 +37,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  [data-draft-arriving] { opacity: 0; }
+  /* Board destinations keep their empty slot while the tile is in flight. */
+  .supply [data-draft-arriving], .player-board [data-draft-arriving] > svg { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
