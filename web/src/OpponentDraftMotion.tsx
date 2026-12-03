@@ -119,6 +119,7 @@ function prepareFrame(table: HTMLElement, supply: HTMLElement, live: HTMLElement
   const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
   const paths: FlightFrame["paths"] = [];
   const arriving: HTMLElement[] = [];
+  const centerSlots = new Map<HTMLElement, DOMRect>();
   for (const { transfer, start, ceramic } of sources) {
     const target = (transfer.to.kind === "center" && tileAt(table, live, transfer.to)) || tileAt(table, supply, transfer.to);
     if (!target) return null;
@@ -136,7 +137,11 @@ function prepareFrame(table: HTMLElement, supply: HTMLElement, live: HTMLElement
       end = { x: rect.x + rect.width / 2, y: rect.y, width: rect.width, height: rect.height };
     } else {
       if (!target.classList.contains(transfer.tile)) return null;
-      if (kind !== "center") arriving.push(target);
+      if (transfer.to.kind === "center") {
+        if (!plan.restingCenter.includes(transfer.to.color)) centerSlots.set(target, rect);
+      } else {
+        arriving.push(target);
+      }
     }
 
     const piece = document.createElement("span");
@@ -156,7 +161,22 @@ function prepareFrame(table: HTMLElement, supply: HTMLElement, live: HTMLElement
     ] });
   }
   const frame: FlightFrame = { layer, paths, arriving, centerMasks: [], priorCounts: [] };
-  return prepareCenter(frame, plan, supply, live, game) ? frame : null;
+  if (!prepareCenter(frame, plan, supply, live, game)) return null;
+  if (!centerSlots.size) return frame;
+  // A bot can take a newly arrived group before it ever has a live button.
+  // Use its measured landing space, which compact layouts may already reuse.
+  const occupied = supply === live ? [] : Array.from(live.querySelectorAll<HTMLElement>(
+    '.center-groups :is(button[data-source="0"], .first-marker:not(.draft-sizer)) > .ceramic'
+  )).filter(tile => !frame.centerMasks.includes(tile)).map(tile => tile.getBoundingClientRect());
+  for (const [target, rect] of centerSlots) {
+    if (!live.contains(target) && occupied.some(tile =>
+      rect.left < tile.right && tile.left < rect.right && rect.top < tile.bottom && tile.top < rect.bottom
+    )) continue;
+    const slot = document.createElement("span");
+    slot.className = "ceramic blank";
+    holdAt(layer, slot, rect, "centerSlot");
+  }
+  return frame;
 }
 
 export class OpponentDraftMotion extends Component<Props, object, CapturedDraft | null> {
