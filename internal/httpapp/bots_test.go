@@ -80,6 +80,7 @@ func TestHostCanPlayABotToCompletion(t *testing.T) {
 	pool.Close()
 	handler = New(openTestDB(t, dsn), dist, true)
 	restored := readGameRoom(t, sendRequest(handler, "GET", url, "", host))
+	started.OpeningMotion = nil
 	if !reflect.DeepEqual(started, restored) {
 		t.Fatal("bot room changed across reconnect")
 	}
@@ -112,7 +113,7 @@ func TestHostCanPlayABotToCompletion(t *testing.T) {
 	}
 	first := <-results
 	rematched := readGameRoom(t, first)
-	if !reflect.DeepEqual(rematched, readGameRoom(t, <-results)) {
+	if !sameStartAndRetry(rematched, readGameRoom(t, <-results)) {
 		t.Fatal("concurrent rematches returned different games")
 	}
 	if rematched.ID != room.ID || rematched.Slug != room.Slug || rematched.YourSeat != 1 || rematched.Listed ||

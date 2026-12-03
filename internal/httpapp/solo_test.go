@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 )
@@ -52,6 +53,16 @@ func TestGuestStartsPrivateSoloGame(t *testing.T) {
 		t.Fatalf("private game missing from resume or present in lobby: %d %s", lobby.Code, lobby.Body)
 	}
 	url := "/api/rooms/" + room.Slug
+	if opening := room.OpeningMotion; room.Game.LastMove != nil {
+		history := getHistory(t, handler, url, host, room.Game)
+		if opening == nil || opening.Revision+1 != room.Game.Revision || opening.MatchID != room.Game.MatchID ||
+			opening.Turn != 2 || !reflect.DeepEqual(opening.Table, history.Events[0].Table) {
+			t.Fatal("the accepted start did not carry the bot's recorded public opening deal")
+		}
+	} else if opening != nil {
+		t.Fatal("a human-first game included an opening flight")
+	}
+	room.OpeningMotion = nil
 	if got := readGameRoom(t, sendRequest(handler, "GET", url, "", host)); !reflect.DeepEqual(got, room) {
 		t.Fatal("loading the board did not restore the solo game")
 	}
@@ -132,7 +143,7 @@ func TestGuestRecoversLostSoloResponse(t *testing.T) {
 	}
 	retry := sendRequest(handler, "POST", soloPath, `{"id":"`+id+`","level":"master"}`, host)
 	room := readGameRoom(t, retry)
-	if room.ID != id || room.Listed || room.YourSeat != 1 || room.Game == nil || len(room.Seats) != 2 ||
+	if room.ID != id || room.Listed || room.YourSeat != 1 || room.Game == nil || room.OpeningMotion != nil || len(room.Seats) != 2 ||
 		room.Seats[1].BotLevel != game.BotBeginner || len(retry.Result().Cookies()) != 0 {
 		t.Fatalf("could not recover the original private Beginner game: %+v", room)
 	}
@@ -162,12 +173,25 @@ func TestConcurrentSoloSelectionsKeepOneGame(t *testing.T) {
 	}
 	first := readGameRoom(t, <-results)
 	second := readGameRoom(t, <-results)
-	if first.ID != id || len(first.Seats) != 2 || !reflect.DeepEqual(first, second) {
+	if first.ID != id || len(first.Seats) != 2 || !sameStartAndRetry(first, second) {
 		t.Fatal("concurrent selections returned different games or seats")
 	}
 	if level := first.Seats[1].BotLevel; level != game.BotBeginner && level != game.BotCompetitive {
 		t.Fatalf("concurrent selections used an unrequested level: %q", level)
 	}
+}
+
+func sameStartAndRetry(first, second database.Room) bool {
+	// Both callers get the same game. Only the writer presents a bot opener.
+	withOpening := 0
+	for _, room := range []database.Room{first, second} {
+		if room.OpeningMotion != nil {
+			withOpening++
+		}
+	}
+	first.OpeningMotion, second.OpeningMotion = nil, nil
+	return reflect.DeepEqual(first, second) && first.Game != nil &&
+		((first.Game.LastMove == nil && withOpening == 0) || (first.Game.LastMove != nil && withOpening == 1))
 }
 
 func TestSoloStartRollsBackOnFailure(t *testing.T) {

@@ -15,6 +15,16 @@ type DraftPosition struct {
 	game.Table
 }
 
+// Only the write that started this match carries its public opening deal.
+// Reads and idempotent retries return the current playable room.
+func (h historyWrite) botOpening(previousRevision int, final *RoomGame) *DraftPosition {
+	if h.before != nil || len(h.events) != 2 || h.events[0].Kind != "opening" || h.events[1].Kind != "draft" ||
+		final.Revision != previousRevision+2 || final.Round != 1 || final.Finished || final.LastMove == nil || final.LastMove.Seat != 2 {
+		return nil
+	}
+	return &DraftPosition{MatchID: final.MatchID, Revision: previousRevision + 1, Table: h.events[0].Table}
+}
+
 func (h historyWrite) draftMotion(previousRevision int, final *RoomGame) *DraftMotion {
 	if h.before == nil || final.Finished || final.Round != h.before.Round ||
 		len(h.events) == 0 || len(h.events) != final.Revision-previousRevision {

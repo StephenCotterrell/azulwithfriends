@@ -13,6 +13,7 @@ import { Tutorial } from "./Tutorial";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
 import { findSoloAttempt, newSoloId, savedAttempts, storeAttempts, type SoloAttempt } from "./soloAttempt";
+import { enterSoloRoom, takeOpeningHandoff } from "./soloOpening";
 import { ThemeToggle } from "./ThemeToggle";
 import { APIError, botPersonalities, colorsForVariant, experimentalBotLevels, experimentalVariants, postJSON, requestJSON, roomName, roomPath, type BotLevel, type BotUndoMode, type ClockRules, type Color, type ExperimentalVariant, type Room } from "./api";
 import "./styles.css";
@@ -98,7 +99,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
       submitted = true;
       const room = await postJSON<Room>("/api/solo-games", attempt);
       rememberAttempts(otherAttempts);
-      window.location.assign(roomPath(room.slug, room.variant));
+      enterSoloRoom(room);
     } catch (cause) {
       // A lost reply or temporary failure can follow a committed game.
       if (submitted && cause instanceof APIError && (cause.status === 400 || cause.status === 409)) rememberAttempts(otherAttempts);
@@ -230,8 +231,9 @@ function Welcome({ experimental }: { experimental: boolean }) {
 const route = /^\/(?:r|room|experimental\/room)\/([^/]+)\/?$/.exec(window.location.pathname);
 const experimental = /^\/experimental(?:\/|$)/.test(window.location.pathname);
 const learning = /^\/learn\/?$/.test(window.location.pathname);
+const openingHandoff = takeOpeningHandoff();
 if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
 else if (learning) document.title = "Learn to play · Azul with friends";
-createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} /> :
+createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} openingHandoff={openingHandoff} /> :
   learning ? <Tutorial /> : <Welcome experimental={experimental} />);

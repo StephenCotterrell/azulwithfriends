@@ -5,6 +5,13 @@ on:
     paths:
       - web/src/RoomPage.tsx
       - web/src/GameTable.tsx
+      - web/src/TableBoard.tsx
+      - web/src/main.tsx
+      - web/src/FullGameHandoff.tsx
+      - web/src/OpponentDraftMotion.tsx
+      - web/src/opponentDraft.ts
+      - web/src/opponent-draft-motion.css
+      - web/src/soloOpening.ts
       - web/src/api.ts
       - web/src/ChessClock.tsx
       - web/src/chess-clock.css
@@ -13,6 +20,7 @@ on:
       - internal/httpapp/**
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
+      - qa/render/draft-frames.mjs
       - qa/render/chess-clock.mjs
       - .github/workflows/multiplayer-sync.yml
 
@@ -59,6 +67,7 @@ jobs:
           trap 'kill "$server_pid"' EXIT
           curl -fsS --retry 12 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
           node qa/render/multiplayer-sync.mjs
+          node qa/render/draft-frames.mjs chromium firefox webkit
           AZUL_CLOCK_SCREENSHOTS="$RUNNER_TEMP/clock-screens" node qa/render/chess-clock.mjs
       - name: Mobile chess clock screenshots
         if: always()

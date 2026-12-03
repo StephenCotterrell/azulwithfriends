@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { APIError, postJSON, roomPath, type Room } from "./api";
+import { APIError, postJSON, type Room } from "./api";
+import { enterSoloRoom } from "./soloOpening";
 import { newSoloId } from "./soloAttempt";
 
 // A lost reply can follow a committed game. Keep this request independent of
@@ -54,7 +55,7 @@ export function FullGameHandoff({ shortcut = false }: { shortcut?: boolean }) {
       submitted = true;
       const room = await postJSON<Room>("/api/solo-games", { id, level: "beginner" });
       if (request.current !== token) return;
-      window.location.assign(roomPath(room.slug, room.variant));
+      enterSoloRoom(room);
       forgetHandoff();
     } catch (cause) {
       if (request.current !== token) return;

@@ -47,16 +47,17 @@ func (o RoomOptions) Validate() error {
 }
 
 type Room struct {
-	ID           string        `json:"id"`
-	Slug         string        `json:"slug"`
-	Variant      int           `json:"variant"`
-	Listed       bool          `json:"listed"`
-	Seats        []Seat        `json:"seats"`
-	YourSeat     int           `json:"yourSeat"`
-	Game         *RoomGame     `json:"game"`
-	DraftMotion  *DraftMotion  `json:"draftMotion,omitempty"`
-	ClockRules   *ClockRules   `json:"clockRules,omitempty"`
-	HumanRematch *HumanRematch `json:"humanRematch,omitempty"`
+	ID            string         `json:"id"`
+	Slug          string         `json:"slug"`
+	Variant       int            `json:"variant"`
+	Listed        bool           `json:"listed"`
+	Seats         []Seat         `json:"seats"`
+	YourSeat      int            `json:"yourSeat"`
+	Game          *RoomGame      `json:"game"`
+	DraftMotion   *DraftMotion   `json:"draftMotion,omitempty"`
+	OpeningMotion *DraftPosition `json:"openingMotion,omitempty"`
+	ClockRules    *ClockRules    `json:"clockRules,omitempty"`
+	HumanRematch  *HumanRematch  `json:"humanRematch,omitempty"`
 }
 
 type RoomGame struct {

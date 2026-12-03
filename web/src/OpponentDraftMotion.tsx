@@ -1,16 +1,18 @@
 import { Component, type RefObject } from "react";
-import type { DraftMotion, Game } from "./api";
+import type { DraftMotion, Game, RecordedPosition } from "./api";
 import { centerFlightBends, type TileBounds } from "./centerFlight";
 import { planDraft, planOpponentDraft, type DraftPosition, type TileAddress, type TileTransfer } from "./opponentDraft";
 import "./opponent-draft-motion.css";
 
-type DraftPlan = { seat: number; revision: number; transfers: TileTransfer[] };
+type DraftPlan = { seat: number; revision: number; restingCenter: DraftPosition["center"]; transfers: TileTransfer[] };
 type FlightSource = { transfer: TileTransfer; start: TileBounds; ceramic: HTMLElement };
-type CapturedDraft = { first: DraftPlan; sources: FlightSource[]; reply: DraftPlan | null };
+type CapturedDraft = { first: DraftPlan; sources: FlightSource[]; reply: DraftPlan | null; scrollX: number; scrollY: number };
 type FlightFrame = {
   layer: HTMLDivElement;
   paths: { piece: HTMLSpanElement; keyframes: Keyframe[] }[];
   arriving: HTMLElement[];
+  centerMasks: HTMLElement[];
+  priorCounts: { group: HTMLElement; badge: HTMLElement }[];
 };
 type Props = {
   table: RefObject<HTMLDivElement | null>;
@@ -18,6 +20,7 @@ type Props = {
   yourSeat: number;
   liveRoomUpdate: boolean;
   acceptedDraft?: DraftMotion;
+  opening?: RecordedPosition;
   enabled: boolean;
 };
 
@@ -49,20 +52,62 @@ function captureSources(table: HTMLElement, supply: HTMLElement, plan: DraftPlan
     if (!tile?.classList.contains(transfer.tile)) return null;
     const start = tile.getBoundingClientRect();
     if (!start.width || !start.height) return null;
-    sources.push({ transfer, start, ceramic: tile.cloneNode(true) as HTMLElement });
+    const ceramic = tile.cloneNode(true) as HTMLElement;
+    ceramic.removeAttribute("data-draft-arriving");
+    sources.push({ transfer, start, ceramic });
   }
   return sources;
 }
 
-function step(after: DraftPosition, transfers: TileTransfer[]): DraftPlan | null {
-  return after.lastMove && transfers.length ? { seat: after.lastMove.seat, revision: after.revision, transfers } : null;
+function step(before: DraftPosition, after: DraftPosition, transfers: TileTransfer[]): DraftPlan | null {
+  const move = after.lastMove;
+  if (!move || !transfers.length) return null;
+  const restingCenter = move.source === 0 ? before.center.filter(color => color !== move.color) : before.center;
+  return { seat: move.seat, revision: after.revision, restingCenter, transfers };
 }
 
 function transform(start: TileBounds, end: TileBounds) {
   return `translate3d(${end.x}px, ${end.y}px, 0) scale(${end.width / start.width}, ${end.height / start.height})`;
 }
 
-function prepareFrame(table: HTMLElement, supply: HTMLElement, plan: DraftPlan, sources: FlightSource[], showOwnBoard: boolean): FlightFrame | null {
+function holdAt(layer: HTMLElement, copy: HTMLElement, bounds: TileBounds, kind: string) {
+  copy.dataset.draftResting = kind;
+  Object.assign(copy.style, { left: `${bounds.x}px`, top: `${bounds.y}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
+  layer.prepend(copy);
+}
+
+// Buttons and accessible labels always describe the playable final supply.
+// Change only the painted ceramic and badge until this draft lands.
+function prepareCenter(frame: FlightFrame, plan: DraftPlan, supply: HTMLElement, live: HTMLElement, game: Game) {
+  for (const color of new Set([...plan.restingCenter, ...game.center])) {
+    const resting = plan.restingCenter.filter(tile => tile === color).length;
+    if (resting === game.center.filter(tile => tile === color).length) continue;
+    const selector = `[data-source="0"][data-color="${color}"]`;
+    const button = live.querySelector<HTMLElement>(selector);
+    const group = button ?? supply.querySelector<HTMLElement>(selector);
+    const ceramic = group?.querySelector<HTMLElement>(".ceramic");
+    if (!group || !ceramic) return false;
+    const count = group.querySelector<HTMLElement>(".tile-quantity");
+    if (button) {
+      if (!resting) frame.centerMasks.push(ceramic);
+      if (count) frame.centerMasks.push(count);
+    } else {
+      // The queued bot draft takes this group. Keep any earlier tiles in place.
+      holdAt(frame.layer, ceramic.cloneNode(true) as HTMLElement, ceramic.getBoundingClientRect(), "center");
+    }
+    if (resting > 1) {
+      const badge = document.createElement("span");
+      badge.className = "tile-quantity";
+      badge.setAttribute("aria-hidden", "true");
+      badge.textContent = `×${resting}`;
+      if (button) frame.priorCounts.push({ group, badge });
+      else if (count) holdAt(frame.layer, badge, count.getBoundingClientRect(), "count");
+    }
+  }
+  return true;
+}
+
+function prepareFrame(table: HTMLElement, supply: HTMLElement, live: HTMLElement, plan: DraftPlan, sources: FlightSource[], game: Game): FlightFrame | null {
   const layer = document.createElement("div");
   layer.className = "opponent-draft-flight";
   layer.dataset.seat = String(plan.seat);
@@ -75,7 +120,7 @@ function prepareFrame(table: HTMLElement, supply: HTMLElement, plan: DraftPlan, 
   const paths: FlightFrame["paths"] = [];
   const arriving: HTMLElement[] = [];
   for (const { transfer, start, ceramic } of sources) {
-    const target = tileAt(table, supply, transfer.to);
+    const target = (transfer.to.kind === "center" && tileAt(table, live, transfer.to)) || tileAt(table, supply, transfer.to);
     if (!target) return null;
     const rect = target.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -91,8 +136,7 @@ function prepareFrame(table: HTMLElement, supply: HTMLElement, plan: DraftPlan, 
       end = { x: rect.x + rect.width / 2, y: rect.y, width: rect.width, height: rect.height };
     } else {
       if (!target.classList.contains(transfer.tile)) return null;
-      // Keep the final supply, and your board on your turn, visible for a quick reply.
-      if (kind !== "center" && !showOwnBoard) arriving.push(target);
+      if (kind !== "center") arriving.push(target);
     }
 
     const piece = document.createElement("span");
@@ -111,19 +155,24 @@ function prepareFrame(table: HTMLElement, supply: HTMLElement, plan: DraftPlan, 
       { transform: transform(start, end), opacity: exits ? 0 : 1, offset: 1 },
     ] });
   }
-  return { layer, paths, arriving };
+  const frame: FlightFrame = { layer, paths, arriving, centerMasks: [], priorCounts: [] };
+  return prepareCenter(frame, plan, supply, live, game) ? frame : null;
 }
 
 export class OpponentDraftMotion extends Component<Props, object, CapturedDraft | null> {
   private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private pending: CapturedDraft | "opening" | null = null;
   private stopFlight: (() => void) | null = null;
+
+  private canPlay() {
+    return this.props.enabled && !document.hidden && !this.reducedMotion.matches && typeof HTMLElement.prototype.animate === "function";
+  }
 
   // Capture current tile geometry before React commits the authoritative board.
   getSnapshotBeforeUpdate(previous: Props): CapturedDraft | null {
-    const { table, game, yourSeat, liveRoomUpdate, acceptedDraft, enabled } = this.props;
+    const { table, game, yourSeat, liveRoomUpdate, acceptedDraft } = this.props;
     const root = table.current;
-    if (!root || !enabled || !previous.enabled || document.hidden || this.reducedMotion.matches ||
-        previous.yourSeat !== yourSeat || !HTMLElement.prototype.animate || previous.game.revision === game.revision) return null;
+    if (!root || !this.canPlay() || !previous.enabled || previous.yourSeat !== yourSeat || previous.game.revision === game.revision) return null;
 
     let first: DraftPlan | null;
     let reply: DraftPlan | null = null;
@@ -132,52 +181,80 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
           acceptedDraft.intermediate.length > 1) return null;
       const intermediate = acceptedDraft.intermediate[0];
       const afterFirst = intermediate ?? game;
-      first = step(afterFirst, planDraft(previous.game, afterFirst));
+      first = step(previous.game, afterFirst, planDraft(previous.game, afterFirst));
       if (intermediate) {
-        reply = step(game, planDraft(intermediate, game));
+        reply = step(intermediate, game, planDraft(intermediate, game));
         if (!reply) return null;
       }
     } else {
       if (!liveRoomUpdate) return null;
-      first = step(game, planOpponentDraft(previous.game, game, yourSeat));
+      first = step(previous.game, game, planOpponentDraft(previous.game, game, yourSeat));
     }
     const supply = root.querySelector<HTMLElement>(liveSupply);
     if (!first || !supply) return null;
     const sources = captureSources(root, supply, first);
-    return sources ? { first, sources, reply } : null;
+    return sources ? { first, sources, reply, scrollX: window.scrollX, scrollY: window.scrollY } : null;
+  }
+
+  componentDidMount() {
+    if (this.props.opening) this.pending = "opening";
   }
 
   componentDidUpdate(previous: Props, _state: object, captured: CapturedDraft | null) {
-    const { table, game, enabled } = this.props;
+    const { game, enabled } = this.props;
     if (!enabled || game.revision !== previous.game.revision || game.matchId !== previous.game.matchId) this.stopFlight?.();
-    if (captured && table.current) this.play(table.current, captured);
+    this.pending = captured ?? (this.props.opening && game.matchId !== previous.game.matchId ? "opening" : null);
   }
 
   componentWillUnmount() {
     this.stopFlight?.();
   }
 
-  private play(table: HTMLElement, { first, sources, reply }: CapturedDraft) {
-    const supply = table.querySelector<HTMLElement>(liveSupply);
-    if (!supply) return;
-    let staged: HTMLElement | null = null;
-    if (reply) {
-      // The actual Center position can depend on which groups exist, especially
-      // on small boards. Measure a hidden rendering of the confirmed supply.
-      staged = table.querySelector<HTMLElement>("[data-draft-stage]");
-      if (!staged) return;
-      const { x, y, width } = supply.getBoundingClientRect();
+  // Called by the table after its focus and scroll layout effects and before paint.
+  playAfterLayout() {
+    const pending = this.pending;
+    this.pending = null;
+    const { opening, game } = this.props;
+    const table = this.props.table.current;
+    if (!pending || !table || !this.canPlay()) return;
+    const live = table.querySelector<HTMLElement>(liveSupply);
+    if (!live) return;
+    const staged = table.querySelector<HTMLElement>("[data-draft-stage]");
+    if (staged) {
+      const { x, y, width } = live.getBoundingClientRect();
       Object.assign(staged.style, { left: `${x}px`, top: `${y}px`, width: `${width}px` });
     }
-    const { yourSeat, game } = this.props;
-    const firstFrame = prepareFrame(table, staged ?? supply, first, sources, first.seat === yourSeat && game.turn === yourSeat);
+    if (pending !== "opening") {
+      const dx = pending.scrollX - window.scrollX;
+      const dy = pending.scrollY - window.scrollY;
+      if (dx || dy) for (const source of pending.sources) {
+        const { x, y, width, height } = source.start;
+        source.start = { x: x + dx, y: y + dy, width, height };
+      }
+      this.play(table, live, staged, pending.first, pending.sources, pending.reply);
+    } else if (opening && staged) {
+      const first = step(opening, game, planOpponentDraft(opening, game, this.props.yourSeat));
+      const sources = first && captureSources(table, staged, first);
+      if (first && sources) this.play(table, live, null, first, sources, null);
+    }
+  }
+
+  private play(table: HTMLElement, supply: HTMLElement, staged: HTMLElement | null, first: DraftPlan, sources: FlightSource[], reply: DraftPlan | null) {
+    if (reply && !staged) return;
+    const { game } = this.props;
+    const firstFrame = prepareFrame(table, staged ?? supply, supply, first, sources, game);
     if (!firstFrame) return;
     const frames = [firstFrame];
     if (reply && staged) {
       const replySources = captureSources(table, staged, reply);
       if (!replySources) return;
-      const replyFrame = prepareFrame(table, supply, reply, replySources, false);
+      const replyFrame = prepareFrame(table, supply, supply, reply, replySources, game);
       if (!replyFrame) return;
+      for (const { transfer, start, ceramic } of replySources) {
+        if (transfer.from.kind !== "center") {
+          holdAt(firstFrame.layer, ceramic.cloneNode(true) as HTMLElement, start, transfer.from.kind);
+        }
+      }
       frames.push(replyFrame);
     }
     this.playFrames(table, frames);
@@ -190,19 +267,21 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
     let animations: Animation[] = [];
     const clearFrame = () => {
       for (const animation of animations) {
-        animation.onfinish = null;
         animation.cancel();
       }
       for (const tile of frame?.arriving ?? []) tile.removeAttribute("data-draft-arriving");
+      for (const tile of frame?.centerMasks ?? []) tile.removeAttribute("data-draft-arriving");
+      for (const { badge } of frame?.priorCounts ?? []) badge.remove();
       frame?.layer.remove();
     };
     const stop = () => {
+      if (signal.aborted) return;
       listeners.abort();
       clearFrame();
       for (const pending of frames) for (const tile of pending.arriving) tile.removeAttribute("data-draft-arriving");
       this.stopFlight = null;
     };
-    const playNext = () => {
+    const playNext = (startTime?: number) => {
       if (signal.aborted) return;
       clearFrame();
       frame = frames.shift();
@@ -210,10 +289,21 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
         stop();
         return;
       }
+      for (const tile of frame.centerMasks) tile.setAttribute("data-draft-arriving", "");
+      for (const { group, badge } of frame.priorCounts) group.append(badge);
       table.append(frame.layer);
-      animations = frame.paths.map(({ piece, keyframes }) => piece.animate(keyframes,
-        { duration: 310, easing: "cubic-bezier(.2, .65, .35, 1)", fill: "both" }));
-      animations[0].onfinish = playNext;
+      try {
+        const duration = 310;
+        animations = frame.paths.map(({ piece, keyframes }) => piece.animate(keyframes,
+          { duration, easing: "cubic-bezier(.2, .65, .35, 1)", fill: "both" }));
+        if (startTime !== undefined) for (const animation of animations) animation.startTime = startTime;
+        const lead = animations[0];
+        void lead.finished.then(() => {
+          playNext(typeof lead.startTime === "number" ? lead.startTime + duration : undefined);
+        }, stop);
+      } catch {
+        stop();
+      }
     };
 
     for (const flight of frames) for (const tile of flight.arriving) tile.setAttribute("data-draft-arriving", "");
@@ -222,7 +312,11 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
     document.addEventListener("visibilitychange", stop, { signal });
     window.addEventListener("pagehide", stop, { signal });
     window.addEventListener("offline", stop, { signal });
-    window.addEventListener("scroll", stop, { capture: true, passive: true, signal });
+    const { scrollX, scrollY } = window;
+    window.addEventListener("scroll", event => {
+      // The browser can deliver the focus scroll event after these measurements.
+      if (event.target !== document || window.scrollX !== scrollX || window.scrollY !== scrollY) stop();
+    }, { capture: true, passive: true, signal });
     window.addEventListener("resize", stop, { signal });
     window.visualViewport?.addEventListener("resize", stop, { signal });
     playNext();
