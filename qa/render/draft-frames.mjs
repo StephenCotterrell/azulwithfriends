@@ -115,6 +115,7 @@ async function settings(page, label, enabled) {
   const toggle = page.getByRole('switch', { name: label, exact: true });
   if (await toggle.getAttribute('aria-checked') !== String(enabled)) await toggle.click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.locator('#table-actions').waitFor({ state: 'detached' });
 }
 
 async function botFirst(page, motion) {
@@ -180,6 +181,13 @@ async function disableDuringFlight(page) {
 
 async function coverage(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 420 }, reducedMotion: 'no-preference' });
+  const requests = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/moves')) requests.push(request.postDataJSON());
+  });
+  page.on('requestfailed', request => {
+    if (request.url().endsWith('/moves')) console.error('Move request failed', request.failure());
+  });
   try {
     await page.addInitScript(observePaints);
     let game = await botFirst(page, true);
@@ -187,6 +195,9 @@ async function coverage(browser) {
     await page.locator('.game-table').waitFor();
     assert.equal((await settled(page, game)).phases.length, 0);
     await settings(page, 'Keyboard shortcuts', true);
+    // The native dialog first restores focus to More. Its close handler then
+    // hands keyboard input back to the board.
+    await page.locator(`${live} button[data-source]:enabled:focus`).waitFor();
     let overlap = false;
     let batches = 0;
     for (let n = 0; n < 36 && (!overlap || !batches); n++) {
@@ -197,21 +208,29 @@ async function coverage(browser) {
       };
       const move = legal.sort((a, b) => score(b) - score(a))[0] ?? game.legalMoves[0];
       const group = page.locator(`${live} button[data-source="${move.source}"][data-color="${move.color}"]:enabled`).first();
-      const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/moves'));
       if (n === 0) {
         await page.keyboard.press(String(move.source));
+        await page.locator(`${live} button[data-source="${move.source}"]:focus`).waitFor();
         await page.keyboard.press('Enter');
         await page.keyboard.press('5');
+        await page.locator('.own button[data-row="5"]:focus').waitFor();
+        // Wheel input is asynchronous. Wait for the viewport to reach the bottom
+        // before Enter returns focus to the factories after the accepted write.
         await page.mouse.wheel(0, 700);
-        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => window.scrollY + window.innerHeight >=
+          document.scrollingElement.scrollHeight - 2);
+        assert.equal(await page.locator('.own button[data-row="5"]:enabled:focus').count(), 1);
       } else {
         await group.click();
-        await page.locator(`.own button[data-row="${move.row}"]:enabled`).click();
       }
-      const saved = await response;
+      const [saved] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/moves')),
+        n === 0 ? page.keyboard.press('Enter') : page.locator(`.own button[data-row="${move.row}"]:enabled`).click(),
+      ]);
       assert.equal(saved.status(), 200);
       const { game: final, draftMotion } = await saved.json();
       assert.equal(saved.request().postDataJSON().revision, game.revision);
+      if (n === 0) assert.equal(saved.request().postDataJSON().row, 5);
       const state = await settled(page, final);
       const inside = draftMotion?.intermediate[0];
       if (inside) {
@@ -234,6 +253,11 @@ async function coverage(browser) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await botFirst(page, false);
     console.log(`PASS ${batches} paired drafts, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
+  } catch (error) {
+    const focus = await page.evaluate(() => ({ control: document.activeElement?.getAttribute('aria-label') ||
+      document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY }));
+    console.error('At failure', { focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length });
+    throw error;
   } finally {
     await page.close();
   }
