@@ -204,20 +204,21 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
   </section>;
 }
 
-export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, tileAnimations, liveRoomUpdate, draftMotion, onMove, onUndo, onRefresh, rematch, humanRematch }: {
+export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, tileAnimations, liveRoomUpdate, draftMotion, openingMotion, onMove, onUndo, onRefresh, rematch, humanRematch }: {
   room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean;
-  keyboardShortcuts: boolean; tileAnimations: boolean; liveRoomUpdate: boolean; draftMotion?: DraftMotion;
+  keyboardShortcuts: boolean; tileAnimations: boolean; liveRoomUpdate: boolean; draftMotion?: DraftMotion; openingMotion?: Room["openingMotion"];
   onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
   const reader = reviewOpen ? "review" : game.finished ? "results" : "closed";
   const animateDrafts = tileAnimations && !networkPaused && !reviewOpen && (!busy || savingMove);
-  const intermediate = animateDrafts && !game.finished ? draftMotion?.intermediate[0] : undefined;
+  const staged = animateDrafts && !game.finished ? openingMotion ?? draftMotion?.intermediate[0] : undefined;
   const { history, error, retry } = useMatchHistory(room.id, game.matchId, game.revision, reader, onRefresh);
   const resultHistory = history?.revision === game.revision ? history : null;
   const [pick, setPick] = useState<Pick | null>(null);
   const table = useRef<HTMLDivElement>(null);
+  const motion = useRef<OpponentDraftMotion>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opponent = useRef<HTMLElement>(null);
   const sourceButton = useRef<HTMLButtonElement | null>(null);
@@ -319,6 +320,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       table.current.querySelector<HTMLButtonElement>(firstSupplyTile);
     focusControl(next, submitted.keyboard);
   }, [locked, game.revision, active]);
+
+  useLayoutEffect(() => { motion.current?.playAfterLayout(); });
 
   function clearPick() {
     setPick(null);
@@ -427,7 +430,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
             sourceButton.current = button;
             setPick(nextPick);
           }} />}
-        {intermediate && <Supply game={intermediate} palette={palette} active={false} selected={null} showHint={false}
+        {staged && <Supply game={staged} palette={palette} active={false} selected={null} showHint={false}
           showFactoryKeys={keyboardShortcuts} markerNote="" onChange={() => {}} onPick={() => {}} staged />}
         {game.finished && lastDraft}
         <div className="boards">{(game.finished ? [room.yourSeat, 3 - room.yourSeat] : [room.yourSeat]).map(seat => renderBoard(seat))}</div>
@@ -437,8 +440,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       history={history && (history.revision >= review.revision || error) ? history : null} error={error} retry={retry} names={names} yourSeat={room.yourSeat}
       returnLabel={game.finished ? "Return to final scores" : yourTurn ? "Return to draft" : "Return to table"}
       interrupted={networkPaused} onClose={() => setReview(null)} />}
-    <OpponentDraftMotion table={table} game={game} yourSeat={room.yourSeat} liveRoomUpdate={liveRoomUpdate}
-      acceptedDraft={draftMotion} enabled={animateDrafts} />
+    <OpponentDraftMotion ref={motion} table={table} game={game} yourSeat={room.yourSeat} liveRoomUpdate={liveRoomUpdate}
+      acceptedDraft={draftMotion} opening={openingMotion} enabled={animateDrafts} />
   </div>;
 }
 

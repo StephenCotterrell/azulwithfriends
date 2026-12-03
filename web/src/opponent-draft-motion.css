@@ -29,6 +29,13 @@
   height: 100%;
 }
 
+.opponent-draft-flight > [data-draft-resting] {
+  position: absolute;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   [data-draft-arriving] { opacity: 0; }
 }

@@ -263,6 +263,9 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 	}
 	room := snapshot.publicRoom()
 	room.DraftMotion = history.draftMotion(previousRevision, room.Game)
+	if isBotGame {
+		room.OpeningMotion = history.botOpening(previousRevision, room.Game)
+	}
 	return room, nil
 }
 

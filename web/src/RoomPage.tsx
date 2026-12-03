@@ -8,6 +8,7 @@ import { Ceramic, TilePatterns } from "./Ceramic";
 import { ExperimentalBotPicker } from "./ExperimentalBotPicker";
 import { GuestPanel } from "./GuestPanel";
 import { forgetRecoveredAttempt } from "./soloAttempt";
+import { openingForRoom } from "./soloOpening";
 import { rememberGame } from "./recentGame";
 import { GameTable, PlayGuide } from "./GameTable";
 import { ThemeToggle } from "./ThemeToggle";
@@ -232,12 +233,12 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
   );
 }
 
-export function RoomPage({ id, experimentalPath }: { id: string; experimentalPath: boolean }) {
+export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string; experimentalPath: boolean; openingHandoff: string | null }) {
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
-  const [{ room, liveRoomUpdate, draftMotion }, setRoomSnapshot] = useState<{
-    room: Room | null; liveRoomUpdate: boolean; draftMotion?: DraftMotion;
+  const [{ room, liveRoomUpdate, draftMotion, openingMotion }, setRoomSnapshot] = useState<{
+    room: Room | null; liveRoomUpdate: boolean; draftMotion?: DraftMotion; openingMotion?: Room["openingMotion"];
   }>({ room: null, liveRoomUpdate: false });
   const waitingForClock = Boolean(room?.clockRules && !room.game);
   const hasClock = Boolean(room?.game?.clock);
@@ -294,6 +295,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
   const currentRead = useRef<AbortController | null>(null);
   const interruptedRead = useRef(true);
   const motionEpoch = useRef(0);
+  const onEntry = useRef(openingHandoff);
   const uncertainWrite = useRef<RoomAction | null>(null);
   const [revision, setRevision] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -373,7 +375,10 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         const lookup = uncertain?.name === "close" ? uncertain.roomPath : path;
         const snapshot = await requestJSON<Room>(lookup, { signal: request.signal });
         if (request.signal.aborted || waitWhileHidden()) return;
-        setRoomSnapshot({ room: snapshot, liveRoomUpdate: !interruptedRead.current && !uncertain });
+        const entry = onEntry.current;
+        onEntry.current = null;
+        setRoomSnapshot({ room: snapshot, liveRoomUpdate: !interruptedRead.current && !uncertain,
+          openingMotion: !embedded && !resumeOnly && !uncertain && motionEpoch.current === 0 ? openingForRoom(entry, snapshot) : undefined });
         interruptedRead.current = false;
         setReadError("");
         if (uncertain) {
@@ -414,6 +419,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         timer = window.setTimeout(read, delay);
       } catch (cause) {
         if (request.signal.aborted) return;
+        onEntry.current = null;
         interruptedRead.current = true;
         if (cause instanceof APIError && cause.status === 404) {
           if (uncertainWrite.current?.name === "close") {
@@ -490,6 +496,8 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
         liveRoomUpdate: false,
         draftMotion: action.name === "moves" && epochAtStart === motionEpoch.current && roomPageVisible() &&
           updated.draftMotion?.fromRevision === action.body.revision ? updated.draftMotion : undefined,
+        openingMotion: (action.name === "start" || action.name === "rematch") &&
+          epochAtStart === motionEpoch.current && roomPageVisible() ? updated.openingMotion : undefined,
       });
       setReadError("");
     } catch (cause) {
@@ -582,7 +590,7 @@ export function RoomPage({ id, experimentalPath }: { id: string; experimentalPat
       {room?.game ? <>
         <GameTable key={room.id} room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
           draftHints={draftHints} keyboardShortcuts={keyboardShortcuts} tileAnimations={tileAnimations} liveRoomUpdate={liveRoomUpdate}
-          draftMotion={draftMotion}
+          draftMotion={draftMotion} openingMotion={openingMotion}
           onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
           onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
           rematch={finishedBotGame ? {
