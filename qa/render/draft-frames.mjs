@@ -14,6 +14,30 @@ function observePaints() {
   const color = node => palette.find(name => node.classList.contains(name));
   const visible = node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
   const colors = nodes => [...nodes].filter(visible).map(color).filter(Boolean);
+  const landingRects = new WeakMap();
+  const centerSlots = layer => {
+    const outlines = [...(layer?.querySelectorAll('[data-draft-resting="centerSlot"]') ?? [])];
+    if (!outlines.length) return [];
+    if (!landingRects.has(layer)) {
+      const landings = [...layer.querySelectorAll('[data-to="center"]')].map(piece => {
+        const end = piece.getAnimations()[0].effect.getKeyframes().at(-1);
+        const matrix = new DOMMatrix(end.transform);
+        return { color: piece.dataset.tile, rect: [matrix.e, matrix.f,
+          matrix.a * parseFloat(piece.style.width), matrix.d * parseFloat(piece.style.height)] };
+      });
+      landingRects.set(layer, landings);
+    }
+    return outlines.map(slot => {
+      const { x, y, width, height } = slot.getBoundingClientRect();
+      const style = getComputedStyle(slot);
+      if (!visible(slot) || !slot.matches('span.ceramic.blank:empty') || !layer.inert ||
+          style.pointerEvents !== 'none' || style.borderTopStyle !== 'solid' ||
+          style.borderTopColor === 'rgba(0, 0, 0, 0)') return 'not a visible decorative slot';
+      const rect = [x, y, width, height];
+      return landingRects.get(layer).find(landing => landing.rect.every((edge, i) =>
+        Math.abs(edge - rect[i]) < 1))?.color ?? 'missed the landing position';
+    }).sort();
+  };
   const surface = window.draftSurface = () => {
     const table = document.querySelector('.game-table');
     const supply = table.querySelector('.supply:not([data-draft-stage])');
@@ -42,7 +66,7 @@ function observePaints() {
         floor: colors(board.querySelectorAll('[data-draft-floor] > .ceramic:not(.preview)')),
       };
     });
-    return { center: center.sort(), markers: markers.length, factories: factories.sort(), players };
+    return { center: center.sort(), centerSlots: centerSlots(layer), markers: markers.length, factories: factories.sort(), players };
   };
   let revision = 0;
   const seen = new WeakSet();
@@ -77,9 +101,10 @@ function observePaints() {
   }, true);
 }
 
-function expected(table, departing) {
+function expected(table, departing, after = table) {
   return {
     center: table.center.filter(color => departing?.source !== 0 || color !== departing.color).sort(),
+    centerSlots: [...new Set(after.center.filter(color => !table.center.includes(color)))].sort(),
     markers: Number(table.markerInCenter && departing?.source !== 0),
     factories: table.factories.flatMap((tiles, index) => departing?.source === index + 1 ? [] : tiles).sort(),
     players: table.players.map(player => ({
@@ -104,8 +129,8 @@ function checkPhase(state, before, after) {
   const [phase] = matches;
   assert.ok(phase.ready && phase.frames > 0);
   assert.equal(phase.duration, 310);
-  assert.deepEqual(phase.snapshots.map(JSON.parse), [expected(before, after.lastMove)],
-    'the stationary center, factory, pattern and floor tiles should reflect only landed drafts');
+  assert.deepEqual(phase.snapshots.map(JSON.parse), [expected(before, after.lastMove, after)],
+    'new center groups need one visible destination slot while stationary tiles reflect only landed drafts');
   return phase;
 }
 
@@ -118,7 +143,7 @@ async function settings(page, label, enabled) {
   await page.locator('#table-actions').waitFor({ state: 'detached' });
 }
 
-async function botFirst(page, motion) {
+async function botFirst(page, motion, accepts = () => true) {
   for (let i = 0; i < 24; i++) {
     await page.goto(origin.href);
     await page.getByRole('button', { name: /Play the computer/ }).click();
@@ -138,13 +163,12 @@ async function botFirst(page, motion) {
       checkPhase(state, history.events[0].table, room.game);
       assert.equal(state.firstPaint[room.game.revision], room.game.revision, 'opener on the first board paint');
     }
-    return room.game;
+    if (accepts(room.game)) return room.game;
   }
-  assert.fail('No bot-first game in 24 actual deals');
+  assert.fail('No eligible bot-first game in 24 actual deals');
 }
 
-async function placeWithPointer(page, game) {
-  const move = game.legalMoves.find(move => move.source > 0) ?? game.legalMoves[0];
+async function placeWithPointer(page, move) {
   const saved = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/moves'));
   await page.locator(`${live} button[data-source="${move.source}"][data-color="${move.color}"]:enabled`).first().click();
   await page.locator(`.own button[data-row="${move.row}"]:enabled`).click();
@@ -155,13 +179,15 @@ async function placeWithPointer(page, game) {
 
 async function disableDuringFlight(page) {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const game = await botFirst(page, true);
+  const withNewCenterGroup = game => game.legalMoves.find(move => move.source > 0 &&
+    game.factories[move.source - 1].some(color => color !== move.color && !game.center.includes(color)));
+  const game = await botFirst(page, true, withNewCenterGroup);
   // Let the real write start the flight. Pause it only to synchronize the
   // settings interaction across browser speeds.
   await page.evaluate(() => {
     document.addEventListener('click', event => {
       if (event.target.closest('[role="switch"]')) {
-        window.switchedDuringFlight = Boolean(document.querySelector('.opponent-draft-flight')) &&
+        window.switchedDuringFlight = Boolean(document.querySelector('[data-draft-resting="centerSlot"]')) &&
           Boolean(document.querySelector('[data-draft-arriving]'));
       }
     }, true);
@@ -172,8 +198,8 @@ async function disableDuringFlight(page) {
       for (const animation of layer.getAnimations({ subtree: true })) animation.pause();
     }).observe(document.querySelector('.game-table'), { childList: true });
   });
-  const after = await placeWithPointer(page, game);
-  await page.locator('.opponent-draft-flight').waitFor();
+  const after = await placeWithPointer(page, withNewCenterGroup(game));
+  await page.locator('[data-draft-resting="centerSlot"]').first().waitFor();
   await settings(page, 'Tile animations', false);
   assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
   await settled(page, after);
@@ -199,12 +225,16 @@ async function coverage(browser) {
     // hands keyboard input back to the board.
     await page.locator(`${live} button[data-source]:enabled:focus`).waitFor();
     let overlap = false;
+    let consumedNewGroup = false;
     let batches = 0;
-    for (let n = 0; n < 36 && (!overlap || !batches); n++) {
+    for (let n = 0; n < 36 && (!overlap || !consumedNewGroup); n++) {
       const legal = game.legalMoves.filter(move => move.source > 0 && move.row > 0);
       const score = move => {
         const rest = game.factories[move.source - 1].filter(color => color !== move.color);
-        return rest.reduce((sum, color) => sum + 4 * game.center.filter(tile => tile === color).length + 1, 0);
+        const prior = rest.reduce((sum, color) => sum + 4 * game.center.filter(tile => tile === color).length + 1, 0);
+        const newGroup = Math.max(0, ...rest.filter(color => !game.center.includes(color))
+          .map(color => rest.filter(tile => tile === color).length));
+        return prior + (consumedNewGroup ? 0 : 10 * newGroup);
       };
       const move = legal.sort((a, b) => score(b) - score(a))[0] ?? game.legalMoves[0];
       const group = page.locator(`${live} button[data-source="${move.source}"][data-color="${move.color}"]:enabled`).first();
@@ -240,6 +270,7 @@ async function coverage(browser) {
         assert.ok(Math.abs(bot.start - own.start - 310) < 1, 'back-to-back flights share a timeline');
         overlap ||= inside.center.some(color => game.center.includes(color) &&
           inside.center.filter(tile => tile === color).length > game.center.filter(tile => tile === color).length);
+        consumedNewGroup ||= final.lastMove.source === 0 && !game.center.includes(final.lastMove.color);
         batches++;
       }
       assert.equal(state.placements.at(-1).trusted, true);
@@ -247,12 +278,13 @@ async function coverage(browser) {
       game = final;
     }
     assert.ok(batches && overlap, 'observed factory leftovers joining an existing center color');
+    assert.ok(consumedNewGroup, 'observed a new center group immediately taken by the recorded bot reply');
     await disableDuringFlight(page);
     await botFirst(page, false);
     await settings(page, 'Tile animations', true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await botFirst(page, false);
-    console.log(`PASS ${batches} paired drafts, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
+    console.log(`PASS ${batches} paired drafts, new center slots including a group immediately taken by the bot, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
   } catch (error) {
     const focus = await page.evaluate(() => ({ control: document.activeElement?.getAttribute('aria-label') ||
       document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY }));
