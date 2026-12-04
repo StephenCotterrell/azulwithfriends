@@ -398,10 +398,10 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     onBlur={event => { if (event.relatedTarget && event.relatedTarget !== document.body) focusedPlacement.current = null; }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
       {!game.finished && (onUndo ? <div className="game-turn-controls">
-        <button type="button" className="secondary undo-draft" aria-disabled={!canUndo}
+        <button type="button" className="undo-draft" aria-disabled={!canUndo}
           title={game.canUndo ? "Undo your last draft and any computer reply" : "Undo is unavailable in this position"}
           onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
-          onClick={() => { if (canUndo) onUndo(game.revision); }}>Undo</button>
+          onClick={() => { if (canUndo) onUndo(game.revision); }}><span>Undo</span></button>
         {turnStatus}
       </div> : turnStatus)}
       {game.finished && Boolean(game.timedOutSeat) && turnStatus}
