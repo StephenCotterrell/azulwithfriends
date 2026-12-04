@@ -47,7 +47,7 @@ export default function MyGamesClerk({ publishableKey, failure, ...view }: Sessi
   publishableKey: string;
   failure: ReactNode;
 }) {
-  return <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/my-games" prefetchUI={false}>
+  return <ClerkProvider publishableKey={publishableKey} afterSignOutUrl="/my-games">
     <ClerkLoading>{view.loading}</ClerkLoading>
     <ClerkFailed>{failure}</ClerkFailed>
     <ClerkLoaded><Session {...view} /></ClerkLoaded>
