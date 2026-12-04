@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+if (import.meta.main) {
+  throw new Error("Run this private scenario via AZUL_LABS_BROWSER_TEST=1 go test -v ./internal/httpapp -run '^TestPrivateLabsInBrowser$' -count=1");
+}
+
 const explainPath = '**/api/labs/rooms/*/history/explain?*';
 const historyPath = '**/api/rooms/*/history';
 const screenshotDir = process.env.AZUL_COACH_SCREENSHOTS;

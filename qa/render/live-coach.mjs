@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+if (import.meta.main) {
+  throw new Error("Run this private scenario via AZUL_LABS_BROWSER_TEST=1 go test -v ./internal/httpapp -run '^TestPrivateLabsInBrowser$' -count=1");
+}
+
 const practice = page => page.getByRole('button', {name: 'Practice with coach', exact: true});
 const report = page => page.locator('[data-live-coach-report]');
 const botResult = page => page.locator('[data-live-bot-result]');
