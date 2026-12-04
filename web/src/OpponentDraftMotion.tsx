@@ -251,7 +251,7 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
         const { x, y, width, height } = source.start;
         source.start = { x: x + dx, y: y + dy, width, height };
       }
-      this.play(table, live, staged, pending.first, pending.sources, pending.reply);
+      this.play(table, live, staged, pending.first, pending.sources, pending.reply, Boolean(dx || dy));
     } else if (opening && staged) {
       const first = step(opening, game, planOpponentDraft(opening, game, this.props.yourSeat));
       const sources = first && captureSources(table, staged, first);
@@ -259,7 +259,7 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
     }
   }
 
-  private play(table: HTMLElement, supply: HTMLElement, staged: HTMLElement | null, first: DraftPlan, sources: FlightSource[], reply: DraftPlan | null) {
+  private play(table: HTMLElement, supply: HTMLElement, staged: HTMLElement | null, first: DraftPlan, sources: FlightSource[], reply: DraftPlan | null, focusScrolled = false) {
     if (reply && !staged) return;
     const { game } = this.props;
     const firstFrame = prepareFrame(table, staged ?? supply, supply, first, sources, game);
@@ -277,10 +277,10 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       }
       frames.push(replyFrame);
     }
-    this.playFrames(table, frames);
+    this.playFrames(table, frames, focusScrolled);
   }
 
-  private playFrames(table: HTMLElement, frames: FlightFrame[]) {
+  private playFrames(table: HTMLElement, frames: FlightFrame[], focusScrolled: boolean) {
     const listeners = new AbortController();
     const { signal } = listeners;
     let frame: FlightFrame | undefined;
@@ -333,10 +333,28 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
     document.addEventListener("visibilitychange", stop, { signal });
     window.addEventListener("pagehide", stop, { signal });
     window.addEventListener("offline", stop, { signal });
-    const { scrollX, scrollY } = window;
+    let { scrollX, scrollY } = window;
+    let canSettle = focusScrolled;
+    if (focusScrolled) {
+      const onInput = () => { canSettle = false; };
+      for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+        window.addEventListener(type, onInput, { capture: true, passive: true, signal });
+      }
+    }
     window.addEventListener("scroll", event => {
-      // The browser can deliver the focus scroll event after these measurements.
-      if (event.target !== document || window.scrollX !== scrollX || window.scrollY !== scrollY) stop();
+      if (event.target !== document) return stop();
+      const dx = scrollX - window.scrollX;
+      const dy = scrollY - window.scrollY;
+      if (!dx && !dy) return;
+      // Firefox can settle a focus scroll by one CSS pixel on the next paint.
+      // Move both decorative layers with the board. Further scrolling cancels.
+      if (!canSettle || Math.abs(dx) > 1 || Math.abs(dy) > 1) return stop();
+      canSettle = false;
+      scrollX = window.scrollX;
+      scrollY = window.scrollY;
+      for (const part of [frame, ...frames]) {
+        if (part) part.layer.style.translate = `${dx}px ${dy}px`;
+      }
     }, { capture: true, passive: true, signal });
     window.addEventListener("resize", stop, { signal });
     window.visualViewport?.addEventListener("resize", stop, { signal });

@@ -27,13 +27,14 @@ function observePaints() {
       });
       landingRects.set(layer, landings);
     }
+    const origin = layer.getBoundingClientRect();
     return outlines.map(slot => {
       const { x, y, width, height } = slot.getBoundingClientRect();
       const style = getComputedStyle(slot);
       if (!visible(slot) || !slot.matches('span.ceramic.blank:empty') || !layer.inert ||
           style.pointerEvents !== 'none' || style.borderTopStyle !== 'solid' ||
           style.borderTopColor === 'rgba(0, 0, 0, 0)') return 'not a visible decorative slot';
-      const rect = [x, y, width, height];
+      const rect = [x - origin.x, y - origin.y, width, height];
       return landingRects.get(layer).find(landing => landing.rect.every((edge, i) =>
         Math.abs(edge - rect[i]) < 1))?.color ?? 'missed the landing position';
     }).sort();

@@ -105,8 +105,7 @@ function currentDestination(root: HTMLElement) {
 function focusControl(control: HTMLElement | null | undefined, keyboard: boolean) {
   if (!control) return;
   control.focus({ preventScroll: true });
-  // Draft motion measures the visible table immediately after this focus handoff.
-  if (keyboard) control.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+  if (keyboard) control.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function PickSummary({ count, color, source, markerNote }: {
