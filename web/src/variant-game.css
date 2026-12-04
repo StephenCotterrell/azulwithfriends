@@ -42,6 +42,8 @@
   }
   .game-table[data-variant] .match-layout .factory-rack .plate:nth-child(n) { grid-column: span 2; margin: 0; }
   .game-table[data-variant="7"] .match-layout .factory-rack .plate:first-child { grid-column: 2 / span 2; }
+  /* Reserve a label height between factory rows, including when shortcuts are off. */
+  .game-table .match-layout .supply .factory-rack { row-gap: calc(2px + var(--factory-key-height)); }
 }
 @media (max-width: 640px) and (orientation: portrait) {
   /* Let only the visible center groups contribute to the height on larger boards. */
@@ -77,6 +79,10 @@
 }
 @media (max-width: 640px) and (min-height: 700px) and (orientation: portrait) {
   .game-table:is([data-variant="6"], [data-variant="7"]) .match-layout .table-center { justify-content: start; }
+  /* These two-column centers sit beside the rack. Keep their lower tiles in the same keyboard lanes as the second factory row. */
+  .game-table:is([data-variant="6"], [data-variant="7"]) .center-groups > :nth-child(-n+2 of :not(.draft-sizer)) {
+    margin-block-end: var(--factory-key-height);
+  }
   .game-table:is([data-variant="6"], [data-variant="7"]) .match-layout .own { --portrait-row-trim: 3px; }
   .game-table[data-variant] .match-layout .own .pattern-row {
     min-block-size: max(var(--tile-size) + 3px, min(44px, 28svh / var(--board-size)) - var(--portrait-row-trim, 0px), 1.6rem);
