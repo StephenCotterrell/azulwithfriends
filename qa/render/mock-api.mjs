@@ -59,7 +59,9 @@ export async function installMockApi(page, baseURL, screen, data) {
     return {matchId: room.game.matchId, revision: room.game.revision, complete: spec.history !== 'partial', events};
   }
   const json = (status, body) => ({status, json: body});
-  function dispatch(method, path, body) {
+  function dispatch(method, url, body) {
+    const path = url.pathname;
+    if (method === 'GET' && path === '/api/labs/config' && screen.id === 'labs-disabled') return json(200, {enabled: false});
     if (method === 'GET' && path === '/api/lobby') {
       if (spec.lobby === 'error') return json(503, {error: unavailable});
       const rooms = spec.lobby === 'populated' ? [
@@ -97,7 +99,7 @@ export async function installMockApi(page, baseURL, screen, data) {
       }
       return json(201, room);
     }
-    const match = /^\/api\/rooms\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+    const match = /^\/api\/rooms\/([^/]+)(?:\/(.+))?$/.exec(path);
     requireState(match && [room.id,room.slug].includes(match[1]), 'Unrecognized API route or room');
     const action = match[2];
     if (method === 'GET' && !action) {
@@ -171,7 +173,7 @@ export async function installMockApi(page, baseURL, screen, data) {
     if (!/^\/api(?:\/|$)/.test(url.pathname)) return route.fallback();
     let reply;
     try {
-      reply = dispatch(method, url.pathname, request.postDataJSON() || {});
+      reply = dispatch(method, url, request.postDataJSON() || {});
     } catch (error) {
       const message = `${screen.id}: ${method} ${url.pathname} — ${error.message}`;
       errors.push(message);

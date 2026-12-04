@@ -30,6 +30,7 @@ type app struct {
 	clockChanges  chan<- struct{}
 	db            *pgxpool.Pool
 	secureCookies bool
+	labsEnabled   bool
 	cookieName    string
 	origins       *http.CrossOriginProtection
 	creationMu    sync.Mutex
@@ -42,7 +43,11 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 }
 
 func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}) http.Handler {
-	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
+	return WithWorkersAndLabs(db, dist, secureCookies, push, clockChanges, nil)
+}
+
+func WithWorkersAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, labs *Labs) http.Handler {
+	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, labsEnabled: labs != nil, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}
@@ -88,7 +93,7 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 	mux.Handle("GET /experimental/room/{id}", files)
 	mux.Handle("GET /experimental/room/{id}/{$}", files)
 	mux.Handle("GET /", files)
-	return mux
+	return labs.routes(mux, a)
 }
 
 func (a *app) wakeClockWorker(room database.Room) {
@@ -104,11 +109,12 @@ func staticFiles(dir http.Dir) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Path
 		isInvitation := r.PathValue("id") != ""
-		if isInvitation {
+		isLabs := name == "/labs" || name == "/labs/"
+		if isInvitation || isLabs {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		}
-		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation {
+		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation || isLabs {
 			name = "/index.html"
 		}
 		file, err := dir.Open(name)

@@ -1,9 +1,11 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { colorsForVariant, isExperimentalVariant, seatName, type Color, type DraftMotion, type Game, type Move, type Room } from "./api";
 import { Ceramic } from "./Ceramic";
 import { MatchClocks } from "./ChessClock";
 import { floorCosts, placementPrompt, PlayerBoard, sourceName, SupplyTiles, type TileGroup, type TileSupply } from "./TableBoard";
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
+import { LiveCoach } from "./LiveCoach";
+import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { ScoreHistory } from "./ScoreHistory";
 import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
 import { OpponentDraftMotion } from "./OpponentDraftMotion";
@@ -232,6 +234,8 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const palette = colorsForVariant(game.variant);
   const experimental = palette.length !== 5;
   const humanMatch = room.seats.length === 2 && room.seats.every(seat => !seat.isBot);
+  const coaching = useContext(CoachSession) && isCoachingRoom(room);
+  const coachRoomId = game.finished && coaching ? room.id : undefined;
   const yourTurn = !game.finished && room.yourSeat > 0 && game.turn === room.yourSeat;
   const locked = busy || networkPaused;
   const active = yourTurn && !locked;
@@ -434,9 +438,11 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           showFactoryKeys={keyboardShortcuts} markerNote="" onChange={() => {}} onPick={() => {}} staged />}
         {game.finished && lastDraft}
         <div className="boards">{(game.finished ? [room.yourSeat, 3 - room.yourSeat] : [room.yourSeat]).map(seat => renderBoard(seat))}</div>
+        {coaching && active && game.matchId && <LiveCoach key={game.matchId + ":" + game.revision}
+          roomId={room.id} matchId={game.matchId} game={game} selected={selected} />}
       </div>
     </div>
-    {reviewOpen && <MatchReviewDialog key={review.matchId} full={review.full} trigger={review.trigger} fallback={heading}
+    {reviewOpen && <MatchReviewDialog key={review.matchId} full={review.full} coachRoomId={coachRoomId} trigger={review.trigger} fallback={heading}
       history={history && (history.revision >= review.revision || error) ? history : null} error={error} retry={retry} names={names} yourSeat={room.yourSeat}
       returnLabel={game.finished ? "Return to final scores" : yourTurn ? "Return to draft" : "Return to table"}
       interrupted={networkPaused} onClose={() => setReview(null)} />}

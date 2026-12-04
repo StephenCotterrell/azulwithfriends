@@ -38,9 +38,10 @@ func (a *app) lobby(w http.ResponseWriter, r *http.Request) {
 		slog.Error("resume game database request failed", "error", err)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Rooms      []database.LobbyRoom `json:"rooms"`
-		ResumeGame string               `json:"resumeGame,omitempty"`
-	}{rooms, resumeGame.Slug})
+		Rooms       []database.LobbyRoom `json:"rooms"`
+		ResumeGame  string               `json:"resumeGame,omitempty"`
+		LabsEnabled bool                 `json:"labsEnabled,omitempty"`
+	}{rooms, resumeGame.Slug, a.labsEnabled})
 }
 
 func preferredGame(r *http.Request) string {
@@ -317,7 +318,7 @@ func roomError(w http.ResponseWriter, err error) {
 		errors.Is(err, database.ErrStaleMove), errors.Is(err, database.ErrIllegalMove), errors.Is(err, database.ErrGameStarted),
 		errors.Is(err, database.ErrNeedBotGame), errors.Is(err, database.ErrRematchUnavailable), errors.Is(err, database.ErrStaleRematch),
 		errors.Is(err, database.ErrSoloStartConflict), errors.Is(err, database.ErrHumanRematchUnavailable),
-		errors.Is(err, database.ErrUndoUnavailable), errors.Is(err, database.ErrStaleUndo):
+		errors.Is(err, database.ErrUndoUnavailable), errors.Is(err, database.ErrStaleUndo), errors.Is(err, database.ErrExplanationUnavailable), errors.Is(err, database.ErrCoachUnavailable):
 		problem(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("room database request failed", "error", err)

@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { colorsForVariant, type Board, type Color, type HistoricalTable, type HistoryEvent, type MatchHistory, type Tile } from "./api";
+import { ReplayExplanation } from "./ReplayExplanation";
 import { Ceramic } from "./Ceramic";
 import { historyDraftEffects } from "./historyDraft";
 import { TableIcon } from "./TableActions";
@@ -9,6 +10,7 @@ type ViewerProps = {
   history: MatchHistory;
   names: [string, string];
   initialIndex: number;
+  coachRoomId?: string;
   full: boolean;
   onBack: () => void;
 };
@@ -124,7 +126,7 @@ function BoardNote({ event, seat, previous }: { event: HistoryEvent; seat: numbe
   </div> : null;
 }
 
-function RecordedPosition({ history, names, initialIndex, full, onBack }: ViewerProps) {
+function RecordedPosition({ history, names, initialIndex, full, coachRoomId, onBack }: ViewerProps) {
   const [position, setPosition] = useState(initialIndex);
   const [chosenSeat, setChosenSeat] = useState<number | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -147,6 +149,11 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
   const moveCount = list.filter(item => item.kind === "draft").length;
   const moveCaption = history.complete ? "After move" : "After recorded move";
   const comparedBoard = event.kind === "draft" || event.kind === "scoring" ? previous?.players[seat - 1] : undefined;
+  const priorKind = list[index - 1]?.kind;
+  const explainable = full && coachRoomId && history.complete && list[0]?.kind === "opening" &&
+    list.at(-1)?.kind === "final" && last?.finished && !last.timedOutSeat &&
+    !experimental && event.kind === "draft" && table.lastMove?.seat === 1 &&
+    previous?.turn === 1 && previous.round === table.round && (priorKind === "opening" || priorKind === "draft" || priorKind === "refill");
   const stepCaption = `Step ${index + 1} of ${list.length}`;
   function seek(next: number) {
     setPosition(next);
@@ -162,6 +169,8 @@ function RecordedPosition({ history, names, initialIndex, full, onBack }: Viewer
         <div><p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>
           <h3>{description.title}</h3><p>{description.detail}</p></div>
       </div>
+      {explainable && <ReplayExplanation key={`explain-${index}`} roomId={coachRoomId} matchId={history.matchId} eventIndex={index}
+        round={table.round} move={table.lastMove!} />}
       <section className="history-position" aria-label={`${names[seat - 1]}’s recorded board`}>
         <div className="history-board-choices" role="group" aria-label="Choose a player’s board">
           {table.players.map((player, i) => <button key={i} type="button" data-replay-seat={i + 1} aria-pressed={seat === i + 1}

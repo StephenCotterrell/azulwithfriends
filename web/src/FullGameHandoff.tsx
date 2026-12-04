@@ -5,22 +5,24 @@ import { newSoloId } from "./soloAttempt";
 
 // A lost reply can follow a committed game. Keep this request independent of
 // any pending game the player already has in the regular lobby.
-const attemptKey = "azul.learn.beginner-attempt.v1";
-let pendingId: string | null = null;
+const pendingIds = new Map<string, string>();
 
-function handoffId() {
-  try { pendingId ??= sessionStorage.getItem(attemptKey); } catch { /* Private browsing. */ }
-  pendingId ||= newSoloId();
-  try { sessionStorage.setItem(attemptKey, pendingId); } catch { /* Keep the in-memory ID. */ }
-  return pendingId;
+function handoffId(key: string) {
+  let id = pendingIds.get(key);
+  try { id ??= sessionStorage.getItem(key) ?? undefined; } catch { /* Private browsing. */ }
+  id ||= newSoloId();
+  pendingIds.set(key, id);
+  try { sessionStorage.setItem(key, id); } catch { /* Keep the in-memory ID. */ }
+  return id;
 }
 
-function forgetHandoff() {
-  pendingId = null;
-  try { sessionStorage.removeItem(attemptKey); } catch { /* No saved copy. */ }
+function forgetHandoff(key: string) {
+  pendingIds.delete(key);
+  try { sessionStorage.removeItem(key); } catch { /* No saved copy. */ }
 }
 
-export function FullGameHandoff({ shortcut = false }: { shortcut?: boolean }) {
+export function FullGameHandoff({ shortcut = false, coaching = false }: { shortcut?: boolean; coaching?: boolean }) {
+  const attemptKey = coaching ? "azul.labs.beginner-attempt.v1" : "azul.learn.beginner-attempt.v1";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<symbol | null>(null);
@@ -51,15 +53,15 @@ export function FullGameHandoff({ shortcut = false }: { shortcut?: boolean }) {
     try {
       await postJSON("/api/session/guest");
       if (request.current !== token) return;
-      const id = handoffId();
+      const id = handoffId(attemptKey);
       submitted = true;
-      const room = await postJSON<Room>("/api/solo-games", { id, level: "beginner" });
+      const room = await postJSON<Room>("/api/solo-games", { id, level: "beginner", undoMode: coaching ? "once" : undefined });
       if (request.current !== token) return;
-      enterSoloRoom(room);
-      forgetHandoff();
+      enterSoloRoom(room, coaching);
+      forgetHandoff(attemptKey);
     } catch (cause) {
       if (request.current !== token) return;
-      if (submitted && cause instanceof APIError && (cause.status === 400 || cause.status === 409)) forgetHandoff();
+      if (submitted && cause instanceof APIError && (cause.status === 400 || cause.status === 409)) forgetHandoff(attemptKey);
       setError(cause instanceof Error ? cause.message : "Couldn’t start the game. Try again.");
       request.current = null;
       setBusy(false);
@@ -69,9 +71,10 @@ export function FullGameHandoff({ shortcut = false }: { shortcut?: boolean }) {
   return <div className={shortcut ? "full-game-handoff handoff-shortcut" : "full-game-handoff"}>
     <button type="button" className={shortcut ? "text-button" : undefined} disabled={busy}
       aria-busy={busy} aria-describedby={description} onClick={() => void play()}>
-      {busy ? "Starting game…" : error ? "Retry full game" : "Play a full game"}
+      {busy ? "Starting game…" : coaching ? (error ? "Retry coaching game" : "Start coaching game") : error ? "Retry full game" : "Play a full game"}
     </button>
-    <small id={description}>{shortcut ? "Against Beginner" : "A full wall row ends the game after that round. Highest score wins."}</small>
+    <small id={description}>{coaching ? "Play Beginner on the Classic board with one undo per round. Compare drafts during play and review your moves afterward." :
+      shortcut ? "Against Beginner" : "A full wall row ends the game after that round. Highest score wins."}</small>
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
 }

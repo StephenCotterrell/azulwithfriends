@@ -5,14 +5,14 @@ import { planOpponentDraft } from "./opponentDraft";
 // this navigation only. The room GET remains authoritative.
 const key = "azul.solo-opening.v1";
 
-export function enterSoloRoom(room: Room) {
+export function enterSoloRoom(room: Room, coaching = false) {
   try {
     sessionStorage.removeItem(key);
     if (room.openingMotion && !document.hidden) {
       sessionStorage.setItem(key, JSON.stringify({ id: room.id, at: Date.now(), deal: room.openingMotion }));
     }
   } catch { /* The playable room does not require storage. */ }
-  window.location.assign(roomPath(room.slug, room.variant));
+  window.location.assign(roomPath(room.slug, room.variant) + (coaching ? "?coach=1" : ""));
 }
 
 export function takeOpeningHandoff() {
