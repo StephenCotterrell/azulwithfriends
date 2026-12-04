@@ -311,7 +311,7 @@ async function coverage(browser) {
       document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY,
       lastFlightScroll: window.draftPaints?.lastFlightScroll,
       phases: window.draftPaints?.phases.map(p => ({ revision: p.revision, frames: p.frames, startScroll: p.scrollY })) }));
-    console.error('At failure', { focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length });
+    console.error('At failure', JSON.stringify({ focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length }));
     throw error;
   } finally {
     await page.close();

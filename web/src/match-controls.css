@@ -72,6 +72,9 @@
   --factory-key-font: .67rem;
   --factory-key-height: calc(1.25 * var(--factory-key-font) + 2px);
 }
+/* Keyboard navigation scrolls to the focused tile or row itself. Avoid a
+   second browser anchor adjustment while the accepted draft is being painted. */
+.game-table:has(:is([data-source], [data-row]):focus-visible) .match-layout { overflow-anchor: none; }
 .plate[data-factory-key] { position: relative; }
 .plate[data-factory-key]::after {
   content: attr(data-factory-key);
