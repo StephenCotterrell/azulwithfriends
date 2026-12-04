@@ -94,7 +94,7 @@ function observePaints() {
     if (!layer || seen.has(layer)) return;
     seen.add(layer);
     const lead = layer.querySelector('.opponent-draft-tile').getAnimations()[0];
-    const phase = { revision: Number(layer.dataset.revision), frames: 0, snapshots: [],
+    const phase = { revision: Number(layer.dataset.revision), frames: 0, snapshots: [], scrollY,
       ready: table.querySelector('.turn').textContent.trim() === 'Your turn' && !!table.querySelector('button.tile-group:enabled'),
       duration: lead.effect.getTiming().duration, start: null };
     probe.phases.push(phase);
@@ -263,21 +263,13 @@ async function coverage(browser) {
         await page.keyboard.press('Enter');
         await page.keyboard.press('5');
         await page.locator('.own button[data-row="5"]:focus').waitFor();
-        // Row focus can already put us at the bottom. Give the wheel a real
-        // scroll range and wait for that gesture to finish before pressing Enter.
-        const scrollDistance = await page.evaluate(() => {
-          window.scrollTo({ top: 0, behavior: 'instant' });
-          window.addEventListener('wheel', () => {
-            document.addEventListener('scrollend', function atBottom() {
-              if (window.scrollY + window.innerHeight < document.scrollingElement.scrollHeight - 2) return;
-              window.draftPaints.wheelSettled = true;
-              document.removeEventListener('scrollend', atBottom);
-            });
-          }, { once: true, passive: true });
-          return document.scrollingElement.scrollHeight;
+        // Start Enter at the bottom so returning focus to the factories must
+        // scroll during the commit. An ongoing wheel gesture cancels live motion.
+        const scrolled = await page.evaluate(() => {
+          window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
+          return scrollY > 0 && scrollY + innerHeight >= document.scrollingElement.scrollHeight - 2;
         });
-        await page.mouse.wheel(0, scrollDistance);
-        await page.waitForFunction(() => window.draftPaints.wheelSettled);
+        assert.ok(scrolled, 'the focused pattern row starts at the bottom of the page');
         assert.equal(await page.locator('.own button[data-row="5"]:enabled:focus').count(), 1);
       } else {
         await group.click();
@@ -317,7 +309,8 @@ async function coverage(browser) {
   } catch (error) {
     const focus = await page.evaluate(() => ({ control: document.activeElement?.getAttribute('aria-label') ||
       document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY,
-      lastFlightScroll: window.draftPaints?.lastFlightScroll, phases: window.draftPaints?.phases.map(p => [p.revision, p.frames]) }));
+      lastFlightScroll: window.draftPaints?.lastFlightScroll,
+      phases: window.draftPaints?.phases.map(p => ({ revision: p.revision, frames: p.frames, startScroll: p.scrollY })) }));
     console.error('At failure', { focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length });
     throw error;
   } finally {
