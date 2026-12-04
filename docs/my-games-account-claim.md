@@ -37,7 +37,7 @@ Use the new worktree and the same Clerk configuration and Compose project as the
 
 ## Configure Clerk for My Games
 
-The account option appears in **My Games** when the Go server has a complete account configuration. Build the frontend and run migrations with the schema owner connection. Migration 016 creates the account tables, 017 grants account access to the application role, and 018 records unfinished match ownership during automatic linking. Use the existing application role when running the server.
+The account option appears in **My Games** when the Go server has a complete account configuration. Build the frontend and run migrations with the schema owner connection. Migration 016 creates the account tables, 017 grants account access to the application role, and 018 records unfinished match ownership during automatic linking. Migration 019 grants access to the new seat column for application roles that still use column-specific grants. Use the existing application role when running the server.
 
 Set these values on a local review server using public configuration from the same Clerk instance.
 
@@ -50,6 +50,16 @@ Set these values on a local review server using public configuration from the sa
 | `CLERK_JWT_KEY` | The instance's RSA public verification key in PEM format |
 
 An unset flag or invalid provider configuration leaves guest My Games available. A live publishable key requires an HTTPS browser origin. Use the configured origin throughout sign-in. The server verifies the Clerk bearer token signature, issuer, authorized origin, lifetime and session claims on every account request. The public key needs to be replaced and the server restarted if Clerk rotates it. An already-issued token remains usable until its short expiry. [Clerk JWT verification](https://clerk.com/docs/guides/sessions/manual-jwt-verification)
+
+### Stage the production rollout
+
+Keep `DATABASE_URL` on the pooled application role and `DATABASE_URL_UNPOOLED` on the direct schema-owner connection to the same production database. Railway runs `/app/server migrate` before starting the new service revision. Migrations run in one transaction with a two-second wait per lock acquisition and an eight-second application deadline. If a busy transaction blocks the migration, the pre-deploy command fails and its pending changes roll back. Retry in a quieter window after checking for the blocker.
+
+Start with `AZUL_MY_GAMES_ACCOUNTS_ENABLED=false` or unset and leave `ALLOW_INSECURE_COOKIES` unset. Check that the new revision starts as the application role, that existing room links still resume, and that new guest solo and multiplayer matches can finish, rematch, and open their replays. Check that My Games has no account prompt. Let the previous writer revision drain before enabling accounts.
+
+For the account rollout, verify the Production Clerk domain and certificates first. Set `AZUL_MY_GAMES_ORIGIN=https://azulwithfriends.com`, use the Production `pk_live_…` as `CLERK_PUBLISHABLE_KEY`, and use that same instance's exact HTTPS Frontend API origin and RSA public verification PEM as `CLERK_ISSUER` and `CLERK_JWT_KEY`. Serve or redirect account traffic to the canonical origin. After enabling the flag, use a disposable match to verify sign-in, automatic linking, and a replay in a second browser profile. [Clerk production deployment](https://clerk.com/docs/guides/development/deployment/production) · [Railway pre-deploy command](https://docs.railway.com/deployments/pre-deploy-command)
+
+For an account rollout rollback, set the flag to `false` on the same migration-aware revision. Leave the migrations and account data in place. The current writer can still finish matches already assigned to an account. Keep it active while any of those matches remain in flight.
 
 ## Import and read account history
 
