@@ -1,0 +1,45 @@
+name: azul-my-games-auto-link
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: azul_my_games_dev
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d azul_my_games_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - history:/var/lib/postgresql/data
+
+  migrate:
+    image: azul-my-games-auto-link:local
+    pull_policy: never
+    command: ["/app/server", "migrate"]
+    environment:
+      DATABASE_URL_UNPOOLED: postgres://postgres@db/azul_my_games_dev?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: azul-my-games-auto-link:local
+    build: .
+    environment:
+      DATABASE_URL: postgres://postgres@db/azul_my_games_dev?sslmode=disable
+      ALLOW_INSECURE_COOKIES: "true"
+      AZUL_MY_GAMES_ACCOUNTS_ENABLED: ${AZUL_MY_GAMES_ACCOUNTS_ENABLED:-false}
+      AZUL_MY_GAMES_ORIGIN: http://localhost:${AZUL_MY_GAMES_PORT:-4189}
+      CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+    ports:
+      - "127.0.0.1:${AZUL_MY_GAMES_PORT:-4189}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  history:

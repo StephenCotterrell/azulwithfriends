@@ -4,6 +4,8 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,6 +54,21 @@ var botUndoMigration string
 //go:embed migrations/014_chess_clock.sql
 var chessClockMigration string
 
+//go:embed migrations/015_my_games.sql
+var myGamesMigration string
+
+//go:embed migrations/016_my_games_account_claim.sql
+var myGamesAccountClaimMigration string
+
+//go:embed migrations/017_my_games_account_access.sql
+var myGamesAccountAccessMigration string
+
+//go:embed migrations/018_my_games_pending_claims.sql
+var myGamesPendingClaimsMigration string
+
+//go:embed migrations/019_my_games_seat_access.sql
+var myGamesSeatAccessMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -70,13 +87,26 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_ = tx.Rollback(rollback)
+	}()
 
-	// The transaction lock also covers the first creation of the version table.
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext('azulwithfriends.migrate'))"); err != nil {
+	// A queued ALTER can block new game requests behind it. Give lock
+	// acquisition a short wait and cap time spent holding locks across versions.
+	migrationCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if _, err := tx.Exec(migrationCtx, `SELECT set_config('lock_timeout', '2s', true),
+		set_config('statement_timeout', '8s', true)`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+
+	// The transaction lock also covers the first creation of the version table.
+	if _, err := tx.Exec(migrationCtx, "SELECT pg_advisory_xact_lock(hashtext('azulwithfriends.migrate'))"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(migrationCtx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version integer PRIMARY KEY,
 		applied_at timestamptz NOT NULL DEFAULT now()
 	)`); err != nil {
@@ -100,36 +130,86 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{12, turnAlertMigration},
 		{13, botUndoMigration},
 		{14, chessClockMigration},
+		{15, myGamesMigration},
+		{16, myGamesAccountClaimMigration},
+		{17, myGamesAccountAccessMigration},
+		{18, myGamesPendingClaimsMigration},
+		{19, myGamesSeatAccessMigration},
 	} {
 		var applied bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
+		if err := tx.QueryRow(migrationCtx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
 			return err
 		}
 		if applied {
 			continue
 		}
-		if _, err := tx.Exec(ctx, migration.sql, pgx.QueryExecModeSimpleProtocol); err != nil {
-			return err
+		if _, err := tx.Exec(migrationCtx, migration.sql, pgx.QueryExecModeSimpleProtocol); err != nil {
+			return fmt.Errorf("apply migration %03d: %w", migration.version, err)
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations(version) VALUES ($1)", migration.version); err != nil {
+		if _, err := tx.Exec(migrationCtx, "INSERT INTO schema_migrations(version) VALUES ($1)", migration.version); err != nil {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return tx.Commit(migrationCtx)
 }
 
 func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err := pool.Exec(ctx, `
 		SELECT p.id, p.display_name, s.token_hash, s.expires_at, r.id, r.game_revision, r.game_state, r.rematch_from_revision,
 		       r.clock_initial_minutes, r.clock_increment_seconds, r.clock_remaining_ms, r.clock_deadline, r.clock_revision,
-		       r.slug, r.listed_at, r.variant, r.bot_undo_mode, r.bot_undo_state, seat.number, seat.is_bot, seat.bot_level, h.revision, h.events, proposal.attempt, proposal.offered_by, proposal.status, proposal.new_room_id
+		       r.slug, r.listed_at, r.variant, r.bot_undo_mode, r.bot_undo_state, seat.number, seat.is_bot, seat.bot_level, h.revision, h.events,
+		       proposal.attempt, proposal.offered_by, proposal.status, proposal.new_room_id, proposal.offered_history_guest_id, proposal.offered_history_attempt
 		FROM players p JOIN sessions s ON s.player_id = p.id
 		JOIN room_seats seat ON seat.player_id = p.id JOIN rooms r ON r.id = seat.room_id
 		LEFT JOIN turn_subscriptions sub ON sub.session_hash = s.token_hash
 		LEFT JOIN room_history h ON h.room_id = r.id
 		LEFT JOIN room_rematches proposal ON proposal.room_id = r.id
+		LEFT JOIN history_guests guest ON guest.id = seat.history_guest_id
+		LEFT JOIN my_game_guest_links guest_game ON guest_game.guest_id = guest.id
+		LEFT JOIN my_games played ON played.match_id = guest_game.match_id
+		LEFT JOIN history_claim_pending_matches pending ON pending.room_id = r.id AND pending.seat = seat.number
 		LIMIT 0`)
-	return err
+	if err != nil {
+		return err
+	}
+	return checkMyGamesPrivileges(ctx, pool)
+}
+
+func checkMyGamesPrivileges(ctx context.Context, pool *pgxpool.Pool) error {
+	var missing []string
+	// These permissions are needed by history, rematches and room closure,
+	// including when sign-in is disabled but claimed games remain in play.
+	err := pool.QueryRow(ctx, `
+		WITH required (operation, granted) AS (VALUES
+			('INSERT room_seats.history_guest_id', has_column_privilege('room_seats', 'history_guest_id', 'INSERT')),
+			('UPDATE room_seats.history_guest_id', has_column_privilege('room_seats', 'history_guest_id', 'UPDATE')),
+			('INSERT room_rematches.offered_history_guest_id', has_column_privilege('room_rematches', 'offered_history_guest_id', 'INSERT')),
+			('UPDATE room_rematches.offered_history_guest_id', has_column_privilege('room_rematches', 'offered_history_guest_id', 'UPDATE')),
+			('INSERT room_rematches.offered_history_attempt', has_column_privilege('room_rematches', 'offered_history_attempt', 'INSERT')),
+			('UPDATE room_rematches.offered_history_attempt', has_column_privilege('room_rematches', 'offered_history_attempt', 'UPDATE')),
+			('INSERT history_guests', has_table_privilege('history_guests', 'INSERT')),
+			('UPDATE history_guests.claimed_at', has_column_privilege('history_guests', 'claimed_at', 'UPDATE')),
+			('INSERT my_games', has_table_privilege('my_games', 'INSERT')),
+			('INSERT my_game_guest_links', has_table_privilege('my_game_guest_links', 'INSERT')),
+			('SELECT history_accounts', has_table_privilege('history_accounts', 'SELECT')),
+			('INSERT history_accounts', has_table_privilege('history_accounts', 'INSERT')),
+			('UPDATE history_accounts.subject', has_column_privilege('history_accounts', 'subject', 'UPDATE')),
+			('SELECT my_game_account_links', has_table_privilege('my_game_account_links', 'SELECT')),
+			('INSERT my_game_account_links', has_table_privilege('my_game_account_links', 'INSERT')),
+			('SELECT history_guest_claims', has_table_privilege('history_guest_claims', 'SELECT')),
+			('INSERT history_guest_claims', has_table_privilege('history_guest_claims', 'INSERT')),
+			('INSERT history_claim_pending_matches', has_table_privilege('history_claim_pending_matches', 'INSERT')),
+			('DELETE history_claim_pending_matches', has_table_privilege('history_claim_pending_matches', 'DELETE'))
+		)
+		SELECT COALESCE(array_agg(operation ORDER BY operation), ARRAY[]::text[])
+		FROM required WHERE NOT granted`).Scan(&missing)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("My Games application role needs %s", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 type Player struct {

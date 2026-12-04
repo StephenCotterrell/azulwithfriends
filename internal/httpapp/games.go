@@ -70,7 +70,7 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	cookie, hash := a.newGuestCookie()
-	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires}
+	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires, HistoryHash: a.historyHash(r)}
 	room, newSession, err := database.CreateSoloGame(ctx, a.db, input.ID, level, session, variant, undoMode)
 	if err != nil {
 		roomError(w, err)
@@ -170,7 +170,7 @@ func (a *app) rematchGame(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	room, err := database.RematchGame(ctx, a.db, id, a.sessionHash(r), input.Revision)
+	room, err := database.RematchGame(ctx, a.db, id, a.sessionHash(r), input.Revision, a.historyHash(r))
 	if err != nil {
 		roomError(w, err)
 		return

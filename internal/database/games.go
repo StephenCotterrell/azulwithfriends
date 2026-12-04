@@ -63,6 +63,15 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 	if err != nil {
 		return Room{}, false, err
 	}
+	// A closed room with an archived match permanently used this request ID.
+	// Check after taking the ID so a concurrent close cannot precede this insert.
+	var archived bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM my_games WHERE room_id = $1)", id).Scan(&archived); err != nil {
+		return Room{}, false, err
+	}
+	if archived {
+		return Room{}, false, ErrSoloStartConflict
+	}
 	room, newSession, err := seatPlayer(ctx, tx, room, session)
 	if err != nil {
 		return Room{}, false, err
@@ -85,22 +94,22 @@ func StartGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash [
 	if !undoMode.Valid() {
 		return Room{}, ErrInvalidUndoMode
 	}
-	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode)
+	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode, nil)
 }
 
 func PlayMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, move game.Move) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff)
+	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil)
 }
 
-func RematchGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff)
+func RematchGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, historyHash []byte) (Room, error) {
+	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff, historyHash)
 }
 
 func UndoMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff)
+	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff, nil)
 }
 
-func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode) (Room, error) {
+func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode, historyHash []byte) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNoSeat
 	}
@@ -155,6 +164,26 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		}
 		if revision != snapshot.revision {
 			return Room{}, ErrStaleRematch
+		}
+		// Only a newly started match can acquire the host's refreshed browser
+		// credential. The previous result already has its own archived links.
+		historyGuestID, err := findSeatHistoryGuest(ctx, tx, historyHash)
+		if err != nil {
+			return Room{}, err
+		}
+		if _, err := tx.Exec(ctx, `
+			WITH previous_guest AS (
+				SELECT guest.id FROM room_seats seat
+				JOIN history_guests guest ON guest.id = seat.history_guest_id
+				WHERE seat.room_id = $1 AND seat.number = 1 AND guest.claimed_at IS NULL
+				  AND guest.expires_at > statement_timestamp() FOR SHARE OF guest
+			), next_guest AS (
+				SELECT COALESCE($2::uuid, (SELECT id FROM previous_guest)) AS id
+			)
+			UPDATE room_seats seat SET history_guest_id = next_guest.id FROM next_guest
+			WHERE seat.room_id = $1 AND seat.number = 1 AND seat.history_guest_id IS DISTINCT FROM next_guest.id`,
+			snapshot.room.ID, historyGuestID); err != nil {
+			return Room{}, err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM room_history WHERE room_id = $1", snapshot.room.ID); err != nil {
 			return Room{}, err
@@ -257,6 +286,11 @@ func commitGame(ctx context.Context, tx pgx.Tx, snapshot roomSnapshot, isBotGame
 	}
 	if err := snapshot.saveGameState(ctx, tx); err != nil {
 		return Room{}, err
+	}
+	if snapshot.state.Finished {
+		if err := snapshot.saveCompletedMatch(ctx, tx); err != nil {
+			return Room{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Room{}, err

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { APIError, postJSON, type Room } from "./api";
+import { APIError, postJSON, prepareHistoryBrowser, type Room } from "./api";
 import { enterSoloRoom } from "./soloOpening";
 import { newSoloId } from "./soloAttempt";
 
@@ -50,6 +50,8 @@ export function FullGameHandoff({ shortcut = false }: { shortcut?: boolean }) {
     let submitted = false;
     try {
       await postJSON("/api/session/guest");
+      if (request.current !== token) return;
+      await prepareHistoryBrowser();
       if (request.current !== token) return;
       const id = handoffId();
       submitted = true;

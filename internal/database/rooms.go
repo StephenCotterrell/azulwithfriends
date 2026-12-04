@@ -90,6 +90,7 @@ type RoomSession struct {
 	ExistingHash []byte
 	NewHash      []byte
 	ExpiresAt    time.Time
+	HistoryHash  []byte
 }
 
 type roomReader interface {
@@ -357,7 +358,11 @@ func seatPlayer(ctx context.Context, tx pgx.Tx, room Room, session RoomSession) 
 		}
 	}
 	room.YourSeat = len(room.Seats) + 1
-	if _, err := tx.Exec(ctx, "INSERT INTO room_seats (room_id, number, player_id) VALUES ($1, $2, $3)", room.ID, room.YourSeat, player.ID); err != nil {
+	historyGuestID, err := findSeatHistoryGuest(ctx, tx, session.HistoryHash)
+	if err != nil {
+		return Room{}, false, err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO room_seats (room_id, number, player_id, history_guest_id) VALUES ($1, $2, $3, $4)", room.ID, room.YourSeat, player.ID, historyGuestID); err != nil {
 		return Room{}, false, err
 	}
 	room.Seats = append(room.Seats, seatLabel(room.YourSeat, player.DisplayName, ""))
@@ -365,4 +370,17 @@ func seatPlayer(ctx context.Context, tx pgx.Tx, room Room, session RoomSession) 
 		room.Listed = false
 	}
 	return room, newSession, nil
+}
+
+// Room-seat authorization is separate. A missing browser credential can still
+// take a seat or use the previously recorded guest link for a new rematch.
+func findSeatHistoryGuest(ctx context.Context, tx pgx.Tx, historyHash []byte) (*string, error) {
+	if len(historyHash) == 0 {
+		return nil, nil
+	}
+	id, err := FindHistoryGuest(ctx, tx, historyHash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &id, err
 }

@@ -24,6 +24,8 @@ Use `--screen`, `--device`, or `--browser` to select a subset; use `--jobs` to s
 
 Build the frontend with `npm --prefix web run build` and run `node --test qa/render/*.test.mjs` for the regression suite. To run only the live keyboard checks, use `node --test qa/render/keyboard-play.test.mjs`. This test generates synthetic rooms and opens them on loopback in Chromium, Firefox and WebKit. Set `AZUL_KEYBOARD_ENGINES` to a comma-separated list to select browsers.
 
+Run `AZUL_TEST_ORIGIN=http://127.0.0.1:8080 node qa/render/my-games.mjs` against the Go server with a disposable local PostgreSQL database to test guest history, rematches and private replay access with real games. Set `AZUL_MY_GAMES_SCREENSHOTS` to an output directory to save the screen captures.
+
 ## Run in GitHub Actions
 
 Open **Actions → Responsive render audit → Run workflow**. Select a ref containing the suite. Leave the cell input empty for the complete matrix or paste one `screen@device` pair from `--list`. GitHub enables the dispatch control after the workflow reaches the default branch.

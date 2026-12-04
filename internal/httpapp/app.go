@@ -32,9 +32,9 @@ type app struct {
 	secureCookies bool
 	cookieName    string
 	origins       *http.CrossOriginProtection
-	creationMu    sync.Mutex
-	windowEnd     time.Time
-	creations     int
+	creations     creationWindow
+	historyGuests creationWindow
+	clerk         *ClerkAuth
 }
 
 func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
@@ -42,7 +42,11 @@ func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
 }
 
 func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}) http.Handler {
-	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection()}
+	return WithMyGamesAccounts(db, dist, secureCookies, push, clockChanges, nil)
+}
+
+func WithMyGamesAccounts(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth) http.Handler {
+	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}
@@ -53,6 +57,14 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 	})
 	mux.HandleFunc("POST /api/session", a.saveSession)
 	mux.HandleFunc("POST /api/session/guest", a.ensureGuestSession)
+	mux.HandleFunc("POST /api/my-games/browser", a.prepareHistoryBrowser)
+	mux.HandleFunc("GET /api/my-games", a.listMyGames)
+	mux.HandleFunc("GET /api/my-games/{match}/replay", a.myGameReplay)
+	mux.HandleFunc("GET /api/my-games/account/config", a.myGamesAccountConfig)
+	mux.HandleFunc("GET /api/my-games/account", a.listAccountMyGames)
+	mux.HandleFunc("GET /api/my-games/account/{match}/replay", a.accountMyGameReplay)
+	mux.HandleFunc("GET /api/my-games/account/claim", a.countGuestClaim)
+	mux.HandleFunc("POST /api/my-games/account/claim", a.claimGuestHistory)
 	mux.HandleFunc("GET /api/turn-alerts/config", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"publicKey": push.PublicKey()})
 	})
@@ -87,6 +99,12 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 	mux.Handle("GET /experimental/{$}", files)
 	mux.Handle("GET /experimental/room/{id}", files)
 	mux.Handle("GET /experimental/room/{id}/{$}", files)
+	mux.Handle("GET /my-games", files)
+	mux.Handle("GET /my-games/{$}", files)
+	mux.Handle("GET /my-games/{match}/replay", files)
+	mux.Handle("GET /my-games/{match}/replay/{$}", files)
+	mux.Handle("GET /my-games/account/{match}/replay", files)
+	mux.Handle("GET /my-games/account/{match}/replay/{$}", files)
 	mux.Handle("GET /", files)
 	return mux
 }
@@ -104,11 +122,11 @@ func staticFiles(dir http.Dir) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Path
 		isInvitation := r.PathValue("id") != ""
-		if isInvitation {
-			w.Header().Set("Referrer-Policy", "no-referrer")
-			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		isMyGames := name == "/my-games" || name == "/my-games/" || r.PathValue("match") != ""
+		if isInvitation || isMyGames {
+			privatePage(w)
 		}
-		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation {
+		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation || isMyGames {
 			name = "/index.html"
 		}
 		file, err := dir.Open(name)
@@ -124,11 +142,19 @@ func staticFiles(dir http.Dir) http.HandlerFunc {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-cache")
+		if isMyGames {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		if strings.HasPrefix(name, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 	}
+}
+
+func privatePage(w http.ResponseWriter) {
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -148,7 +174,11 @@ type playerResponse struct {
 }
 
 func (a *app) sessionHash(r *http.Request) []byte {
-	cookie, err := r.Cookie(a.cookieName)
+	return browserTokenHash(r, a.cookieName)
+}
+
+func browserTokenHash(r *http.Request, name string) []byte {
+	cookie, err := r.Cookie(name)
 	if err != nil || len(cookie.Value) != 43 {
 		return nil
 	}
@@ -271,28 +301,42 @@ func (a *app) createGuestSession(w http.ResponseWriter, ctx context.Context, nam
 }
 
 func (a *app) newGuestCookie() (*http.Cookie, []byte) {
+	return newBrowserCookie(a.cookieName, a.secureCookies, sessionLifetime)
+}
+
+func newBrowserCookie(name string, secure bool, lifetime time.Duration) (*http.Cookie, []byte) {
 	token := make([]byte, 32)
 	rand.Read(token)
 	hash := sha256.Sum256(token)
 	cookie := &http.Cookie{
-		Name: a.cookieName, Value: base64.RawURLEncoding.EncodeToString(token), Path: "/",
-		HttpOnly: true, Secure: a.secureCookies, SameSite: http.SameSiteLaxMode,
-		MaxAge: int(sessionLifetime.Seconds()), Expires: time.Now().Add(sessionLifetime).UTC(),
+		Name: name, Value: base64.RawURLEncoding.EncodeToString(token), Path: "/",
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+		MaxAge: int(lifetime.Seconds()), Expires: time.Now().Add(lifetime).UTC(),
 	}
 	return cookie, hash[:]
 }
 
 // Bound anonymous writes on the single public instance without trusting forwarded IPs.
 func (a *app) allowCreation(now time.Time) bool {
-	a.creationMu.Lock()
-	defer a.creationMu.Unlock()
-	if !now.Before(a.windowEnd) {
-		a.windowEnd = now.Add(time.Minute)
-		a.creations = 0
+	return a.creations.allow(now)
+}
+
+type creationWindow struct {
+	mu    sync.Mutex
+	end   time.Time
+	count int
+}
+
+func (c *creationWindow) allow(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !now.Before(c.end) {
+		c.end = now.Add(time.Minute)
+		c.count = 0
 	}
-	if a.creations >= 60 {
+	if c.count >= 60 {
 		return false
 	}
-	a.creations++
+	c.count++
 	return true
 }

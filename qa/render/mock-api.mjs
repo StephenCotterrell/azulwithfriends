@@ -29,6 +29,25 @@ export async function installMockApi(page, baseURL, screen, data) {
   let closed = false;
   const errors = [];
   const requireState = (condition, message) => { if (!condition) throw Error(message); };
+  const archives = spec.myGames ? [5, 4, 7].map((boardSize, index) => {
+    const {rooms, history} = data.variants[boardSize];
+    const {game, seats} = rooms.final;
+    const botLevel = boardSize === 4 ? 'beginner' : undefined;
+    const names = [seats[0].displayName, botLevel ? 'Azul Bot' : seats[1].displayName];
+    return {
+      match: {
+        matchId: game.matchId,
+        completedAt: `2025-01-${15 - index}T10:00:00Z`,
+        opponentName: names[1],
+        opponentType: botLevel ? 'bot' : 'human',
+        botLevel,
+        boardSize,
+        result: game.winners.length === 2 ? 'tie' : game.winners[0] === 1 ? 'win' : 'loss',
+        replayAvailable: true,
+      },
+      replay: {history, names},
+    };
+  }) : [];
   function loadStage(next) {
     const previous = room;
     stage = next;
@@ -73,6 +92,16 @@ export async function installMockApi(page, baseURL, screen, data) {
       return json(200, spec.resume ? {resumeGame: room.slug, resumeVariant: size} : {});
     }
     if (method === 'GET' && path === '/api/me') return json(200, {player: displayName ? {displayName} : null});
+    if (method === 'GET' && path === '/api/my-games/account/config') return json(200, {enabled: false});
+    if (method === 'GET' && path === '/api/my-games' && spec.myGames) {
+      return json(200, {matches: archives.map(({match}) => match)});
+    }
+    const archivedReplay = /^\/api\/my-games\/([^/]+)\/replay$/.exec(path);
+    if (method === 'GET' && archivedReplay && spec.myGames) {
+      const archive = archives.find(({match}) => encodeURIComponent(match.matchId) === archivedReplay[1]);
+      return archive ? json(200, archive.replay) : json(404, {error: 'Replay unavailable.'});
+    }
+    if (method === 'POST' && path === '/api/my-games/browser') return json(200, {ready: true});
     if (method === 'POST' && path === '/api/session/guest') return json(200, {player: {displayName}});
     if (method === 'POST' && path === '/api/session') {
       requireState(typeof body.displayName === 'string' && body.displayName.trim(), 'Expected a display name');
