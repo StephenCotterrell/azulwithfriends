@@ -63,8 +63,9 @@ async function openSettings(page, key = 'Tab') {
 async function closeSettings(page, key = 'Escape', target = button(page, 'More'), tabKey = 'Shift+Tab') {
   if (key === 'Enter') await tabTo(page, button(page, 'Done'), tabKey);
   await page.keyboard.press(key);
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  // The native dialog close event can run after the dialog is already hidden.
+  // Native close can restore More before the app's close handler runs. Wait for
+  // that handler to unmount the dialog before checking or moving focus again.
+  await page.locator('#table-actions').waitFor({ state: 'detached' });
   const targetElement = await target.elementHandle();
   try {
     await page.waitForFunction(element => element === document.activeElement, targetElement);
@@ -537,6 +538,39 @@ async function checkNarrowDirections(page, _family, posts) {
   assert.deepEqual(posts, []);
 }
 
+async function checkFactoryBadges(page) {
+  const layout = () => page.locator('.supply, .plate, .boards .own').evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return [x + scrollX, y + scrollY, width, height];
+  }));
+  const before = await layout();
+  await enableShortcuts(page);
+  assert.deepEqual(await layout(), before, 'Showing factory keys keeps the rack and board in place');
+  const badges = await page.locator('.plate[data-factory-key]').evaluateAll(plates => plates.map(plate => {
+    const r = plate.getBoundingClientRect();
+    const style = getComputedStyle(plate, '::after');
+    // CSSOM resolves the generated label's used size, padding and translation.
+    const px = property => parseFloat(style.getPropertyValue(property));
+    const width = px('width') + (style.boxSizing === 'border-box' ? 0 :
+      px('padding-left') + px('padding-right') + px('border-left-width') + px('border-right-width'));
+    const shift = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+    const left = r.left + plate.clientLeft + px('left') + shift.e;
+    const top = r.top + plate.clientTop + px('top') + shift.f;
+    const previous = plates.map(other => other.getBoundingClientRect()).filter(other =>
+      other.bottom < r.top && left < other.right && other.left < left + width);
+    const header = plate.closest('.supply').querySelector('.supply-bar').getBoundingClientRect();
+    return { centered: Math.abs(left + width / 2 - (r.left + r.width / 2)) < 1,
+      above: top < r.top, clear: previous.every(other => top >= other.bottom - .1) && top >= header.bottom - .1,
+      decorative: style.pointerEvents === 'none' };
+  }));
+  assert.equal(badges.length, 7);
+  for (const badge of badges) assert.deepEqual(badge, { centered: true, above: true, clear: true, decorative: true });
+  await page.keyboard.press('7');
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('.own [data-row]:enabled:focus').count());
+  assert.deepEqual(await layout(), before, 'Switching to placement help keeps the same geometry');
+}
+
 async function checkFloorOnly(page, family, posts) {
   const game = family.rooms.pressure.game;
   const floorOnly = game.legalMoves.find(move => move.source === 4 && move.color === 'white');
@@ -663,6 +697,8 @@ for (const engine of requestedEngines) {
           checkLandscapeFactoryEdge));
       await t.test('7 × 7 directional shortcuts follow the narrow rack and reach the center', () =>
         inRoom(browser, { size: 7, viewport: { width: 390, height: 844 } }, checkNarrowDirections));
+      await t.test('7 × 7 factory badges clear the row above on a short phone', () =>
+        inRoom(browser, { size: 7, bot: 'beginner', viewport: { width: 375, height: 667 } }, checkFactoryBadges));
       await t.test('settings, text entry and history own their keyboard events', () => inRoom(browser, { size: 5 },
         (page, _family, posts) => checkSettingsAndHistory(page, posts)));
       await t.test('floor-only placement requires deliberately activating the floor button', () => inRoom(browser, {
