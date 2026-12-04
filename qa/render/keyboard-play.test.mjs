@@ -63,8 +63,9 @@ async function openSettings(page, key = 'Tab') {
 async function closeSettings(page, key = 'Escape', target = button(page, 'More'), tabKey = 'Shift+Tab') {
   if (key === 'Enter') await tabTo(page, button(page, 'Done'), tabKey);
   await page.keyboard.press(key);
-  await page.getByRole('dialog').waitFor({ state: 'hidden' });
-  // The native dialog close event can run after the dialog is already hidden.
+  // Native close can restore More before the app's close handler runs. Wait for
+  // that handler to unmount the dialog before checking or moving focus again.
+  await page.locator('#table-actions').waitFor({ state: 'detached' });
   const targetElement = await target.elementHandle();
   try {
     await page.waitForFunction(element => element === document.activeElement, targetElement);

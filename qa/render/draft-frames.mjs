@@ -108,6 +108,10 @@ function observePaints() {
     }
     requestAnimationFrame(sample);
   }).observe(document, { childList: true, subtree: true });
+  window.addEventListener('scroll', () => {
+    const layer = document.querySelector(flight);
+    if (layer) probe.lastFlightScroll = { revision: layer.dataset.revision, y: scrollY };
+  }, { passive: true, capture: true });
   document.addEventListener('click', event => {
     if (event.target.closest('.own button[data-row]')) probe.placements.push({ trusted: event.isTrusted, detail: event.detail });
   }, true);
@@ -259,11 +263,21 @@ async function coverage(browser) {
         await page.keyboard.press('Enter');
         await page.keyboard.press('5');
         await page.locator('.own button[data-row="5"]:focus').waitFor();
-        // Wheel input is asynchronous. Wait for the viewport to reach the bottom
-        // before Enter returns focus to the factories after the accepted write.
-        await page.mouse.wheel(0, 700);
-        await page.waitForFunction(() => window.scrollY + window.innerHeight >=
-          document.scrollingElement.scrollHeight - 2);
+        // Row focus can already put us at the bottom. Give the wheel a real
+        // scroll range and wait for that gesture to finish before pressing Enter.
+        const scrollDistance = await page.evaluate(() => {
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          window.addEventListener('wheel', () => {
+            document.addEventListener('scrollend', function atBottom() {
+              if (window.scrollY + window.innerHeight < document.scrollingElement.scrollHeight - 2) return;
+              window.draftPaints.wheelSettled = true;
+              document.removeEventListener('scrollend', atBottom);
+            });
+          }, { once: true, passive: true });
+          return document.scrollingElement.scrollHeight;
+        });
+        await page.mouse.wheel(0, scrollDistance);
+        await page.waitForFunction(() => window.draftPaints.wheelSettled);
         assert.equal(await page.locator('.own button[data-row="5"]:enabled:focus').count(), 1);
       } else {
         await group.click();
@@ -302,7 +316,8 @@ async function coverage(browser) {
     console.log(`PASS ${batches} paired drafts, pattern and floor landing slots, new center slots including a group immediately taken by the bot, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
   } catch (error) {
     const focus = await page.evaluate(() => ({ control: document.activeElement?.getAttribute('aria-label') ||
-      document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY }));
+      document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY,
+      lastFlightScroll: window.draftPaints?.lastFlightScroll, phases: window.draftPaints?.phases.map(p => [p.revision, p.frames]) }));
     console.error('At failure', { focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length });
     throw error;
   } finally {
