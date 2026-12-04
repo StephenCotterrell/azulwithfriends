@@ -62,7 +62,8 @@ func readCoachPosition(ctx context.Context, pool *pgxpool.Pool, key string, sess
 	err := pool.QueryRow(ctx, `
 		SELECT r.id::text, r.game_revision, r.rematch_from_revision, COALESCE(viewer.number, 0),
 		       COALESCE(opponent.bot_level, $3),
-		       CASE WHEN viewer.number = 1 AND opponent.is_bot AND r.variant = $4 AND r.game_state IS NOT NULL THEN
+		       CASE WHEN viewer.number = 1 AND opponent.is_bot AND r.variant = $4 AND r.game_state IS NOT NULL
+		                 AND r.listed_at IS NULL AND r.clock_initial_minutes IS NULL THEN
 		           jsonb_build_object('variant', r.variant) || (
 		               SELECT jsonb_object_agg(field, r.game_state->field)
 		               FROM unnest(ARRAY['variant','round','turn','finished','timedOutSeat','factories','center',

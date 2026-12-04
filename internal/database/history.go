@@ -141,7 +141,7 @@ func readHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHas
 	if s.state == nil {
 		return MatchHistory{}, ErrNotStarted
 	}
-	if explanationMatchID != "" && (s.matchID() != explanationMatchID || s.room.YourSeat != 1 || !s.isBotGame() ||
+	if explanationMatchID != "" && (s.matchID() != explanationMatchID || s.room.YourSeat != 1 || !s.isBotGame() || s.hasListing || s.room.ClockRules != nil ||
 		s.room.Variant != game.ClassicSize || s.state.Variant != game.ClassicSize || !s.state.Finished || s.state.TimedOutSeat != 0) {
 		return MatchHistory{}, ErrExplanationUnavailable
 	}

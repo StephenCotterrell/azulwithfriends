@@ -2,32 +2,39 @@ package httpapp
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 )
 
+const productionGameHost = "azulwithfriends.com"
+
+// Each label of the configured Frontend API hostname must be a DNS label.
+var productionClerkHost = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+` + regexp.QuoteMeta(productionGameHost) + `$`)
+
 type LabsConfig struct {
-	Enabled        bool
-	PublishableKey string
-	Issuer         string
-	Origin         string
-	JWTKey         string
-	AllowedUserIDs string
+	Enabled              bool
+	PublishableKey       string
+	Issuer               string
+	Origin               string
+	JWTKey               string
+	AllowedUserIDs       string
+	AllowInsecureCookies bool
 }
 
 type Labs struct {
 	auth         *ClerkAuth
+	host         string
 	allowedUsers map[string]bool
 }
 
-// NewLabs verifies the configured development instance once at startup. A nil
-// Labs value disables this feature, leaving the anonymous game independent.
+// NewLabs pins coaching to one Clerk instance and one browser origin at startup.
+// A nil Labs value leaves the anonymous game independent.
 func NewLabs(c LabsConfig) (*Labs, error) {
 	if !c.Enabled {
 		return nil, nil
-	}
-	if !strings.HasPrefix(c.PublishableKey, "pk_test_") {
-		return nil, errors.New("Labs requires a Clerk development publishable key")
 	}
 	if !validClerkOrigin(c.Origin) {
 		return nil, errors.New("AZUL_LABS_ORIGIN must be an exact HTTPS origin or HTTP loopback origin")
@@ -37,6 +44,28 @@ func NewLabs(c LabsConfig) (*Labs, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	// Both origins have already been parsed and validated above. Labs accepts a
+	// live instance only on the game's canonical host with its own Clerk domain.
+	origin, _ := url.Parse(c.Origin)
+	issuer, _ := url.Parse(c.Issuer)
+	issuerHost := strings.ToLower(strings.TrimSuffix(issuer.Hostname(), "."))
+	productionIssuer := strings.HasSuffix(issuerHost, "."+productionGameHost)
+	if strings.HasPrefix(c.PublishableKey, "pk_live_") {
+		if c.Origin != "https://"+productionGameHost || len(issuer.Host) > 253 || !productionClerkHost.MatchString(issuer.Host) {
+			return nil, errors.New("production Labs requires https://azulwithfriends.com and its exact HTTPS Clerk Frontend API subdomain")
+		}
+		if c.AllowInsecureCookies {
+			return nil, errors.New("production Labs requires secure guest cookies")
+		}
+	} else {
+		if productionIssuer {
+			return nil, errors.New("the production Clerk domain requires a live publishable key")
+		}
+		host := origin.Hostname()
+		if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
+			return nil, errors.New("development Labs requires a loopback game origin")
+		}
 	}
 	allowed := make(map[string]bool)
 	if strings.TrimSpace(c.AllowedUserIDs) != "" {
@@ -48,13 +77,19 @@ func NewLabs(c LabsConfig) (*Labs, error) {
 			allowed[id] = true
 		}
 	}
-	return &Labs{auth: auth, allowedUsers: allowed}, nil
+	return &Labs{auth: auth, host: origin.Host, allowedUsers: allowed}, nil
+}
+
+// Host is the HTTP authority received from the site's ingress. An alias must
+// not serve a Labs configuration or session issued for another origin.
+func (l *Labs) enabledFor(r *http.Request) bool {
+	return l != nil && strings.EqualFold(r.Host, l.host)
 }
 
 func (l *Labs) requireAccess(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if l == nil {
+		if !l.enabledFor(r) {
 			problem(w, http.StatusNotFound, "Labs is unavailable.")
 			return
 		}
@@ -84,15 +119,15 @@ func (l *Labs) routes(site http.Handler, a *app) http.Handler {
 	private.HandleFunc("GET /api/labs/rooms/{id}/history/explain", a.explainHistoryDraft)
 	protected := l.requireAccess(private)
 	router := http.NewServeMux()
-	router.HandleFunc("GET /api/labs/config", func(w http.ResponseWriter, _ *http.Request) {
+	router.HandleFunc("GET /api/labs/config", func(w http.ResponseWriter, r *http.Request) {
 		var key string
-		if l != nil {
+		if l.enabledFor(r) {
 			key = l.auth.PublishableKey()
 		}
 		writeJSON(w, http.StatusOK, struct {
 			Enabled        bool   `json:"enabled"`
 			PublishableKey string `json:"publishableKey,omitempty"`
-		}{l != nil, key})
+		}{key != "", key})
 	})
 	router.Handle("/api/labs", protected)
 	router.Handle("/api/labs/", protected)

@@ -41,7 +41,7 @@ func (a *app) lobby(w http.ResponseWriter, r *http.Request) {
 		Rooms       []database.LobbyRoom `json:"rooms"`
 		ResumeGame  string               `json:"resumeGame,omitempty"`
 		LabsEnabled bool                 `json:"labsEnabled,omitempty"`
-	}{rooms, resumeGame.Slug, a.labsEnabled})
+	}{rooms, resumeGame.Slug, a.labs.enabledFor(r)})
 }
 
 func preferredGame(r *http.Request) string {

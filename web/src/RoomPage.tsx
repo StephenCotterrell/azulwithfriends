@@ -542,7 +542,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   else if (!seated && !embedded && !retryJoin) status = "Joining room…";
 
   if (privateCoaching && ((room && !isCoachingRoom(room)) || missing)) return <main className="room-page">
-    <h1>Private coaching</h1><p>{missing ? "Room not found." : "Coaching is available in your own Classic solo games."}</p>
+    <h1>Private coaching</h1><p>{missing ? "Room not found." : "Coaching is available in your own unlisted Classic solo games."}</p>
     <a href={roomPath(room?.slug ?? id, variant)}>Play without coaching</a>
   </main>;
 

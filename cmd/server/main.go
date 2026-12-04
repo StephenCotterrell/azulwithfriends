@@ -73,13 +73,15 @@ func run(ctx context.Context, args []string) error {
 	if port == "" {
 		port = "8080"
 	}
+	secureCookies := os.Getenv("ALLOW_INSECURE_COOKIES") != "true"
 	labs, err := httpapp.NewLabs(httpapp.LabsConfig{
-		Enabled:        os.Getenv("AZUL_LABS_ENABLED") == "true",
-		PublishableKey: os.Getenv("CLERK_PUBLISHABLE_KEY"),
-		Issuer:         os.Getenv("CLERK_ISSUER"),
-		Origin:         os.Getenv("AZUL_LABS_ORIGIN"),
-		JWTKey:         os.Getenv("CLERK_JWT_KEY"),
-		AllowedUserIDs: os.Getenv("AZUL_LABS_USER_IDS"),
+		Enabled:              os.Getenv("AZUL_LABS_ENABLED") == "true",
+		PublishableKey:       os.Getenv("CLERK_PUBLISHABLE_KEY"),
+		Issuer:               os.Getenv("CLERK_ISSUER"),
+		Origin:               os.Getenv("AZUL_LABS_ORIGIN"),
+		JWTKey:               os.Getenv("CLERK_JWT_KEY"),
+		AllowedUserIDs:       os.Getenv("AZUL_LABS_USER_IDS"),
+		AllowInsecureCookies: !secureCookies,
 	})
 	if err != nil {
 		slog.Warn("private Labs disabled", "reason", err)
@@ -110,7 +112,7 @@ func run(ctx context.Context, args []string) error {
 	}()
 	defer func() { stopClock(); <-clockDone }()
 	server := &http.Server{
-		Handler:           httpapp.WithWorkersAndLabs(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true", push, clockChanges, labs),
+		Handler:           httpapp.WithWorkersAndLabs(pool, dist, secureCookies, push, clockChanges, labs),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

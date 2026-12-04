@@ -163,6 +163,7 @@ export type HistoricalTable = {
 };
 
 export type Game = HistoricalTable & {
+  privateSolo?: boolean;
   matchId?: string;
   revision: number;
   anticipatedScores: [number, number];

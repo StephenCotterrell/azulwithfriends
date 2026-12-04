@@ -321,7 +321,7 @@ async function multiplayer(browser, identity) {
       }
       // An invite to Labs and a seat still do not qualify a multiplayer room.
       await host.goto(new URL(host.url()).pathname + '?coach=1');
-      await host.getByText('Coaching is available in your own Classic solo games.').waitFor();
+      await host.getByText('Coaching is available in your own unlisted Classic solo games.').waitFor();
       await host.getByRole('link', {name: 'Play without coaching'}).click();
       await host.locator('.game-table').waitFor();
       await assertNoCoaching(host);
@@ -329,6 +329,28 @@ async function multiplayer(browser, identity) {
     });
   });
   console.log('Both seats of a real multiplayer game had no coaching, including an invited host opening the private link.');
+}
+
+async function listedBotRoom(browser, identity) {
+  await withPage(browser, enabled, async (page, context) => {
+    await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
+    const created = await page.request.post('/api/rooms', {data: {listed: true}});
+    assert.equal(created.status(), 201);
+    const room = await created.json();
+    const path = '/api/rooms/' + room.slug;
+    assert.equal((await page.request.post(path + '/bot', {data: {enabled: true, level: 'beginner'}})).status(), 200);
+    assert.equal((await page.request.post(path + '/start', {data: {}})).status(), 200);
+    const requests = [];
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith('/api/labs/rooms/')) requests.push(req.url());
+    });
+    await page.goto('/room/' + room.slug + '?coach=1');
+    await page.getByText('Coaching is available in your own unlisted Classic solo games.').waitFor();
+    await assertNoCoaching(page);
+    await page.getByRole('link', {name: 'Play without coaching'}).click();
+    assert.equal((await playDraft(page)).id, room.id);
+    assert.deepEqual(requests, [], 'listed room requested private coaching');
+  });
 }
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});
@@ -344,6 +366,7 @@ try {
     await checkIdentity(browser, allowed, true);
     await staleAuthorization(browser, allowed);
     await multiplayer(browser, allowed);
+    await listedBotRoom(browser, allowed);
     await privateCoaching(browser, allowed, 320);
     await privateCoaching(browser, allowed, 375);
   }

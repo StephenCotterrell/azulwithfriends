@@ -61,9 +61,10 @@ type Room struct {
 }
 
 type RoomGame struct {
-	Revision int        `json:"revision"`
-	MatchID  string     `json:"matchId"`
-	Clock    *GameClock `json:"clock,omitempty"`
+	Revision    int        `json:"revision"`
+	MatchID     string     `json:"matchId"`
+	Clock       *GameClock `json:"clock,omitempty"`
+	PrivateSolo bool       `json:"privateSolo,omitempty"`
 	game.View
 	*BotUndo
 }
@@ -147,6 +148,7 @@ func readPublicRoom(ctx context.Context, db roomReader, id string, sessionHash [
 // The private state is separate from Room, the response sent to a browser.
 type roomSnapshot struct {
 	room                Room
+	hasListing          bool // The listing setting persists when a full room leaves the lobby.
 	state               *game.State
 	clock               *GameClock
 	revision            int
@@ -159,6 +161,7 @@ func (s roomSnapshot) publicRoom() Room {
 	if s.state != nil {
 		s.room.Game = &RoomGame{Revision: s.revision, MatchID: s.matchID(), Clock: s.clock, View: s.state.View()}
 		if s.room.YourSeat == 1 && s.isBotGame() {
+			s.room.Game.PrivateSolo = !s.hasListing && s.room.ClockRules == nil
 			s.room.Game.BotUndo = &BotUndo{UndoMode: s.undoMode, CanUndo: s.canUndo()}
 		}
 	}
@@ -186,7 +189,7 @@ func roomKeyColumn(key string) string {
 
 func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte) (roomSnapshot, error) {
 	rows, err := db.Query(ctx, `
-		SELECT r.id::text, r.slug, r.variant, COALESCE(`+listingActive+`, false),
+		SELECT r.id::text, r.slug, r.variant, COALESCE(`+listingActive+`, false), r.listed_at IS NOT NULL,
 		       seat.number, COALESCE(p.display_name, ''),
 		       CASE WHEN seat.is_bot THEN COALESCE(seat.bot_level, $3) ELSE '' END,
 		       s.player_id IS NOT NULL, r.game_revision, r.rematch_from_revision, r.bot_undo_mode,
@@ -222,7 +225,7 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		var remaining []int64
 		var deadline *time.Time
 		var now time.Time
-		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
+		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &snapshot.hasListing, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
 			return roomSnapshot{}, err
 		}
 		snapshot.room.Seats = append(snapshot.room.Seats, seatLabel(number, name, level))

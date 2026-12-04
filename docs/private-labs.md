@@ -1,6 +1,6 @@
-# Try private Labs locally
+# Private coaching in Labs
 
-The Classic lobby offers a **Labs** link when Labs is enabled. Opening `/labs` starts an optional Clerk sign-in. Invited development users can start a Classic game against Beginner and ask for feedback on their own turns. The server checks the signed Clerk identity and the room’s guest seat on every coaching request. Guest rooms and invitations still open normally. For a local game without Clerk, use the [terminal coach](../README.md#play-with-private-coaching).
+The Classic lobby offers a **Labs** link when Labs is enabled. Opening `/labs` starts an optional Clerk sign-in. Invited users can start a Classic game against Beginner and ask for feedback on their own turns. The server checks the signed Clerk identity and the room’s guest seat on every coaching request. Guest rooms and invitations still open normally. For a local game without Clerk, use the [terminal coach](../README.md#play-with-private-coaching).
 
 ## Connect the existing development application
 
@@ -18,7 +18,7 @@ export AZUL_LABS_USER_IDS=''
 ALLOW_INSECURE_COOKIES=true go run ./cmd/server
 ```
 
-`AZUL_LABS_ORIGIN` is the exact address in the browser, including the port, without a trailing slash. For the Vite development server use its actual origin, usually `http://localhost:5173`. Use that same hostname throughout sign-in. `CLERK_ISSUER` is the development instance’s HTTPS Frontend API origin. Go reads these values at startup and gives the frontend its publishable key at runtime.
+Development keys are accepted only on a loopback game origin, such as `http://localhost:4190`. Set `AZUL_LABS_ORIGIN` to the exact address in the browser, including the port, without a trailing slash. For the Vite development server use its actual origin, usually `http://localhost:5173`. Use that same hostname throughout sign-in. `CLERK_ISSUER` is the development instance’s HTTPS Frontend API origin. Go reads these values at startup and gives the frontend its publishable key at runtime.
 
 If you already have the My Games development server running, you can reuse that same local Clerk development application's publishable key, issuer and public verification key. Run this branch in a separate worktree and point it at its own local database. To use a second port, set both `PORT=8081` and `AZUL_LABS_ORIGIN=http://localhost:8081` and open `http://localhost:8081/labs`. The allowlist still needs your development user ID.
 
@@ -41,9 +41,26 @@ The allowlist accepts comma-separated Clerk user IDs. Removing an ID and restart
 
 The React app loads Clerk when opening Labs or a private practice link. The SDK supplies a bearer token for each private API request. Go verifies its RS256 signature, issuer, token lifetime, session and authorized browser origin before matching the signed user ID against the server’s allowlist. Protected room endpoints under `/api/labs/rooms/` also require the existing guest seat cookie. Live requests must name the current match and revision. Replay explanations require a complete Classic solo history and a recorded human draft. The My Games branch uses the same Clerk verifier. Coaching needs no account history import or database migration. [Clerk React quickstart](https://clerk.com/docs/react/getting-started/quickstart) · [Clerk session claims](https://clerk.com/docs/guides/sessions/session-tokens)
 
-## Before enabling hosted private coaching
+## Production preflight
 
-This candidate accepts Clerk development keys for local verification. A hosted release needs reviewed support for the application's production Clerk instance, its matching verification key and exact HTTPS origin, and an explicit invite list of IDs from that instance. Verify the domain and Clerk session setup in the owner's environment. Exercise both an invited account with its room seat and an uninvited signed-in account on the intended origin before approving release. Keep Labs disabled until those checks pass.
+1. In the existing **AzulWithFriends → Production** Clerk instance, confirm that the domain and certificates are verified, the HTTPS Frontend API is reachable, and the intended sign-in method works. If using social sign-in, check its production credentials. Copy the Frontend API origin and its public verification key from this instance. Keep tokens and key material out of logs, issues and chat. [Clerk production setup](https://clerk.com/docs/guides/development/deployment/production)
+2. Review the candidate with Labs off. Confirm `GET /api/labs/config` returns `{"enabled":false}`, `GET /api/labs` returns 404 and an ordinary guest can start a game and make a draft. The coach adds no schema changes. If My Games lands first, integrate with its existing Clerk verifier and recheck server startup, the React router, and replay/guest play together. The account-history and Labs flags are independent.
+3. Prepare these settings for the reviewed build. Go reads them at startup.
+
+   | Setting | Production value |
+   | --- | --- |
+   | `AZUL_LABS_ENABLED` | Unset or `false` until the controlled check. Set to `true` for that check. |
+   | `AZUL_LABS_ORIGIN` | `https://azulwithfriends.com` exactly. The HTTPS ingress must preserve `Host: azulwithfriends.com` to Go. |
+   | `CLERK_PUBLISHABLE_KEY` | The production `pk_live_` key whose encoded Frontend API hostname matches `CLERK_ISSUER`. |
+   | `CLERK_ISSUER` | The exact HTTPS Frontend API origin under `azulwithfriends.com` shown for the production instance. Use its lowercase hostname without a port, path or trailing slash. |
+   | `CLERK_JWT_KEY` | The matching production RSA **public** PEM. The coach verifies session signatures locally. |
+   | `AZUL_LABS_USER_IDS` | Initially empty. For an invitation, use the exact `user_…` ID from the **production** instance. Multiple IDs are comma-separated. |
+   | `ALLOW_INSECURE_COOKIES` | Unset or `false`. Production requires the secure guest seat cookie. |
+
+4. After rollout approval, enable Labs with the allowlist empty and restart. On the canonical origin, signed-out requests to `/api/labs` should get 401. Sign in with a real production account and confirm that the private shell returns 403. Check that a guest on the ordinary game URL can still play. Missing or invalid provider settings disable Labs and preserve guest play. On a different request host the public config reports disabled and the private routes return 404.
+5. Add Stephen’s production user ID and restart. From that account, open `/labs` and choose **Start coaching game**. On a human turn, reveal both picks, confirm the game stays on the same revision, then draft normally. Open the eligible finished replay to explain a human move. A second signed-in production user outside the list should still get 403. An invited account in another browser profile should get 403 from the coaching endpoint for the original room without its guest seat. A multiplayer room must offer no coaching. The same applies to a game started from a still-listed room after adding a bot, even though the full room has disappeared from the lobby. Check both using a direct private URL.
+
+To roll back coaching, unset `AZUL_LABS_ENABLED` and restart the application instances. Recheck the disabled config, 404 on the private API, and one ordinary guest draft. To revoke a single invitation, remove its production ID and restart all instances.
 
 ## Run the offline browser check
 

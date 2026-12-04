@@ -34,6 +34,48 @@ func newCoachTestHandler(t *testing.T, pool *pgxpool.Pool) http.Handler {
 	return withCoachBearer(handler, signLabsTestToken(t, key, nil))
 }
 
+func TestCoachingRequiresUnlistedSoloRoom(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	handler := newCoachTestHandler(t, pool)
+	for _, tc := range []struct {
+		name       string
+		createBody string
+		want       int
+	}{
+		{"listed", `{"listed":true}`, http.StatusConflict},
+		{"private", `{"listed":false}`, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			created := sendRequest(handler, "POST", "/api/rooms", tc.createBody, nil)
+			room := readGameRoom(t, created)
+			host := created.Result().Cookies()[0]
+			path := "/api/rooms/" + room.Slug
+			room = readGameRoom(t, sendRequest(handler, "POST", path+"/bot", `{"enabled":true,"level":"beginner"}`, host))
+			if room.Listed {
+				t.Fatal("a full room still advertises an open lobby seat")
+			}
+			started := readGameRoom(t, sendRequest(handler, "POST", path+"/start", "{}", host)).Game
+			if started.PrivateSolo != (tc.want == http.StatusOK) {
+				t.Fatalf("started privateSolo=%v", started.PrivateSolo)
+			}
+			body := liveCoachBody(t, started, nil)
+			checkLiveCoachStatus(t, handler, path, host, body, tc.want)
+			checkBotPickStatus(t, handler, path, body, host, tc.want)
+			firstHuman := len(getHistory(t, handler, path, host, started).Events)
+			final := finishBotGame(t, handler, path, host, started)
+			if final.PrivateSolo != started.PrivateSolo {
+				t.Fatal("listing eligibility changed during normal play")
+			}
+			// Plain replay and gameplay stay available in either room.
+			history := getHistory(t, handler, path, host, final)
+			if !history.Complete || history.Events[firstHuman].Kind != "draft" || history.Events[firstHuman].Table.LastMove.Seat != 1 {
+				t.Fatal("expected a complete recording containing the first human draft")
+			}
+			checkExplainStatus(t, handler, explainPath(path, final.MatchID, firstHuman), host, tc.want)
+		})
+	}
+}
+
 func TestCoachingRequiresLabsAndRoomSeat(t *testing.T) {
 	pool := openTestDB(t, dbtest.IsolatedDSN(t))
 	key := newLabsTestKey(t)

@@ -20,7 +20,7 @@ import (
 
 const (
 	labsTestIssuer = "https://example.clerk.accounts.dev"
-	labsTestOrigin = "https://game.example"
+	labsTestOrigin = "https://localhost"
 	labsTestUser   = "user_2fJ5YykMko8xaGd4p1R9lMS3nvT"
 )
 
