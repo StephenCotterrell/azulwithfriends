@@ -36,13 +36,28 @@
   gap: 6px 8px;
 }
 .my-games-account button { padding-inline: 11px; font-size: .9rem; }
-.my-games-account button[aria-pressed="true"] {
-  color: var(--text-heading);
-  border-color: var(--border-selected);
-  background: var(--selected);
-}
+.my-games-signed-in { margin: 10px 0 14px; font-size: .9rem; }
+.my-games-signed-in p { margin: 0 0 6px; }
+.my-games-signed-in .my-games-account-profile { margin: 0; }
 .my-games-sign-out { margin-inline-start: auto; }
-.my-games-account [role="alert"] { color: var(--error); }
+:is(.my-games-account, .my-games-signed-in) [role="alert"] { color: var(--error); }
+.my-games-save {
+  margin-top: 22px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border-subtle);
+}
+.my-games-save p { max-width: 62ch; margin: 0; font-size: .93rem; }
+.my-games-save .my-games-account-actions { column-gap: 18px; }
+.my-games-save button {
+  background: transparent;
+  border: 0;
+  color: var(--link);
+  padding: 4px 0;
+  font-size: .92rem;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.my-games-save button:hover { background: transparent; color: var(--text-heading); }
 .my-games-account-actions + p, .my-games-transfer { margin-top: 10px; }
 .my-games-transfer [role="alert"] { color: var(--error); }
 .my-games-transfer button { margin-top: 4px; }

@@ -12,7 +12,7 @@ const guestPath = '/api/my-games';
 const accountPath = '/api/my-games/account';
 const claimPath = `${accountPath}/claim`;
 const historyCookie = 'azul_history_local';
-const autoLinkNotice = 'Signing in or creating an account automatically adds this browser’s completed games to that account.';
+const autoLinkNotice = 'Sign in or create an account to save games from this browser automatically and keep them if you switch devices or clear your browser data.';
 
 function loopback(value) {
   const url = new URL(value);
@@ -174,6 +174,86 @@ function claimResponse(response) {
   return new URL(response.url()).pathname === claimPath && response.request().method() === 'POST';
 }
 
+async function verifyEmptyGuest(page, showAccount) {
+  await openMyGames(page);
+  await page.getByText('No completed games yet.', {exact: true}).waitFor();
+  assert.equal(await page.getByRole('group', {name: 'Filter completed matches'}).count(), 0);
+  const play = page.getByRole('link', {name: 'Play a game', exact: true});
+  await play.waitFor();
+  const signIn = page.getByRole('button', {name: 'Sign in', exact: true});
+  if (showAccount) {
+    await page.getByText(autoLinkNotice, {exact: true}).waitFor();
+    await signIn.waitFor();
+    assert((await play.boundingBox()).y < (await signIn.boundingBox()).y, 'empty-state play link must precede sign-in');
+    await screenshot(page, 'signed-out-empty');
+  } else {
+    assert.equal(await signIn.count(), 0);
+    assert.equal(await page.getByRole('button', {name: 'Create account', exact: true}).count(), 0);
+    assert.equal(await page.getByText(autoLinkNotice, {exact: true}).count(), 0);
+  }
+  await play.click();
+  await page.waitForURL(url => url.pathname === '/');
+  await page.getByRole('button', {name: /Play the computer/}).waitFor();
+}
+
+async function verifyHistoryFirst(page, matchId) {
+  const releaseConfig = Promise.withResolvers();
+  const configURL = `${enabled}${accountPath}/config`;
+  await page.route(configURL, async route => {
+    await releaseConfig.promise;
+    await route.continue();
+  }, {times: 1});
+  const browserHistory = page.getByRole('region', {name: 'Browser game history'});
+  const row = matchList(browserHistory).first();
+  const opponent = browserHistory.getByLabel('Opponent', {exact: true});
+  const noMatches = browserHistory.getByText('No games match these filters.', {exact: true});
+  try {
+    await openMyGames(page);
+    await row.waitFor();
+    assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0,
+      'guest history should render while account configuration is pending');
+    await opponent.selectOption({label: 'People'});
+    await noMatches.waitFor();
+  } finally {
+    releaseConfig.resolve();
+  }
+
+  const prompt = page.getByRole('region', {name: 'Save your games'});
+  const stats = page.locator('dl[aria-label="Stats for the selected filters"]');
+  const filters = page.getByRole('group', {name: 'Filter completed matches'});
+  await prompt.getByText(autoLinkNotice, {exact: true}).waitFor();
+  await noMatches.waitFor();
+  assert.equal(await opponent.inputValue(), 'human', 'account readiness should preserve guest filters');
+  await browserHistory.getByRole('button', {name: 'Clear filters', exact: true}).click();
+  await row.waitFor();
+  assert.equal(await stats.locator('dd').first().innerText(), '1');
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({width, height: 900});
+    const promptBounds = await prompt.boundingBox();
+    assert(promptBounds, 'the optional account prompt should be visible');
+    for (const control of [stats, filters, row]) {
+      const bounds = await control.boundingBox();
+      assert(bounds && bounds.y + bounds.height <= promptBounds.y,
+        `history content must sit above the account prompt at ${width}px`);
+    }
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      `My Games must fit a ${width}px viewport`);
+    await screenshot(page, `history-first-${width}`);
+  }
+  await page.setViewportSize({width: 390, height: 844});
+
+  await row.getByRole('link', {name: 'Replay match', exact: true}).click();
+  await page.waitForURL(url => `/api${url.pathname}` === guestReplay(matchId));
+  await page.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
+  await page.getByRole('slider', {name: 'Choose a recorded step'}).press('End');
+  await page.locator('[data-history-kind="final"]').waitFor();
+  assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0);
+  await screenshot(page, 'signed-out-private-replay');
+  await page.getByRole('link', {name: 'My Games', exact: true}).click();
+  await row.waitFor();
+  console.log('Lobby opened guest history before Clerk loaded. Empty play, optional prompt, filters and private replay worked while signed out.');
+}
+
 async function verifyDisabled(browser) {
   const {context, offOrigin} = await openContext(browser, disabled, {standalone: true});
   try {
@@ -190,31 +270,57 @@ async function verifyDisabled(browser) {
     await page.locator(`.game-table[data-game-revision="${game.revision}"]`).waitFor();
     assert.equal(accountRequests.length, 0, 'guest entry loaded the account feature');
     assert.equal(await page.evaluate(() => !!window.Clerk), false);
-    await openMyGames(page);
-    await page.getByText('No completed games yet.', {exact: true}).waitFor();
-    assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0);
+    await verifyEmptyGuest(page, false);
     assert.equal((await page.request.get(accountPath)).status(), 404);
     assert.deepEqual(offOrigin, []);
     console.log('Account-disabled app: standalone-style guest entry, draft, resume and My Games passed.');
   } finally { await context.close(); }
 }
 
-async function signUpWithLostLinkResponse(page) {
+async function signUpWithLinkRecovery(page, matchId) {
   await page.bringToFront();
+  const releaseFailure = Promise.withResolvers();
+  const releaseAccount = Promise.withResolvers();
   const writes = [];
+  let failures = 0;
   const url = enabled + claimPath;
   const forward = async route => {
     if (route.request().method() !== 'POST') return route.fallback();
+    if (failures < 2) {
+      if (++failures === 1) await releaseFailure.promise;
+      return route.fulfill({status: 503, json: {error: 'Test transfer unavailable.'}});
+    }
     const input = route.request().postDataJSON();
     const response = await route.fetch();
     writes.push({input, status: response.status(), receipt: await response.json()});
     if (writes.length === 1 && response.ok()) return route.abort('failed');
     return route.fulfill({response});
   };
+  await page.route(enabled + accountPath, async route => {
+    await releaseAccount.promise;
+    if (!route.request().failure()) await route.continue();
+  }, {times: 1});
   await page.route(url, forward);
   try {
-    const recovered = page.waitForResponse(claimResponse);
+    const pending = page.waitForRequest(request => request.url() === url && request.method() === 'POST');
+    const accountPending = page.waitForRequest(request => request.url() === enabled + accountPath && request.method() === 'GET');
     await page.getByRole('button', {name: 'Create account', exact: true}).click();
+    await Promise.all([pending, accountPending]);
+    const replay = page.getByRole('link', {name: 'Replay match', exact: true});
+    await replay.waitFor();
+    assert.equal(await replay.getAttribute('href'), guestReplay(matchId).slice('/api'.length));
+    assert.equal(await page.getByRole('list', {name: 'Completed matches'}).count(), 1);
+    releaseAccount.resolve();
+    releaseFailure.resolve();
+
+    await page.getByRole('alert').filter({hasText: 'Couldn’t add browser games.'}).waitFor();
+    assert.equal(await replay.getAttribute('href'), guestReplay(matchId).slice('/api'.length));
+    assert.equal((await page.request.get(guestReplay(matchId))).status(), 200,
+      'the original guest replay must remain usable after a failed link');
+    await screenshot(page, 'guest-history-link-retry');
+
+    const recovered = page.waitForResponse(claimResponse);
+    await page.getByRole('button', {name: 'Retry transfer', exact: true}).click();
     assert.equal((await recovered).status(), 200);
     await page.getByText('Added 1 game to your account.', {exact: true}).waitFor();
     assert.equal(writes.length, 2, 'a lost response must trigger one automatic retry');
@@ -227,6 +333,8 @@ async function signUpWithLostLinkResponse(page) {
     assert(writes[0].input.confirmation === writes[1].input.confirmation,
       'automatic retry must use the original browser-and-account proof');
   } finally {
+    releaseAccount.resolve();
+    releaseFailure.resolve();
     await page.unroute(url, forward);
   }
 }
@@ -238,10 +346,12 @@ async function verifyOwner(browser) {
     const config = await page.request.get(`${accountPath}/config`);
     assert.equal(config.status(), 200);
     assert((await config.json()).publishableKey?.startsWith('pk_test_'));
+    await verifyEmptyGuest(page, true);
     const first = await finishSolo(game);
     const active = await draft(game, await startSolo(game));
     assert(!active.finished && active.matchId !== first);
 
+    await verifyHistoryFirst(page, first);
     await openMyGames(page);
     await page.getByText(autoLinkNotice, {exact: true}).waitFor();
     await matchList(page).first().waitFor();
@@ -259,10 +369,16 @@ async function verifyOwner(browser) {
     assert.equal(previewCount, 1);
     assert(typeof otherConfirmation === 'string' && otherConfirmation.length > 0);
 
-    await signUpWithLostLinkResponse(page);
-    await matchList(page).first().waitFor();
+    await signUpWithLinkRecovery(page, first);
+    const accountReplay = `/my-games/account/${encodeURIComponent(first)}/replay`;
+    await page.getByRole('link', {name: 'Replay match', exact: true})
+      .and(page.locator(`[href="${accountReplay}"]`)).waitFor();
     await page.getByText('Test player A', {exact: true}).waitFor();
     await assertNoManualTransfer(page);
+    assert.equal(await page.getByRole('button', {name: 'Account games', exact: true}).count(), 0);
+    assert.equal(await page.getByRole('button', {name: 'Browser games', exact: true}).count(), 0);
+    assert.equal(await page.getByRole('list', {name: 'Completed matches'}).count(), 1);
+    assert.equal(await page.getByRole('link', {name: 'Replay match', exact: true}).getAttribute('href'), accountReplay);
     await assertAccountGames(page, 'owner', [first]);
     assert.deepEqual(await browserGames(page), []);
     assert.equal((await page.request.get(guestReplay(first))).status(), 404);
@@ -330,7 +446,7 @@ async function verifyOwner(browser) {
       assert.equal((await page.request.get(guestReplay(matchId))).status(), 404);
     }
     assert.deepEqual(offOrigin, []);
-    console.log('Sign-up linked one completed game automatically and retried a dropped response without duplication. An in-flight game stayed with A after cookie rotation and B sign-in.');
+    console.log('One history list retained guest replay during a delayed or failed link, then switched to account replay after retry. An in-flight game stayed with A after cookie rotation and B sign-in.');
     return {matches: [first, late], otherMatch: freshMatch, consumedCookie: cookie, otherConfirmation};
   } finally { await context.close(); }
 }
@@ -346,7 +462,13 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
       const replayAPI = `/api${replayPath}`;
       if (identity === 'elsewhere') {
         await openMyGames(page);
+        await page.route(enabled + claimPath, route => route.fulfill({
+          status: 503, json: {error: 'Test browser preview unavailable.'},
+        }), {times: 1});
+        const unavailable = page.waitForResponse(response =>
+          response.url() === enabled + claimPath && response.status() === 503);
         await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+        await unavailable;
         await matchList(page).nth(1).waitFor();
         await assertAccountGames(page, identity, matches);
         await page.getByRole('link', {name: 'Replay match'}).and(page.locator(`[href="${replayPath}"]`)).click();
@@ -376,7 +498,7 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
       assert.deepEqual(offOrigin, []);
     } finally { await context.close(); }
   }
-  console.log('Same verified account in another browser profile recovered both matches and replay. Other and unverified identities were denied.');
+  console.log('The same verified account in another browser profile recovered both matches and replay despite an unavailable browser preview. Other and unverified identities were denied.');
 }
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});

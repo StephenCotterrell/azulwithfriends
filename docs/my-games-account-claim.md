@@ -11,9 +11,9 @@ The reported count covers completed games at the time of the claim. Seats alread
 From an existing AzulWithFriends checkout, create a separate review worktree.
 
 ```sh
-git fetch origin codex/azu-10-clerk-auto-link
-git worktree add --detach ../azul-my-games-auto-link FETCH_HEAD
-cd ../azul-my-games-auto-link
+git fetch origin codex/azu-10-my-games-history-first
+git worktree add --detach ../azul-my-games-history-first FETCH_HEAD
+cd ../azul-my-games-history-first
 ```
 
 Start Docker and use the existing AzulWithFriends **Development** instance. Under **API keys**, use the development publishable key, its HTTPS Frontend API URL and the public JWT verification key. Save the public key as a PEM file outside the checkout. Use the account credentials only in the Clerk sign-in form. [Clerk JWT verification](https://clerk.com/docs/guides/sessions/manual-jwt-verification)
@@ -29,7 +29,11 @@ docker compose -p azul-my-games-auto-link -f compose.my-games-dev.yaml up --buil
 
 Open [http://localhost:4189](http://localhost:4189) in a fresh browser profile so the review cookies stay separate from the existing review and Labs profiles. This Compose project uses a separate image and database volume. Use the same `localhost` URL and port in each browser profile during the test.
 
-Open **My Games** to check that the account controls are visible. If the page shows only browser history, run `docker compose -p azul-my-games-auto-link -f compose.my-games-dev.yaml logs app` and check the public configuration. When finished, `docker compose -p azul-my-games-auto-link -f compose.my-games-dev.yaml down` stops the review server and preserves its database.
+Open **My Games** and look below the browser history for **Sign in** and **Create account**. If the prompt is missing, run `docker compose -p azul-my-games-auto-link -f compose.my-games-dev.yaml logs app` and check the public configuration. When finished, `docker compose -p azul-my-games-auto-link -f compose.my-games-dev.yaml down` stops the review server and preserves its database.
+
+### Refresh an existing review on port 4189
+
+Use the new worktree and the same Clerk configuration and Compose project as the existing review. Running `docker compose -p azul-my-games-auto-link -f compose.my-games-dev.yaml up --build -d` again rebuilds the app while reusing its named history volume. Keep using the same browser profile and `http://localhost:4189` to see your existing browser games.
 
 ## Configure Clerk for My Games
 
@@ -49,12 +53,12 @@ An unset flag or invalid provider configuration leaves guest My Games available.
 
 ## Import and read account history
 
-1. In a fresh browser profile, start and finish a disposable game against a computer from the lobby before signing in. Open **My Games** and verify the match appears in **Browser games**. Then choose **Create account** or **Sign in** in that same profile.
-2. Sign-in adds this browser's completed games automatically. Check the added count and the match under **Account games**. If you already had another match in progress, finish it and check that it also appears under the same account.
-3. Sign in as the same user from a separate browser profile. **Account games** shows the imported match. Open its **Replay** and keep the URL for the next check.
+1. In a fresh browser profile, open **My Games** from the lobby. The empty history offers a link to play. Finish a disposable game against a computer and return to **My Games** to see its result and replay. To save those games to an account, choose **Create account** or **Sign in** in the same profile from the prompt below the history.
+2. Sign-in adds this browser's completed games automatically. My Games switches to account history and shows how many games were added. If you already had another match in progress, finish it and check that it also appears under the same account.
+3. Sign in as the same user from a separate browser profile. My Games shows the linked match. Open its **Replay** and keep the URL for the next check.
 4. In another profile, sign in with a different available development account. Check that its account history omits the imported match and that the copied replay URL reports that the replay is unavailable for that account.
 
-The import covers completed matches already shown under **Browser games** in the original profile. Earlier matches for which My Games never stored browser ownership are absent from that list, even if an old room link still works. Guest history in a different browser profile needs its own import.
+The import covers completed matches already shown in My Games while signed out in the original profile. Earlier matches for which My Games never stored browser ownership are absent from that list, even if an old room link still works. Guest history in a different browser profile links when you sign in there.
 
 The browser keeps the consumed history credential for same-account retry until new play needs a fresh one. Newly started games and rematches continue to use the guest flow and are eligible for automatic linking when My Games checks while signed in. Sign-out clears the account view while the room-seat cookie continues to serve its separate purpose.
 

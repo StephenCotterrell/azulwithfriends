@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { APIError, requestJSON } from "./api";
 
 export type PrivateGameData<T> =
@@ -9,17 +9,18 @@ export type PrivateGameData<T> =
 export function usePrivateGameData<T>(path: string, request = requestJSON, revalidateOnVisibility = false) {
   const [result, setResult] = useState<PrivateGameData<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const activeRead = useRef<AbortController | undefined>(undefined);
 
   useEffect(() => {
-    let controller: AbortController | undefined;
     function clear() {
-      controller?.abort();
+      activeRead.current?.abort();
       setResult({ status: "loading" });
     }
     async function read() {
       clear();
       if (revalidateOnVisibility && document.hidden) return;
-      controller = new AbortController();
+      const controller = new AbortController();
+      activeRead.current = controller;
       const { signal } = controller;
       try {
         const data = await request<T>(path, { signal });
@@ -46,11 +47,15 @@ export function usePrivateGameData<T>(path: string, request = requestJSON, reval
       window.removeEventListener("pageshow", revalidate);
       window.removeEventListener("pagehide", clear);
       document.removeEventListener("visibilitychange", visibilityChanged);
-      controller?.abort();
+      activeRead.current?.abort();
     };
   }, [path, request, revalidateOnVisibility, attempt]);
 
-  return { result, retry: useCallback(() => setAttempt(value => value + 1), []) };
+  return { result, retry: useCallback(() => {
+    activeRead.current?.abort();
+    setResult({ status: "loading" });
+    setAttempt(value => value + 1);
+  }, []) };
 }
 
 export function useAccountGameRequest(getToken: () => Promise<string | null>) {

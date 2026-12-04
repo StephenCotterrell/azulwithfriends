@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   botPersonalities, experimentalVariants, requestJSON,
   type BotLevel, type CompletedMatch, type MyGamesHistory, type MyGamesReplay, type Variant,
@@ -36,10 +36,11 @@ function MatchTotals({ matches }: { matches: CompletedMatch[] }) {
 }
 
 function MatchRow({ match, account }: { match: CompletedMatch; account: boolean }) {
+  const rowId = useId();
   const opponent = match.opponentType === "human" ? "Person" :
     match.botLevel ? `Bot · ${botPersonalities[match.botLevel].name}` : "Bot";
-  const opponentId = `match-opponent-${match.matchId}`;
-  const dateId = `match-date-${match.matchId}`;
+  const opponentId = `${rowId}-opponent`;
+  const dateId = `${rowId}-date`;
   return <li className="my-games-match">
     <div className="my-games-opponent">
       <strong id={opponentId}>{match.opponentName}</strong>
@@ -55,17 +56,27 @@ function MatchRow({ match, account }: { match: CompletedMatch; account: boolean 
 }
 
 function MatchList({ matches, account = false }: { matches: CompletedMatch[]; account?: boolean }) {
+  const listId = useId();
+  const opponentId = `${listId}-opponent`;
+  const difficultyId = `${listId}-difficulty`;
+  const sizeId = `${listId}-size`;
+  const headingId = `${listId}-matches`;
   const [opponent, setOpponent] = useState<CompletedMatch["opponentType"] | "">("");
   const [difficulty, setDifficulty] = useState<BotLevel | "">("");
   const [size, setSize] = useState<Variant | "">("");
   const filtered = matches.filter(match => (!opponent || match.opponentType === opponent) &&
     (!difficulty || match.botLevel === difficulty) && (!size || match.boardSize === size));
 
+  if (!matches.length) return <div className="my-games-empty">
+    <p role="status"><strong>No completed games yet.</strong> Finish a match to see its result here.</p>
+    <a href="/">Play a game</a>
+  </div>;
+
   return <>
     <div className="my-games-filters" role="group" aria-label="Filter completed matches">
       <div>
-        <label htmlFor="my-games-opponent">Opponent</label>
-        <select id="my-games-opponent" value={opponent} onChange={event => {
+        <label htmlFor={opponentId}>Opponent</label>
+        <select id={opponentId} value={opponent} onChange={event => {
           const next = event.target.value as typeof opponent;
           setOpponent(next);
           if (next !== "bot") setDifficulty("");
@@ -76,8 +87,8 @@ function MatchList({ matches, account = false }: { matches: CompletedMatch[]; ac
         </select>
       </div>
       <div>
-        <label htmlFor="my-games-difficulty">Bot difficulty</label>
-        <select id="my-games-difficulty" value={difficulty} disabled={opponent === "human"} onChange={event => {
+        <label htmlFor={difficultyId}>Bot difficulty</label>
+        <select id={difficultyId} value={difficulty} disabled={opponent === "human"} onChange={event => {
           const next = event.target.value as typeof difficulty;
           setDifficulty(next);
           if (next) setOpponent("bot");
@@ -87,8 +98,8 @@ function MatchList({ matches, account = false }: { matches: CompletedMatch[]; ac
         </select>
       </div>
       <div>
-        <label htmlFor="my-games-size">Board size</label>
-        <select id="my-games-size" value={size} onChange={event => {
+        <label htmlFor={sizeId}>Board size</label>
+        <select id={sizeId} value={size} onChange={event => {
           const next = event.target.value;
           setSize(next === "" ? "" : Number(next) as Variant);
         }}>
@@ -99,23 +110,23 @@ function MatchList({ matches, account = false }: { matches: CompletedMatch[]; ac
     </div>
     <MatchTotals matches={filtered} />
     <section className="my-games-history">
-      <h2 id="completed-matches">Completed matches</h2>
-      {filtered.length ? <ol className="my-games-list" role="list" aria-labelledby="completed-matches">
+      <h2 id={headingId}>Completed matches</h2>
+      {filtered.length ? <ol className="my-games-list" role="list" aria-labelledby={headingId}>
         {filtered.map(match => <MatchRow key={match.matchId} match={match} account={account} />)}
       </ol> : <div className="my-games-empty">
-        <p role="status">{matches.length ? "No games match these filters." : "No completed games yet."}</p>
-        {matches.length ? <button type="button" className="secondary" onClick={() => {
+        <p role="status">No games match these filters.</p>
+        <button type="button" className="secondary" onClick={() => {
           setOpponent(""); setDifficulty(""); setSize("");
-        }}>Clear filters</button> : <a href="/">Play a game</a>}
+        }}>Clear filters</button>
       </div>}
     </section>
   </>;
 }
 
-function MyGamesHeader({ replay = false, backPath = "/my-games" }: { replay?: boolean; backPath?: string }) {
+function MyGamesHeader({ replay = false }: { replay?: boolean }) {
   return <header>
     <div className="masthead">
-      <a href={replay ? backPath : "/"} className="my-games-home-link">
+      <a href={replay ? "/my-games" : "/"} className="my-games-home-link">
         {replay ? <TableIcon name="back" /> : <Ceramic color="blue" />}
         {replay ? "My Games" : "Azul with friends"}
       </a>
@@ -128,37 +139,38 @@ function MyGamesHeader({ replay = false, backPath = "/my-games" }: { replay?: bo
 
 export function MyGamesPage() {
   const { result, retry } = usePrivateGameData<MyGamesHistory>("/api/my-games", requestJSON, true);
-  const browserGames = <>
-    <p className="my-games-intro">Completed games saved to this browser.</p>
-    {result.status === "ready" ? <MatchList matches={result.data.matches} /> :
-      result.status === "loading" ? <p className="my-games-status" role="status">Loading your games…</p> :
-        <div className="my-games-status"><p role="alert">Couldn’t load your games. {result.message}</p>
-          <button type="button" className="secondary" onClick={retry}>Retry</button>
-        </div>}
-    <p className="my-games-note">Anyone using this browser profile can see its games. Clearing this site’s cookies or switching browsers can cut off access. Earlier games without saved ownership can’t be recovered.</p>
-  </>;
+  const [browserVisible, setBrowserVisible] = useState(true);
+  const [accountBar, setAccountBar] = useState<HTMLDivElement | null>(null);
   return <main className="my-games-page">
     <TilePatterns />
     <MyGamesHeader />
-    <MyGamesAccount redirectPath="/my-games" fallback={browserGames}
-      signedOut={controls => <>
-        <section className="my-games-account" aria-label="My Games account">
-          <p>{browserTransferNotice}</p>
-          <div className="my-games-account-actions">{controls}</div>
-        </section>
-        {browserGames}
-      </>}
-      signedIn={session => <SignedInMyGames session={session} browserGames={browserGames} onClaimed={retry}
-        browserView={new URLSearchParams(window.location.search).get("view") === "browser"}
+    <div ref={setAccountBar} />
+    <section aria-label="Browser game history" hidden={!browserVisible}>
+      <p className="my-games-intro">Completed games saved to this browser.</p>
+      {result.status === "ready" ? <MatchList matches={result.data.matches} /> :
+        result.status === "loading" ? <p className="my-games-status" role="status">Loading your games…</p> :
+          <div className="my-games-status"><p role="alert">Couldn’t load your games. {result.message}</p>
+            <button type="button" className="secondary" onClick={retry}>Retry</button>
+          </div>}
+    </section>
+    <MyGamesAccount redirectPath="/my-games" fallback={null}
+      signedOut={controls => <section className="my-games-save" aria-label="Save your games">
+        <p>Sign in or create an account to save games from this browser automatically and keep them if you switch devices or clear your browser data.</p>
+        <div className="my-games-account-actions">{controls}</div>
+      </section>}
+      signedIn={session => <SignedInMyGames session={session} accountBar={accountBar} refreshBrowser={retry}
+        preferBrowserUntilLinked={result.status === "loading" || (result.status === "ready" && result.data.matches.length > 0)}
+        onBrowserVisibility={setBrowserVisible}
         showMatches={matches => <MatchList matches={matches} account />} />}
     />
+    <p className="my-games-note" hidden={!browserVisible}>Anyone using this browser profile can see its games. Earlier games without saved ownership can’t be recovered.</p>
   </main>;
 }
 
-function ReplayMessage({ children, backPath }: { children: ReactNode; backPath?: string }) {
+function ReplayMessage({ children }: { children: ReactNode }) {
   return <main className="my-games-page">
     <TilePatterns />
-    <MyGamesHeader replay backPath={backPath} />
+    <MyGamesHeader replay />
     {children}
   </main>;
 }
@@ -171,16 +183,15 @@ function ReplayView({ replay, account = false, notice, addingGames = false }: {
   replay: ReturnType<typeof useGameReplay>; account?: boolean; notice?: ReactNode; addingGames?: boolean;
 }) {
   const { result, retry } = replay;
-  const backPath = account ? "/my-games" : "/my-games?view=browser";
   if (result.status === "ready" && result.data.history.events.length) {
     return <main className="my-games-replay">
       <TilePatterns />
       <HistoryBoard history={result.data.history} names={result.data.names} initialIndex={0} full
-        backLink={{ href: backPath, label: "My Games" }} notice={notice} />
+        backLink={{ href: "/my-games", label: "My Games" }} notice={notice} />
     </main>;
   }
 
-  return <ReplayMessage backPath={backPath}>
+  return <ReplayMessage>
     {notice}
     {result.status === "loading" || (addingGames && result.status === "error" && result.missing) ?
       <p className="my-games-status" role="status">Loading replay…</p> :

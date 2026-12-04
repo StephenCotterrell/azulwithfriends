@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { APIError, requestJSON, type CompletedMatch, type MyGamesHistory } from "./api";
 import { useAccountGameRequest, usePrivateGameData } from "./myGamesData";
 import type { MyGamesSession } from "./MyGamesClerk";
@@ -183,24 +184,28 @@ export function BrowserGameTransferStatus({ transfer, accountLabel }: {
   </div>;
 }
 
-export function SignedInMyGames({ session, browserGames, showMatches, onClaimed, browserView }: {
+export function SignedInMyGames({ session, accountBar, showMatches, refreshBrowser, preferBrowserUntilLinked, onBrowserVisibility }: {
   session: MyGamesSession;
-  browserGames: ReactNode;
+  accountBar: HTMLDivElement | null;
   showMatches: (matches: CompletedMatch[]) => ReactNode;
-  onClaimed: () => void;
-  browserView: boolean;
+  refreshBrowser: () => void;
+  preferBrowserUntilLinked: boolean;
+  onBrowserVisibility: (visible: boolean) => void;
 }) {
-  const [showBrowser, setShowBrowser] = useState(browserView);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
-  if (signingOut) return <>
-    <p className="my-games-status" role="status">Signing out…</p>
-    {browserGames}
-  </>;
+  useLayoutEffect(() => {
+    // A browser credential can be consumed while Clerk switches identities.
+    refreshBrowser();
+    return refreshBrowser;
+  }, [refreshBrowser]);
+
+  if (signingOut) return accountBar && createPortal(<p role="status">Signing out…</p>, accountBar);
 
   async function signOut() {
     setSigningOut(true);
     setSignOutError(false);
+    refreshBrowser();
     try { await session.signOut(); }
     catch {
       setSigningOut(false);
@@ -208,46 +213,51 @@ export function SignedInMyGames({ session, browserGames, showMatches, onClaimed,
     }
   }
 
-  return <SignedInHistory session={session} showMatches={showMatches} browserGames={browserGames}
-    showBrowser={showBrowser} onViewChange={setShowBrowser} onClaimed={onClaimed}
+  return <SignedInHistory session={session} showMatches={showMatches} accountBar={accountBar}
+    onBrowserVisibility={onBrowserVisibility} refreshBrowser={refreshBrowser} preferBrowserUntilLinked={preferBrowserUntilLinked}
     onSignOut={() => void signOut()} signOutError={signOutError} />;
 }
 
-function SignedInHistory({ session, showMatches, browserGames, showBrowser, onViewChange, onClaimed, onSignOut, signOutError }: {
+function SignedInHistory({ session, showMatches, accountBar, onBrowserVisibility, refreshBrowser, preferBrowserUntilLinked, onSignOut, signOutError }: {
   session: MyGamesSession;
   showMatches: (matches: CompletedMatch[]) => ReactNode;
-  browserGames: ReactNode;
-  showBrowser: boolean;
-  onViewChange: (browser: boolean) => void;
-  onClaimed: () => void;
+  accountBar: HTMLDivElement | null;
+  onBrowserVisibility: (visible: boolean) => void;
+  refreshBrowser: () => void;
+  preferBrowserUntilLinked: boolean;
   onSignOut: () => void;
   signOutError: boolean;
 }) {
   const request = useAccountGameRequest(session.getToken);
   const { result, retry } = usePrivateGameData<MyGamesHistory>("/api/my-games/account", request, true);
-  const transfer = useBrowserGameTransfer(request, () => { retry(); onClaimed(); });
-  const addingGames = transfer.state.status === "checking" || transfer.state.status === "transferring";
-  return <>
-    <section className="my-games-account" aria-label="My Games account">
+  const transfer = useBrowserGameTransfer(request, () => { retry(); refreshBrowser(); });
+  const transferPending = transfer.state.status === "checking" || transfer.state.status === "transferring";
+  const transferSettled = transfer.state.status === "added" || transfer.state.status === "empty";
+  const showAccount = result.status === "ready" && (transferSettled || !preferBrowserUntilLinked);
+  useLayoutEffect(() => {
+    onBrowserVisibility(!showAccount);
+    return () => onBrowserVisibility(true);
+  }, [showAccount, onBrowserVisibility]);
+
+  const controls = <section className="my-games-signed-in" aria-label="My Games account">
+    <div className="my-games-account-actions">
       {session.accountLabel && <p className="my-games-account-profile">Signed in as <strong>{session.accountLabel}</strong></p>}
-      <div className="my-games-account-actions">
-        <div role="group" aria-label="Choose a history source">
-          <button type="button" className="secondary" aria-pressed={!showBrowser} onClick={() => onViewChange(false)}>Account games</button>
-          <button type="button" className="secondary" aria-pressed={showBrowser} onClick={() => onViewChange(true)}>Browser games</button>
-        </div>
-        <button type="button" className="text-button my-games-sign-out" onClick={onSignOut}>Sign out</button>
-      </div>
-      {signOutError && <p role="alert">Couldn’t sign out. Please try again.</p>}
-      <BrowserGameTransferStatus transfer={transfer} />
-    </section>
-    {showBrowser ? browserGames : <>
+      <button type="button" className="text-button my-games-sign-out" onClick={onSignOut}>Sign out</button>
+    </div>
+    {signOutError && <p role="alert">Couldn’t sign out. Please try again.</p>}
+    {transfer.state.status === "checking" && <p role="status">Checking browser games…</p>}
+    <BrowserGameTransferStatus transfer={transfer} />
+    {!transferPending && result.status === "loading" && <p role="status">Loading account games…</p>}
+    {result.status === "error" && <div>
+      <p role="alert">Couldn’t load account games. {result.message}</p>
+      <button type="button" className="text-button" onClick={retry}>Retry account games</button>
+    </div>}
+  </section>;
+  return <>
+    {accountBar && createPortal(controls, accountBar)}
+    {showAccount && <>
       <p className="my-games-intro">Completed games saved to your account.</p>
-      {result.status === "error" ?
-        <div className="my-games-status"><p role="alert">Couldn’t load account games. {result.message}</p>
-          <button type="button" className="secondary" onClick={retry}>Retry account games</button>
-        </div> :
-        result.status === "ready" && (!addingGames || result.data.matches.length > 0) ? showMatches(result.data.matches) :
-          <p className="my-games-status" role="status">Loading account games…</p>}
+      {showMatches(result.data.matches)}
     </>}
   </>;
 }
