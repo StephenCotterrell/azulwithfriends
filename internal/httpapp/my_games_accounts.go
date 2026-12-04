@@ -103,8 +103,8 @@ func (a *app) countGuestClaim(w http.ResponseWriter, r *http.Request) {
 	}{count, confirmation})
 }
 
-// Bind what the user saw to the verified account and this generation of the
-// browser cookie. The same confirmation survives an exact retry after import.
+// Bind the offered game count to the verified account and this generation of
+// the browser cookie. The same proof survives an exact retry after import.
 func historyClaimConfirmation(hash []byte, identity database.VerifiedHistoryIdentity, count int) string {
 	mac := hmac.New(sha256.New, hash)
 	mac.Write([]byte("azul-my-games-claim\x00" + identity.Issuer + "\x00" + identity.Subject + "\x00" + strconv.Itoa(count)))
@@ -124,7 +124,7 @@ func (a *app) claimGuestHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Count < 1 || input.Confirmation == "" {
-		problem(w, http.StatusBadRequest, "Confirm the positive number of games to add.")
+		problem(w, http.StatusBadRequest, "Check this browser’s saved games before linking them.")
 		return
 	}
 	hash := a.historyHash(r)
@@ -134,7 +134,7 @@ func (a *app) claimGuestHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	expected := historyClaimConfirmation(hash, identity, input.Count)
 	if !hmac.Equal([]byte(expected), []byte(input.Confirmation)) {
-		problem(w, http.StatusConflict, "This confirmation has changed. Review the browser’s games again.")
+		problem(w, http.StatusConflict, "This browser’s saved games have changed. Try again.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

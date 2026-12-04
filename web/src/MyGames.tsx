@@ -5,7 +5,7 @@ import {
 } from "./api";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { HistoryBoard } from "./HistoryBoard";
-import { MyGamesAccount, SignedInMyGames } from "./MyGamesAccount";
+import { BrowserGameTransferStatus, browserTransferNotice, MyGamesAccount, SignedInMyGames, useBrowserGameTransfer } from "./MyGamesAccount";
 import type { MyGamesSession } from "./MyGamesClerk";
 import { useAccountGameRequest, usePrivateGameData } from "./myGamesData";
 import { TableIcon } from "./TableActions";
@@ -143,7 +143,7 @@ export function MyGamesPage() {
     <MyGamesAccount redirectPath="/my-games" fallback={browserGames}
       signedOut={controls => <>
         <section className="my-games-account" aria-label="My Games account">
-          <p>Sign in to save these games to an account you can use on other devices.</p>
+          <p>{browserTransferNotice}</p>
           <div className="my-games-account-actions">{controls}</div>
         </section>
         {browserGames}
@@ -163,21 +163,27 @@ function ReplayMessage({ children, backPath }: { children: ReactNode; backPath?:
   </main>;
 }
 
-function ReplayContent({ matchId, request, account = false }: {
-  matchId: string; request?: typeof requestJSON; account?: boolean;
+function useGameReplay(matchId: string, request = requestJSON, account = false) {
+  return usePrivateGameData<MyGamesReplay>(`/api/my-games/${account ? "account/" : ""}${matchId}/replay`, request, true);
+}
+
+function ReplayView({ replay, account = false, notice, addingGames = false }: {
+  replay: ReturnType<typeof useGameReplay>; account?: boolean; notice?: ReactNode; addingGames?: boolean;
 }) {
-  const { result, retry } = usePrivateGameData<MyGamesReplay>(`/api/my-games/${account ? "account/" : ""}${matchId}/replay`, request, true);
+  const { result, retry } = replay;
   const backPath = account ? "/my-games" : "/my-games?view=browser";
   if (result.status === "ready" && result.data.history.events.length) {
     return <main className="my-games-replay">
       <TilePatterns />
       <HistoryBoard history={result.data.history} names={result.data.names} initialIndex={0} full
-        backLink={{ href: backPath, label: "My Games" }} />
+        backLink={{ href: backPath, label: "My Games" }} notice={notice} />
     </main>;
   }
 
   return <ReplayMessage backPath={backPath}>
-    {result.status === "loading" ? <p className="my-games-status" role="status">Loading replay…</p> :
+    {notice}
+    {result.status === "loading" || (addingGames && result.status === "error" && result.missing) ?
+      <p className="my-games-status" role="status">Loading replay…</p> :
       result.status === "error" && !result.missing ?
         <div className="my-games-status"><p role="alert">Couldn’t load the replay. {result.message}</p>
           <button type="button" className="secondary" onClick={retry}>Retry</button>
@@ -186,13 +192,21 @@ function ReplayContent({ matchId, request, account = false }: {
   </ReplayMessage>;
 }
 
-function AccountReplay({ matchId, getToken }: { matchId: string; getToken: MyGamesSession["getToken"] }) {
-  const request = useAccountGameRequest(getToken);
-  return <ReplayContent matchId={matchId} request={request} account />;
+function BrowserReplay({ matchId }: { matchId: string }) {
+  return <ReplayView replay={useGameReplay(matchId)} />;
+}
+
+function AccountReplay({ matchId, session }: { matchId: string; session: MyGamesSession }) {
+  const request = useAccountGameRequest(session.getToken);
+  const replay = useGameReplay(matchId, request, true);
+  const transfer = useBrowserGameTransfer(request, replay.retry);
+  return <ReplayView replay={replay} account
+    addingGames={transfer.state.status === "checking" || transfer.state.status === "transferring"}
+    notice={<BrowserGameTransferStatus transfer={transfer} accountLabel={session.accountLabel} />} />;
 }
 
 export function MyGamesReplayPage({ matchId, account = false }: { matchId: string; account?: boolean }) {
-  if (!account) return <ReplayContent matchId={matchId} />;
+  if (!account) return <BrowserReplay matchId={matchId} />;
 
   const redirectPath = `/my-games/account/${matchId}/replay`;
   return <MyGamesAccount redirectPath={redirectPath}
@@ -202,9 +216,10 @@ export function MyGamesReplayPage({ matchId, account = false }: { matchId: strin
     signedOut={controls => <ReplayMessage>
       <section className="my-games-account" aria-label="My Games account">
         <p>Sign in to open account replays.</p>
+        <p>{browserTransferNotice}</p>
         <div className="my-games-account-actions">{controls}</div>
       </section>
     </ReplayMessage>}
-    signedIn={session => <AccountReplay matchId={matchId} getToken={session.getToken} />}
+    signedIn={session => <AccountReplay matchId={matchId} session={session} />}
   />;
 }

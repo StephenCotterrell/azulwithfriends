@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { colorsForVariant, type Board, type Color, type HistoricalTable, type HistoryEvent, type MatchHistory, type Tile } from "./api";
 import { Ceramic } from "./Ceramic";
 import { historyDraftEffects } from "./historyDraft";
@@ -10,6 +10,7 @@ type ViewerProps = {
   names: [string, string];
   initialIndex: number;
   full: boolean;
+  notice?: ReactNode;
 } & ({ onBack: () => void; backLink?: never } | { backLink: { href: string; label: string }; onBack?: never });
 
 const floorCosts = [1, 1, 2, 2, 2, 3, 3];
@@ -123,7 +124,7 @@ function BoardNote({ event, seat, previous }: { event: HistoryEvent; seat: numbe
   </div> : null;
 }
 
-function RecordedPosition({ history, names, initialIndex, full, onBack, backLink }: ViewerProps) {
+function RecordedPosition({ history, names, initialIndex, full, onBack, backLink, notice }: ViewerProps) {
   const [position, setPosition] = useState(initialIndex);
   const [chosenSeat, setChosenSeat] = useState<number | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -158,7 +159,11 @@ function RecordedPosition({ history, names, initialIndex, full, onBack, backLink
   return <section className="history-board-view" data-history-board data-variant={experimental ? palette.length : undefined} data-history-index={index} data-history-kind={event.kind} aria-labelledby={titleId}>
     <nav className="history-board-nav" aria-label="Match review">{back}<span>Read-only</span></nav>
     <div className="history-board-scroll" tabIndex={0} ref={viewport} role="region" aria-label="Recorded position">
-      <header className="history-board-title"><Title id={titleId}>{title}</Title><p>{last?.timedOutSeat ? `${names[last.winners[0] - 1]} won on time` : last?.finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p></header>
+      <header className="history-board-title">
+        <Title id={titleId}>{title}</Title>
+        <p>{last?.timedOutSeat ? `${names[last.winners[0] - 1]} won on time` : last?.finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p>
+        {notice}
+      </header>
       {!history.complete && event.kind !== "baseline" && <p className="history-partial">Only recorded moves are numbered.</p>}
       <div className="history-draft-caption">{description.color && <span className="history-draft-tile"><Ceramic color={description.color} /></span>}
         <div><p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>

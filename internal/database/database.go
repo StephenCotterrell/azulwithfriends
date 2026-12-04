@@ -61,6 +61,9 @@ var myGamesAccountClaimMigration string
 //go:embed migrations/017_my_games_account_access.sql
 var myGamesAccountAccessMigration string
 
+//go:embed migrations/018_my_games_pending_claims.sql
+var myGamesPendingClaimsMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -112,6 +115,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{15, myGamesMigration},
 		{16, myGamesAccountClaimMigration},
 		{17, myGamesAccountAccessMigration},
+		{18, myGamesPendingClaimsMigration},
 	} {
 		var applied bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
@@ -144,6 +148,7 @@ func CheckSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		LEFT JOIN history_guests guest ON guest.id = seat.history_guest_id
 		LEFT JOIN my_game_guest_links guest_game ON guest_game.guest_id = guest.id
 		LEFT JOIN my_games played ON played.match_id = guest_game.match_id
+		LEFT JOIN history_claim_pending_matches pending ON pending.room_id = r.id AND pending.seat = seat.number
 		LIMIT 0`)
 	return err
 }

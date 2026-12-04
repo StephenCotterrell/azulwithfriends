@@ -43,8 +43,9 @@
 }
 .my-games-sign-out { margin-inline-start: auto; }
 .my-games-account [role="alert"] { color: var(--error); }
-.my-games-account-actions + p, .my-games-claim { margin-top: 10px; }
-.my-games-claim h3 { margin: 0 0 4px; color: var(--text-heading); font-family: Georgia, serif; }
+.my-games-account-actions + p, .my-games-transfer { margin-top: 10px; }
+.my-games-transfer [role="alert"] { color: var(--error); }
+.my-games-transfer button { margin-top: 4px; }
 .my-games-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .my-games-filters > div {
   display: grid;

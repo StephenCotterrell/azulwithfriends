@@ -99,7 +99,8 @@ func GetMyGameReplay(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte, 
 // Archive the result and its replay in the live game's transaction. Read the
 // seats from storage because a clock worker can finish games without a browser.
 func (s roomSnapshot) saveCompletedMatch(ctx context.Context, tx pgx.Tx) error {
-	owners, err := lockMatchHistoryGuests(ctx, tx, s.room.ID)
+	firstRevision := s.rematchFromRevision + 1
+	owners, err := matchHistoryOwners(ctx, tx, s.room.ID, firstRevision)
 	if err != nil || len(owners) == 0 {
 		return err
 	}
@@ -139,35 +140,80 @@ func (s roomSnapshot) saveCompletedMatch(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	for _, owner := range owners {
+		if owner.accountID != "" {
+			if _, err := tx.Exec(ctx, `
+				WITH completed_reservation AS (
+					DELETE FROM history_claim_pending_matches
+					WHERE room_id = $4 AND first_revision = $5 AND seat = $3 AND guest_id = $6
+					RETURNING seat
+				)
+				INSERT INTO my_game_account_links (account_id, match_id, seat)
+				SELECT $1, $2, seat FROM completed_reservation
+				ON CONFLICT (account_id, match_id) DO NOTHING`, owner.accountID, matchID, owner.seat,
+				s.room.ID, firstRevision, owner.guestID); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO my_game_guest_links (guest_id, match_id, seat) VALUES ($1, $2, $3)
-			ON CONFLICT (guest_id, match_id) DO NOTHING`, owner.id, matchID, owner.seat); err != nil {
+			ON CONFLICT (guest_id, match_id) DO NOTHING`, owner.guestID, matchID, owner.seat); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-type matchHistoryGuest struct {
-	id   string
-	seat int
+type matchHistoryOwner struct {
+	guestID   string
+	seat      int
+	claimed   bool
+	unexpired bool
+	accountID string
 }
 
-func lockMatchHistoryGuests(ctx context.Context, tx pgx.Tx, roomID string) ([]matchHistoryGuest, error) {
-	// A claim locks the same guest exclusively, so all links committed before
-	// the claim can be copied and no new links can attach after consumption.
+func lockMatchHistoryGuests(ctx context.Context, tx pgx.Tx, roomID string) ([]matchHistoryOwner, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT g.id::text, seat.number FROM room_seats seat
+		SELECT g.id::text, seat.number, g.claimed_at IS NOT NULL, g.expires_at > statement_timestamp()
+		FROM room_seats seat
 		JOIN history_guests g ON g.id = seat.history_guest_id
-		WHERE seat.room_id = $1 AND g.claimed_at IS NULL AND g.expires_at > statement_timestamp()
+		WHERE seat.room_id = $1
 		ORDER BY g.id, seat.number FOR SHARE OF g`, roomID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (matchHistoryGuest, error) {
-		var owner matchHistoryGuest
-		err := row.Scan(&owner.id, &owner.seat)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (matchHistoryOwner, error) {
+		var owner matchHistoryOwner
+		err := row.Scan(&owner.guestID, &owner.seat, &owner.claimed, &owner.unexpired)
 		return owner, err
 	})
+}
+
+func matchHistoryOwners(ctx context.Context, tx pgx.Tx, roomID string, firstRevision int) ([]matchHistoryOwner, error) {
+	locked, err := lockMatchHistoryGuests(ctx, tx, roomID)
+	if err != nil {
+		return nil, err
+	}
+	owners := locked[:0]
+	for _, owner := range locked {
+		if owner.claimed {
+			// A claim we just waited on may have inserted the receipt after the
+			// lock query's snapshot. Resolve the reservation in a fresh statement.
+			err := tx.QueryRow(ctx, `
+				SELECT claim.account_id::text FROM history_claim_pending_matches pending
+				JOIN history_guest_claims claim ON claim.guest_id = pending.guest_id
+				WHERE pending.room_id = $1 AND pending.first_revision = $2 AND pending.seat = $3 AND pending.guest_id = $4`,
+				roomID, firstRevision, owner.seat, owner.guestID).Scan(&owner.accountID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+		} else if !owner.unexpired {
+			continue
+		}
+		owners = append(owners, owner)
+	}
+	return owners, nil
 }

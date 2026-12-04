@@ -12,6 +12,7 @@ const guestPath = '/api/my-games';
 const accountPath = '/api/my-games/account';
 const claimPath = `${accountPath}/claim`;
 const historyCookie = 'azul_history_local';
+const autoLinkNotice = 'Signing in or creating an account automatically adds this browser’s completed games to that account.';
 
 function loopback(value) {
   const url = new URL(value);
@@ -22,7 +23,7 @@ function loopback(value) {
 
 // Present the browser resources that the React Clerk SDK normally obtains
 // from ClerkJS. The API is still responsible for validating every bearer.
-function offlineClerk({origin, sessions, initial, chooser, standalone}) {
+function offlineClerk({origin, sessions, initial, signInAs, signUpAs, standalone}) {
   if (location.origin !== origin) return;
   if (standalone) Object.defineProperty(navigator, 'standalone', {value: true});
   if (!/^\/my-games(?:\/|$)/.test(location.pathname)) return;
@@ -31,7 +32,7 @@ function offlineClerk({origin, sessions, initial, chooser, standalone}) {
   function activate(name, save = true) {
     if (save) localStorage.setItem(key, name || 'signed-out');
     const identity = sessions[name];
-    const user = identity ? {id: identity.claims.sub, firstName: 'Test player'} : null;
+    const user = identity ? {id: identity.claims.sub, firstName: name === 'other' ? 'Test player B' : 'Test player A'} : null;
     const session = identity ? {
       id: identity.claims.sid, user, status: 'active', lastActiveToken: {jwt: {claims: identity.claims}},
       getToken: async () => identity.token,
@@ -51,8 +52,8 @@ function offlineClerk({origin, sessions, initial, chooser, standalone}) {
       if (!options?.skipInitialEmit) listener(this.__internal_lastEmittedResources);
       return () => listeners.delete(listener);
     },
-    openSignIn() { activate(chooser); },
-    openSignUp() { activate(chooser); },
+    openSignIn() { activate(signInAs); },
+    openSignUp() { activate(signUpAs); },
     async signOut() { activate(null); },
   };
   activate(localStorage.getItem(key) || initial);
@@ -61,7 +62,7 @@ function offlineClerk({origin, sessions, initial, chooser, standalone}) {
   });
 }
 
-async function openContext(browser, origin, {initial = null, chooser = null, standalone = false} = {}) {
+async function openContext(browser, origin, {initial = null, signInAs = null, signUpAs = signInAs, standalone = false} = {}) {
   const context = await browser.newContext({baseURL: origin, viewport: {width: 390, height: 844}, serviceWorkers: 'block'});
   const offOrigin = [];
   await context.route('**/*', route => {
@@ -70,7 +71,7 @@ async function openContext(browser, origin, {initial = null, chooser = null, sta
     offOrigin.push(url.origin);
     return route.abort('blockedbyclient');
   });
-  if (origin === enabled) await context.addInitScript(offlineClerk, {origin, sessions, initial, chooser, standalone});
+  if (origin === enabled) await context.addInitScript(offlineClerk, {origin, sessions, initial, signInAs, signUpAs, standalone});
   else if (standalone) await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', {value: true}));
   return {context, offOrigin};
 }
@@ -96,6 +97,10 @@ async function startSolo(page) {
   await page.getByRole('button', {name: /Play the computer/}).click();
   await page.getByRole('button', {name: 'Start against Beginner', exact: true}).click();
   await page.locator('.game-table').waitFor();
+  return roomGame(page);
+}
+
+async function roomGame(page) {
   const slug = new URL(page.url()).pathname.split('/').at(-1);
   const response = await page.request.get(`/api/rooms/${slug}`);
   assert.equal(response.status(), 200);
@@ -120,7 +125,10 @@ async function draft(page, game) {
 }
 
 async function finishSolo(page) {
-  let game = await startSolo(page);
+  return finishRoom(page, await startSolo(page));
+}
+
+async function finishRoom(page, game) {
   const start = game.revision;
   while (!game.finished) {
     assert(game.revision < start + 600, 'solo test game did not finish');
@@ -141,10 +149,25 @@ async function accountGames(page, name) {
   return (await response.json()).matches;
 }
 
-async function openClaim(page, count) {
-  await page.getByRole('button', {name: 'Add games to account', exact: true}).click();
-  await page.getByText(new RegExp(`\\b${count} completed games?\\b`, 'i')).waitFor();
-  await page.getByRole('button', {name: 'Confirm transfer', exact: true}).waitFor();
+async function assertAccountGames(page, name, matchIds) {
+  const matches = await accountGames(page, name);
+  assert.equal(matches.length, matchIds.length);
+  assert.deepEqual(new Set(matches.map(match => match.matchId)), new Set(matchIds));
+}
+
+async function browserGames(page) {
+  const response = await page.request.get(guestPath);
+  assert.equal(response.status(), 200);
+  return (await response.json()).matches.map(match => match.matchId);
+}
+
+function guestReplay(matchId) {
+  return `${guestPath}/${encodeURIComponent(matchId)}/replay`;
+}
+
+async function assertNoManualTransfer(page) {
+  assert.equal(await page.getByRole('button', {name: 'Add games to account', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name: 'Confirm transfer', exact: true}).count(), 0);
 }
 
 function claimResponse(response) {
@@ -176,101 +199,92 @@ async function verifyDisabled(browser) {
   } finally { await context.close(); }
 }
 
-async function verifyConcurrentClaim(context, page, parallel, count) {
-  const responses = [];
-  const bothArrived = Promise.withResolvers();
-  let arrived = 0;
+async function signUpWithLostLinkResponse(page) {
+  await page.bringToFront();
+  const writes = [];
   const url = enabled + claimPath;
   const forward = async route => {
     if (route.request().method() !== 'POST') return route.fallback();
-    if (++arrived === 2) bothArrived.resolve();
-    await bothArrived.promise;
+    const input = route.request().postDataJSON();
     const response = await route.fetch();
-    responses.push({status: response.status(), body: await response.json()});
-    if (route.request().frame().page() === page) return route.abort('failed');
+    writes.push({input, status: response.status(), receipt: await response.json()});
+    if (writes.length === 1 && response.ok()) return route.abort('failed');
     return route.fulfill({response});
   };
-  await context.route(url, forward);
+  await page.route(url, forward);
   try {
-    const accepted = parallel.waitForResponse(claimResponse);
-    await Promise.all([page, parallel].map(tab => tab.getByRole('button', {name: 'Confirm transfer', exact: true}).click()));
-    assert.equal((await accepted).status(), 200);
-    await page.getByRole('button', {name: 'Retry transfer', exact: true}).waitFor();
+    const recovered = page.waitForResponse(claimResponse);
+    await page.getByRole('button', {name: 'Create account', exact: true}).click();
+    assert.equal((await recovered).status(), 200);
+    await page.getByText('Added 1 game to your account.', {exact: true}).waitFor();
+    assert.equal(writes.length, 2, 'a lost response must trigger one automatic retry');
+    for (const write of writes) {
+      assert.equal(write.input.count, 1, 'the receipt must count completed games only');
+      assert.equal(write.status, 200);
+      assert.deepEqual(write.receipt, {gameCount: 1, addedCount: 1});
+    }
+    assert(typeof writes[0].input.confirmation === 'string' && writes[0].input.confirmation.length > 0);
+    assert(writes[0].input.confirmation === writes[1].input.confirmation,
+      'automatic retry must use the original browser-and-account proof');
   } finally {
-    bothArrived.resolve();
-    await context.unroute(url, forward);
+    await page.unroute(url, forward);
   }
-  const returned = page.waitForResponse(claimResponse);
-  await page.getByRole('button', {name: 'Retry transfer', exact: true}).click();
-  const retried = await returned;
-  responses.push({status: retried.status(), body: await retried.json()});
-  const receipt = {status: 200, body: {gameCount: count, addedCount: count}};
-  assert.deepEqual(responses, [receipt, receipt, receipt], 'concurrent confirmations and a lost response must return the same receipt');
 }
 
 async function verifyOwner(browser) {
-  const {context, offOrigin} = await openContext(browser, enabled, {chooser: 'owner'});
+  const {context, offOrigin} = await openContext(browser, enabled, {signUpAs: 'owner', signInAs: 'other'});
   try {
     const [page, game] = await Promise.all([context.newPage(), context.newPage()]);
     const config = await page.request.get(`${accountPath}/config`);
     assert.equal(config.status(), 200);
     assert((await config.json()).publishableKey?.startsWith('pk_test_'));
     const first = await finishSolo(game);
-    const roomURL = game.url();
+    const active = await draft(game, await startSolo(game));
+    assert(!active.finished && active.matchId !== first);
+
     await openMyGames(page);
+    await page.getByText(autoLinkNotice, {exact: true}).waitFor();
     await matchList(page).first().waitFor();
     assert.equal(await matchList(page).count(), 1);
+    assert.deepEqual(await browserGames(page), [first]);
     assert.equal((await page.request.get(accountPath)).status(), 401, 'guest history credential must not authorize account history');
     assert.equal((await page.request.post(claimPath, {data: {count: 1}, headers: {Origin: enabled}})).status(), 401);
     const cookie = (await context.cookies()).find(cookie => cookie.name === historyCookie);
     assert(cookie?.httpOnly);
-
-    await page.getByRole('button', {name: 'Create account', exact: true}).click();
-    await page.getByRole('button', {name: 'Account games', exact: true}).waitFor();
-    assert.deepEqual(await accountGames(page, 'owner'), [], 'sign-in must not import history');
-    await openClaim(page, 1);
-    await page.getByRole('button', {name: 'Cancel', exact: true}).click();
-    assert.deepEqual(await accountGames(page, 'owner'), [], 'cancel must leave the guest history unclaimed');
-    await openClaim(page, 1);
-
-    const second = await finishSolo(game);
-    assert.notEqual(first, second);
-    const changed = page.waitForResponse(claimResponse);
-    await page.getByRole('button', {name: 'Confirm transfer', exact: true}).click();
-    const stale = await changed;
-    assert.equal(stale.status(), 409);
-    assert.equal((await stale.json()).count, 2);
-    await page.getByText(/\b2 completed games\b/i).waitFor();
-    assert.deepEqual(await accountGames(page, 'owner'), [], 'a changed count must wait for a new confirmation');
-    await openClaim(page, 2);
-    await screenshot(page, 'account-transfer-confirmation');
+    await assertNoManualTransfer(page);
+    await screenshot(page, 'automatic-link-notice');
     const otherPreview = await page.request.get(claimPath, {headers: bearer('other')});
     assert.equal(otherPreview.status(), 200);
     const {confirmation: otherConfirmation, count: previewCount} = await otherPreview.json();
-    assert.equal(previewCount, 2);
+    assert.equal(previewCount, 1);
     assert(typeof otherConfirmation === 'string' && otherConfirmation.length > 0);
 
+    await signUpWithLostLinkResponse(page);
+    await matchList(page).first().waitFor();
+    await page.getByText('Test player A', {exact: true}).waitFor();
+    await assertNoManualTransfer(page);
+    await assertAccountGames(page, 'owner', [first]);
+    assert.deepEqual(await browserGames(page), []);
+    assert.equal((await page.request.get(guestReplay(first))).status(), 404);
+    await screenshot(page, 'automatically-linked-history');
+
+    await page.reload();
+    await matchList(page).first().waitFor();
+    assert.equal(await matchList(page).count(), 1);
+    await assertAccountGames(page, 'owner', [first]);
     const parallel = await context.newPage();
     await openMyGames(parallel);
-    await openClaim(parallel, 2);
-    await verifyConcurrentClaim(context, page, parallel, 2);
-    await matchList(page).nth(1).waitFor();
-    const owned = await accountGames(page, 'owner');
-    assert.equal(owned.length, 2);
-    assert.deepEqual(new Set(owned.map(match => match.matchId)), new Set([first, second]));
-    assert.deepEqual((await (await page.request.get(guestPath)).json()).matches, []);
-    assert.equal((await page.request.get(`${guestPath}/${encodeURIComponent(first)}/replay`)).status(), 404);
-    await screenshot(page, 'imported-account-history');
-
+    await matchList(parallel).first().waitFor();
     await page.getByRole('button', {name: 'Sign out', exact: true}).click();
     await page.getByRole('button', {name: 'Sign in', exact: true}).waitFor();
     await page.getByText('No completed games yet.', {exact: true}).waitFor();
     assert.equal(await matchList(page).count(), 0, 'account-only results survived sign-out');
     await parallel.getByRole('button', {name: 'Sign in', exact: true}).waitFor();
     assert.equal(await matchList(parallel).count(), 0, 'account-only results survived sign-out in another tab');
-    await game.goto(roomURL);
-    await game.getByRole('region', {name: 'Game result'}).waitFor();
-    const freshGames = [await finishSolo(game), await finishSolo(game)];
+    await parallel.close();
+
+    const freshRoom = await context.newPage();
+    const freshMatch = await finishSolo(freshRoom);
     const fresh = (await context.cookies()).find(next => next.name === historyCookie);
     assert(fresh && fresh.value !== cookie.value,
       'guest play after sign-out reused a consumed history credential');
@@ -281,28 +295,60 @@ async function verifyOwner(browser) {
       data: {count: previewCount, confirmation: otherConfirmation}, headers: {...bearer('other'), Origin: enabled},
     });
     assert.equal(mismatched.status(), 409, 'an earlier consent could be used with a different cookie and the same count');
-    const currentGames = (await (await page.request.get(guestPath)).json()).matches;
-    assert.deepEqual(new Set(currentGames.map(match => match.matchId)), new Set(freshGames));
+    assert.deepEqual(await browserGames(page), [freshMatch]);
+
+    // B uses the rotated browser profile while A's already-started game is
+    // still open. That game must finish under A's original ownership.
+    await page.reload();
+    await page.getByText(autoLinkNotice, {exact: true}).waitFor();
+    await page.bringToFront();
+    const linkedB = page.waitForResponse(claimResponse);
+    await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+    const receiptB = await linkedB;
+    assert.equal(receiptB.status(), 200);
+    assert.deepEqual(await receiptB.json(), {gameCount: 1, addedCount: 1});
+    await page.getByText('Added 1 game to your account.', {exact: true}).waitFor();
+    await page.getByText('Test player B', {exact: true}).waitFor();
+    await assertAccountGames(page, 'other', [freshMatch]);
+
+    await game.reload();
+    const resumed = await roomGame(game);
+    assert.equal(resumed.matchId, active.matchId);
+    assert.equal(resumed.revision, active.revision);
+    const late = await finishRoom(game, resumed);
+    assert.equal(late, active.matchId);
+
+    await page.reload();
+    await matchList(page).first().waitFor();
+    assert.equal(await matchList(page).count(), 1);
+    assert.equal(await page.getByRole('link', {name: 'Replay match'}).getAttribute('href'),
+      `/my-games/account/${encodeURIComponent(freshMatch)}/replay`);
+    await assertAccountGames(page, 'owner', [first, late]);
+    await assertAccountGames(page, 'other', [freshMatch]);
+    assert.deepEqual(await browserGames(page), []);
+    for (const matchId of [first, late, freshMatch]) {
+      assert.equal((await page.request.get(guestReplay(matchId))).status(), 404);
+    }
     assert.deepEqual(offOrigin, []);
-    console.log('Concurrent confirmations and a dropped response imported the two confirmed games. Sign-out preserved guest play, and the old consent could not claim two new games.');
-    return {matches: [first, second], consumedCookie: cookie, otherConfirmation};
+    console.log('Sign-up linked one completed game automatically and retried a dropped response without duplication. An in-flight game stayed with A after cookie rotation and B sign-in.');
+    return {matches: [first, late], otherMatch: freshMatch, consumedCookie: cookie, otherConfirmation};
   } finally { await context.close(); }
 }
 
-async function verifySeparateProfiles(browser, {matches, consumedCookie, otherConfirmation}) {
+async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCookie, otherConfirmation}) {
   for (const identity of ['elsewhere', 'other', 'unverified']) {
     const {context, offOrigin} = await openContext(browser, enabled, identity === 'elsewhere'
-      ? {chooser: identity} : {initial: identity});
+      ? {signInAs: identity} : {initial: identity});
     try {
       const page = await context.newPage();
       assert.equal((await context.cookies()).length, 0, 'separate profile inherited a guest cookie');
-      const replayPath = `/my-games/account/${encodeURIComponent(matches[0])}/replay`;
+      const replayPath = `/my-games/account/${encodeURIComponent(matches[1])}/replay`;
       const replayAPI = `/api${replayPath}`;
       if (identity === 'elsewhere') {
         await openMyGames(page);
         await page.getByRole('button', {name: 'Sign in', exact: true}).click();
         await matchList(page).nth(1).waitFor();
-        assert.deepEqual(new Set((await accountGames(page, identity)).map(match => match.matchId)), new Set(matches));
+        await assertAccountGames(page, identity, matches);
         await page.getByRole('link', {name: 'Replay match'}).and(page.locator(`[href="${replayPath}"]`)).click();
         await page.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
         await page.getByRole('slider', {name: 'Choose a recorded step'}).press('End');
@@ -316,14 +362,16 @@ async function verifySeparateProfiles(browser, {matches, consumedCookie, otherCo
         await page.goto(replayPath);
         await page.getByRole('heading', {name: 'Match replay', exact: true}).waitFor();
         if (identity === 'other') await page.getByText('This replay is unavailable for this account.', {exact: true}).waitFor();
-        else await page.getByRole('alert').filter({hasText: 'Sign in with a verified session'}).waitFor();
+        else await page.getByRole('alert').filter({hasText: /Couldn’t load the replay\. Sign in with a verified session/}).waitFor();
         assert.equal(await page.getByRole('slider').count(), 0);
-        const confirmation = {count: matches.length, confirmation: otherConfirmation};
+        const confirmation = {count: 1, confirmation: otherConfirmation};
         const headers = {...bearer(identity), Origin: enabled};
         await context.addCookies([consumedCookie]);
+        assert.deepEqual(await browserGames(page), []);
+        assert.equal((await page.request.get(guestReplay(matches[1]))).status(), 404);
         const claim = await page.request.post(claimPath, {data: confirmation, headers});
         assert.equal(claim.status(), identity === 'other' ? 404 : 401);
-        if (identity === 'other') assert.deepEqual(await accountGames(page, identity), []);
+        if (identity === 'other') await assertAccountGames(page, identity, [otherMatch]);
       }
       assert.deepEqual(offOrigin, []);
     } finally { await context.close(); }

@@ -123,12 +123,18 @@ func createHumanRematch(ctx context.Context, tx pgx.Tx, previous Room, acceptedG
 			WHERE offer.room_id = $2 AND offer.offered_history_attempt = offer.attempt
 			  AND guest.claimed_at IS NULL AND guest.expires_at > statement_timestamp()
 			FOR SHARE OF guest
+		), available_seat_guests AS (
+			SELECT seat.number, guest.id FROM room_seats seat
+			JOIN history_guests guest ON guest.id = seat.history_guest_id
+			WHERE seat.room_id = $2 AND guest.claimed_at IS NULL AND guest.expires_at > statement_timestamp()
+			ORDER BY guest.id, seat.number FOR SHARE OF guest
 		)
 		INSERT INTO room_seats (room_id, number, player_id, history_guest_id)
 		SELECT $1, seat.number, seat.player_id,
-		       CASE WHEN seat.number = offer.offered_by THEN COALESCE((SELECT id FROM offered_guest), seat.history_guest_id)
-		            ELSE COALESCE($3::uuid, seat.history_guest_id) END
+		       CASE WHEN seat.number = offer.offered_by THEN COALESCE((SELECT id FROM offered_guest), available.id)
+		            ELSE COALESCE($3::uuid, available.id) END
 		FROM room_seats seat JOIN room_rematches offer ON offer.room_id = seat.room_id
+		LEFT JOIN available_seat_guests available ON available.number = seat.number
 		WHERE seat.room_id = $2 AND NOT seat.is_bot`, room.ID, previous.ID, acceptedGuestID)
 	if err != nil {
 		return "", err

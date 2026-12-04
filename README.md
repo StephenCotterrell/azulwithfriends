@@ -26,7 +26,7 @@ A private cookie remembers each player's seat on the original host in that brows
 
 **My Games** uses a separate private browser cookie that lasts up to one year. It saves completed human and bot matches from newly assigned seats, with win, loss and tie totals, filters and private replays. The same browser can revisit a saved match after a rematch or after closing a bot room. Anyone using the same browser profile can see its games. Clearing the history cookie, letting it expire or switching browsers can cut off access. Start a new room after losing the cookie to save future games. Earlier matches without recorded ownership cannot be recovered.
 
-When account sign-in is configured, open **Account games** in My Games to sign in and confirm importing this browser's completed matches. Imported matches and their replays follow that account to another browser. [My Games account setup and verification](docs/my-games-account-claim.md)
+When account sign-in is configured, sign in from **My Games** to automatically add this browser's completed matches to your account. Those matches and their private replays follow your account to another browser. [My Games account setup and verification](docs/my-games-account-claim.md)
 
 Go validates each draft against the current turn and board revision, then commits it to PostgreSQL under a room lock. The saved position includes the bag and shuffle state so a restart can resume mid-round. The browser receives the visible boards, offers, and legal moves.
 

@@ -168,3 +168,116 @@ func TestGuestHistoryClaimCountsCompletionsCommittedBeforeLock(t *testing.T) {
 		t.Fatalf("concurrent completion claim = %+v, %v", got.claim, got.err)
 	}
 }
+
+func TestGuestHistoryClaimConcurrentCompletionAfterClaimLock(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	if err := database.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	room, seats := startMyGamesTimedRoom(t, pool)
+	hash := seats[0].HistoryHash
+	guestID, err := database.FindHistoryGuest(ctx, pool, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkHistoryClaimFixture(t, pool, guestID, "00000000-0000-4000-8000-000000000005:1", 1)
+	if _, err := pool.Exec(ctx, `
+		CREATE FUNCTION hold_history_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			PERFORM pg_advisory_xact_lock(hashtextextended(current_schema(), 0));
+			RETURN NEW;
+		END;
+		$$;
+		CREATE TRIGGER hold_history_claim BEFORE INSERT ON history_guest_claims
+		FOR EACH ROW EXECUTE FUNCTION hold_history_claim();`, pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE rooms SET clock_deadline = clock_timestamp() - interval '1 second' WHERE id = $1", room.ID); err != nil {
+		t.Fatal(err)
+	}
+	gate, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback(ctx)
+	if _, err := gate.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))"); err != nil {
+		t.Fatal(err)
+	}
+	identity := database.VerifiedHistoryIdentity{Issuer: "https://issuer.example", Subject: "account-a"}
+	type attempt struct {
+		claim database.GuestHistoryClaim
+		err   error
+	}
+	claimed := make(chan attempt, 1)
+	go func() {
+		claim, err := database.ClaimGuestHistory(ctx, pool, identity, hash, 1)
+		claimed <- attempt{claim, err}
+	}()
+	claimerPID := waitForClockRequest(t, pool, gate.Conn().PgConn().PID(), databaseTime(t, pool).Add(5*time.Second))
+
+	type completion struct {
+		count int
+		err   error
+	}
+	completed := make(chan completion, 1)
+	go func() {
+		count, err := database.ExpireDueClocks(ctx, pool, 1)
+		completed <- completion{count, err}
+	}()
+	// The finalizer must already be waiting with its earlier SQL snapshot when
+	// the claim inserts the reservation. This also checks room/guest lock order.
+	waitForClockRequest(t, pool, claimerPID, databaseTime(t, pool).Add(5*time.Second))
+	if err := gate.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-claimed; got.err != nil || got.claim != (database.GuestHistoryClaim{GameCount: 1, AddedCount: 1}) {
+		t.Fatalf("claim racing completion: %+v, %v", got.claim, got.err)
+	}
+	if got := <-completed; got.err != nil || got.count != 1 {
+		t.Fatalf("completion racing claim: %d, %v", got.count, got.err)
+	}
+	if replay, err := database.GetAccountMyGameReplay(ctx, pool, identity, room.Game.MatchID); err != nil || replay.History.MatchID != room.Game.MatchID {
+		t.Fatalf("racing completion is absent from the claim account: %v", err)
+	}
+	assertNoPendingHistoryClaim(t, pool, room.ID)
+}
+
+func TestGuestHistoryClaimClearsPendingSeatsWhenRoomCloses(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	if err := database.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	_, hash := seedHistoryClaimGuest(t, pool, "00000000-0000-4000-8000-000000000006:1", 1)
+	host := guestSession()
+	host.HistoryHash = hash
+	const roomID = "00000000-0000-4000-8000-000000000007"
+	room, _, err := database.CreateSoloGame(ctx, pool, roomID, "noob", host, 5, database.UndoOff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := database.VerifiedHistoryIdentity{Issuer: "https://issuer.example", Subject: "account-a"}
+	if _, err := database.ClaimGuestHistory(ctx, pool, identity, hash, 1); err != nil {
+		t.Fatal(err)
+	}
+	var pending int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM history_claim_pending_matches WHERE room_id = $1", room.ID).Scan(&pending); err != nil || pending != 1 {
+		t.Fatalf("pending seat before closure: %d, %v", pending, err)
+	}
+	if err := database.CloseBotGame(ctx, pool, room.Slug, host.NewHash); err != nil {
+		t.Fatal(err)
+	}
+	assertNoPendingHistoryClaim(t, pool, room.ID)
+	if _, err := database.GetAccountMyGameReplay(ctx, pool, identity, room.Game.MatchID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("abandoned game was archived: %v", err)
+	}
+}
+
+func assertNoPendingHistoryClaim(t *testing.T, pool *pgxpool.Pool, roomID string) {
+	t.Helper()
+	var pending int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM history_claim_pending_matches WHERE room_id = $1", roomID).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("found %d leftover reservations: %v", pending, err)
+	}
+}

@@ -99,6 +99,13 @@ func CloseBotGame(ctx context.Context, pool *pgxpool.Pool, key string, sessionHa
 	if room.Game == nil || len(room.Seats) != roomCapacity || !room.Seats[1].IsBot {
 		return ErrNeedBotGame
 	}
+	// Keep the room and its reservations together if a claim is in progress.
+	if _, err := lockMatchHistoryGuests(ctx, tx, room.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM history_claim_pending_matches WHERE room_id = $1", room.ID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM rooms WHERE id = $1", room.ID); err != nil {
 		return err
 	}

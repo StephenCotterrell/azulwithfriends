@@ -171,11 +171,19 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 		if err != nil {
 			return Room{}, err
 		}
-		if historyGuestID != nil {
-			if _, err := tx.Exec(ctx, `UPDATE room_seats SET history_guest_id = $2
-				WHERE room_id = $1 AND number = 1 AND history_guest_id IS DISTINCT FROM $2::uuid`, snapshot.room.ID, historyGuestID); err != nil {
-				return Room{}, err
-			}
+		if _, err := tx.Exec(ctx, `
+			WITH previous_guest AS (
+				SELECT guest.id FROM room_seats seat
+				JOIN history_guests guest ON guest.id = seat.history_guest_id
+				WHERE seat.room_id = $1 AND seat.number = 1 AND guest.claimed_at IS NULL
+				  AND guest.expires_at > statement_timestamp() FOR SHARE OF guest
+			), next_guest AS (
+				SELECT COALESCE($2::uuid, (SELECT id FROM previous_guest)) AS id
+			)
+			UPDATE room_seats seat SET history_guest_id = next_guest.id FROM next_guest
+			WHERE seat.room_id = $1 AND seat.number = 1 AND seat.history_guest_id IS DISTINCT FROM next_guest.id`,
+			snapshot.room.ID, historyGuestID); err != nil {
+			return Room{}, err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM room_history WHERE room_id = $1", snapshot.room.ID); err != nil {
 			return Room{}, err

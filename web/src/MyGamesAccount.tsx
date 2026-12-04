@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { APIError, requestJSON, type CompletedMatch, type MyGamesHistory } from "./api";
 import { useAccountGameRequest, usePrivateGameData } from "./myGamesData";
 import type { MyGamesSession } from "./MyGamesClerk";
@@ -9,6 +9,11 @@ type AccountConfig = { enabled: boolean; publishableKey?: string };
 type ClaimOffer = { count: number; confirmation?: string };
 type ConfirmedClaim = { count: number; confirmation: string };
 type ClaimReceipt = { gameCount: number; addedCount: number };
+type TransferState = { status: "checking" | "transferring" | "empty" } |
+  { status: "added"; addedCount: number } |
+  { status: "error"; message: string };
+
+export const browserTransferNotice = "Signing in or creating an account automatically adds this browser’s completed games to that account.";
 
 function readConfig<T>(path: string, options: RequestInit = {}) {
   return requestJSON<T>(path, { ...options, credentials: "omit" });
@@ -57,78 +62,125 @@ function gameCount(count: number) {
   return `${count} ${count === 1 ? "game" : "games"}`;
 }
 
-function ClaimBrowserGames({ request, onClaimed }: { request: typeof requestJSON; onClaimed: () => void }) {
-  const withBrowser = useCallback<typeof requestJSON>((path, options) =>
-    request(path, { ...options, credentials: "same-origin" }), [request]);
-  const { result, retry } = usePrivateGameData<ClaimOffer>(claimPath, withBrowser, true);
-  const [confirmed, setConfirmed] = useState<ConfirmedClaim | null>(null);
-  const [receipt, setReceipt] = useState<ClaimReceipt | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const [error, setError] = useState("");
-  const write = useRef<AbortController | null>(null);
-  const confirmationHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => () => write.current?.abort(), []);
+function staleOffer(error: unknown) {
+  return error instanceof APIError && (error.status === 404 || error.status === 409);
+}
+
+export function useBrowserGameTransfer(request: typeof requestJSON, onTransferred: () => void) {
+  const [state, setState] = useState<TransferState>({ status: "checking" });
+  const [attempt, setAttempt] = useState(0);
+  const pending = useRef<ConfirmedClaim | null>(null);
+  const transferred = useEffectEvent(onTransferred);
+
   useEffect(() => {
-    if (confirmed) confirmationHeading.current?.focus();
-  }, [confirmed]);
-
-  async function confirm(claim: ConfirmedClaim) {
-    if (write.current) return;
     const controller = new AbortController();
-    write.current = controller;
-    setError("");
-    setRetrying(true);
-    try {
-      const claimed = await withBrowser<ClaimReceipt>(claimPath, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(claim), signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      setReceipt(claimed);
-      setConfirmed(null);
-      retry();
-      onClaimed();
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (cause instanceof APIError && cause.status === 409) {
-        setConfirmed(null);
-        retry();
-      }
-      setError(cause instanceof Error ? cause.message : "The transfer couldn’t be confirmed.");
-    } finally {
-      write.current = null;
-      if (!controller.signal.aborted) setRetrying(false);
-    }
-  }
+    const options = { signal: controller.signal, credentials: "same-origin" } as const;
+    let started = false;
+    let refreshedOffer = false;
+    let retriedTransport = false;
 
-  const offer = result.status === "ready" && result.data.count > 0 && result.data.confirmation ?
-    { count: result.data.count, confirmation: result.data.confirmation } : null;
-  return <>
-    {receipt && <p role="status">{receipt.addedCount > 0 ?
-      `Added ${gameCount(receipt.addedCount)} to your account.` :
+    async function readOffer() {
+      const { count, confirmation } = await request<ClaimOffer>(claimPath, options);
+      if (controller.signal.aborted) return null;
+      if (count === 0) {
+        setState({ status: "empty" });
+        return null;
+      }
+      if (count < 1 || !confirmation) throw new Error("The browser transfer could not be prepared.");
+      const offer = { count, confirmation };
+      pending.current = offer;
+      return offer;
+    }
+
+    async function submit(claim: ConfirmedClaim) {
+      const post = {
+        ...options, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(claim),
+      };
+      try {
+        return await request<ClaimReceipt>(claimPath, post);
+      } catch (error) {
+        if (retriedTransport || controller.signal.aborted || (error instanceof APIError && error.status < 500)) throw error;
+        // Reuse the exact offer so a lost response can return the prior receipt.
+        retriedTransport = true;
+        return request<ClaimReceipt>(claimPath, post);
+      }
+    }
+
+    function pauseWhenHidden() {
+      if (!document.hidden) return false;
+      started = false;
+      return true;
+    }
+
+    async function transfer() {
+      setState({ status: "checking" });
+      try {
+        const claim = pending.current ?? await readOffer();
+        if (!claim || pauseWhenHidden()) return;
+
+        setState({ status: "transferring" });
+        let receipt: ClaimReceipt;
+        try {
+          receipt = await submit(claim);
+        } catch (error) {
+          if (refreshedOffer || controller.signal.aborted || !staleOffer(error)) throw error;
+          refreshedOffer = true;
+          pending.current = null;
+          const fresh = await readOffer();
+          if (!fresh) {
+            if (!controller.signal.aborted) transferred();
+            return;
+          }
+          if (pauseWhenHidden()) return;
+          receipt = await submit(fresh);
+        }
+        if (controller.signal.aborted) return;
+        pending.current = null;
+        setState({ status: "added", addedCount: receipt.addedCount });
+        transferred();
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        const stale = staleOffer(error);
+        if (stale) pending.current = null;
+        const message = stale ? "The browser’s saved games changed. Try the transfer again." :
+          error instanceof Error ? error.message : "Try again in a moment.";
+        setState({ status: "error", message });
+      }
+    }
+
+    function start() {
+      if (started || document.hidden) return;
+      started = true;
+      void transfer();
+    }
+    document.addEventListener("visibilitychange", start);
+    start();
+    return () => {
+      document.removeEventListener("visibilitychange", start);
+      controller.abort();
+    };
+  }, [request, attempt]);
+
+  return { state, retry: () => setAttempt(value => value + 1) };
+}
+
+export function BrowserGameTransferStatus({ transfer, accountLabel }: {
+  transfer: ReturnType<typeof useBrowserGameTransfer>;
+  accountLabel?: string;
+}) {
+  const { state, retry } = transfer;
+  if (state.status === "checking" || state.status === "empty") return null;
+  return <div className="my-games-transfer">
+    {accountLabel && <p className="my-games-account-profile">Signed in as <strong>{accountLabel}</strong></p>}
+    {state.status === "transferring" && <p role="status">Adding browser games to your account…</p>}
+    {state.status === "added" && <p role="status">{state.addedCount > 0 ?
+      `Added ${gameCount(state.addedCount)} to your account.` :
       "These games are already in your account."}</p>}
-    {error && <p role="alert">{error}</p>}
-    {confirmed ? <div className="my-games-claim" role="group" aria-labelledby="confirm-my-games-transfer">
-      <h3 ref={confirmationHeading} tabIndex={-1} id="confirm-my-games-transfer">Confirm transfer</h3>
-      <p>Move {confirmed.count} completed {confirmed.count === 1 ? "game" : "games"} from this browser to your account. After the transfer, sign in to see them again. Finish any other games you want to add before confirming.</p>
-      <div className="my-games-account-actions">
-        <button type="button" disabled={retrying} onClick={() => void confirm(confirmed)}>
-          {retrying ? "Transferring…" : error ? "Retry transfer" : "Confirm transfer"}
-        </button>
-        <button type="button" className="secondary" disabled={retrying} onClick={() => {
-          setConfirmed(null);
-          setError("");
-          retry();
-        }}>Cancel</button>
-      </div>
-    </div> : offer ? <div className="my-games-claim">
-      <p>This browser has {offer.count} completed {offer.count === 1 ? "game" : "games"} available to add to your account.</p>
-      <button type="button" className="secondary" onClick={() => { setError(""); setConfirmed(offer); }}>Add games to account</button>
-    </div> : result.status === "error" && <div className="my-games-claim">
-      <p role="alert">Couldn’t check this browser for games. {result.message}</p>
-      <button type="button" className="secondary" onClick={retry}>Retry browser check</button>
-    </div>}
-  </>;
+    {state.status === "error" && <>
+      <p role="alert">Couldn’t add browser games. {state.message}</p>
+      <button type="button" className="secondary" onClick={retry}>Retry transfer</button>
+    </>}
+  </div>;
 }
 
 export function SignedInMyGames({ session, browserGames, showMatches, onClaimed, browserView }: {
@@ -157,7 +209,7 @@ export function SignedInMyGames({ session, browserGames, showMatches, onClaimed,
   }
 
   return <SignedInHistory session={session} showMatches={showMatches} browserGames={browserGames}
-    showBrowser={showBrowser} onViewChange={setShowBrowser} onClaimed={() => { setShowBrowser(false); onClaimed(); }}
+    showBrowser={showBrowser} onViewChange={setShowBrowser} onClaimed={onClaimed}
     onSignOut={() => void signOut()} signOutError={signOutError} />;
 }
 
@@ -173,6 +225,8 @@ function SignedInHistory({ session, showMatches, browserGames, showBrowser, onVi
 }) {
   const request = useAccountGameRequest(session.getToken);
   const { result, retry } = usePrivateGameData<MyGamesHistory>("/api/my-games/account", request, true);
+  const transfer = useBrowserGameTransfer(request, () => { retry(); onClaimed(); });
+  const addingGames = transfer.state.status === "checking" || transfer.state.status === "transferring";
   return <>
     <section className="my-games-account" aria-label="My Games account">
       {session.accountLabel && <p className="my-games-account-profile">Signed in as <strong>{session.accountLabel}</strong></p>}
@@ -184,15 +238,16 @@ function SignedInHistory({ session, showMatches, browserGames, showBrowser, onVi
         <button type="button" className="text-button my-games-sign-out" onClick={onSignOut}>Sign out</button>
       </div>
       {signOutError && <p role="alert">Couldn’t sign out. Please try again.</p>}
-      <ClaimBrowserGames request={request} onClaimed={() => { retry(); onClaimed(); }} />
+      <BrowserGameTransferStatus transfer={transfer} />
     </section>
     {showBrowser ? browserGames : <>
       <p className="my-games-intro">Completed games saved to your account.</p>
-      {result.status === "ready" ? showMatches(result.data.matches) :
-        result.status === "loading" ? <p className="my-games-status" role="status">Loading account games…</p> :
-          <div className="my-games-status"><p role="alert">Couldn’t load account games. {result.message}</p>
-            <button type="button" className="secondary" onClick={retry}>Retry account games</button>
-          </div>}
+      {result.status === "error" ?
+        <div className="my-games-status"><p role="alert">Couldn’t load account games. {result.message}</p>
+          <button type="button" className="secondary" onClick={retry}>Retry account games</button>
+        </div> :
+        result.status === "ready" && (!addingGames || result.data.matches.length > 0) ? showMatches(result.data.matches) :
+          <p className="my-games-status" role="status">Loading account games…</p>}
     </>}
   </>;
 }
