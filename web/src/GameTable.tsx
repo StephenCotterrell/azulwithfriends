@@ -145,10 +145,10 @@ function Supply({ game, palette, active, selected, onPick, showHint, showFactory
     </div>
     <SupplyTiles table={game} palette={palette} selected={selected} canPick={() => active} showFactoryKeys={showFactoryKeys}
       onPick={(group, button, keyboard) => onPick({ ...group, matchId: game.matchId, revision: game.revision, keyboard }, button)} />
-    {showFactoryKeys && <p className={`draft-key-help${active ? "" : " draft-sizer"}`} aria-hidden={!active || undefined}>
+    <p className={`draft-key-help${showFactoryKeys && active ? "" : " draft-sizer"}`} aria-hidden={!showFactoryKeys || !active || undefined}>
       <span data-keyboard-mode="source">Arrows or <kbd>hjkl</kbd> · Factories <kbd>1</kbd>–<kbd>{palette.length}</kbd> · Center <kbd>0</kbd></span>
       <span data-keyboard-mode="placement"><kbd>↑</kbd><kbd>↓</kbd> or <kbd>jk</kbd> · Pattern lines <kbd>1</kbd>–<kbd>{palette.length}</kbd> · <kbd>Esc</kbd> to change tiles</span>
-    </p>}
+    </p>
   </section>;
 }
 
@@ -398,10 +398,10 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     onBlur={event => { if (event.relatedTarget && event.relatedTarget !== document.body) focusedPlacement.current = null; }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
       {!game.finished && (onUndo ? <div className="game-turn-controls">
-        <button type="button" className="secondary undo-draft" aria-disabled={!canUndo}
+        <button type="button" className="undo-draft" aria-disabled={!canUndo}
           title={game.canUndo ? "Undo your last draft and any computer reply" : "Undo is unavailable in this position"}
           onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
-          onClick={() => { if (canUndo) onUndo(game.revision); }}>Undo</button>
+          onClick={() => { if (canUndo) onUndo(game.revision); }}><span>Undo</span></button>
         {turnStatus}
       </div> : turnStatus)}
       {game.finished && Boolean(game.timedOutSeat) && turnStatus}

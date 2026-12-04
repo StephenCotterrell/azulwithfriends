@@ -27,13 +27,14 @@ function observePaints() {
       });
       landingRects.set(layer, landings);
     }
+    const origin = layer.getBoundingClientRect();
     return outlines.map(slot => {
       const { x, y, width, height } = slot.getBoundingClientRect();
       const style = getComputedStyle(slot);
       if (!visible(slot) || !slot.matches('span.ceramic.blank:empty') || !layer.inert ||
           style.pointerEvents !== 'none' || style.borderTopStyle !== 'solid' ||
           style.borderTopColor === 'rgba(0, 0, 0, 0)') return 'not a visible decorative slot';
-      const rect = [x, y, width, height];
+      const rect = [x - origin.x, y - origin.y, width, height];
       return landingRects.get(layer).find(landing => landing.rect.every((edge, i) =>
         Math.abs(edge - rect[i]) < 1))?.color ?? 'missed the landing position';
     }).sort();
@@ -94,7 +95,7 @@ function observePaints() {
     if (!layer || seen.has(layer)) return;
     seen.add(layer);
     const lead = layer.querySelector('.opponent-draft-tile').getAnimations()[0];
-    const phase = { revision: Number(layer.dataset.revision), frames: 0, snapshots: [],
+    const phase = { revision: Number(layer.dataset.revision), frames: 0, snapshots: [], scrollY,
       ready: table.querySelector('.turn').textContent.trim() === 'Your turn' && !!table.querySelector('button.tile-group:enabled'),
       duration: lead.effect.getTiming().duration, start: null };
     probe.phases.push(phase);
@@ -108,6 +109,10 @@ function observePaints() {
     }
     requestAnimationFrame(sample);
   }).observe(document, { childList: true, subtree: true });
+  window.addEventListener('scroll', () => {
+    const layer = document.querySelector(flight);
+    if (layer) probe.lastFlightScroll = { revision: layer.dataset.revision, y: scrollY };
+  }, { passive: true, capture: true });
   document.addEventListener('click', event => {
     if (event.target.closest('.own button[data-row]')) probe.placements.push({ trusted: event.isTrusted, detail: event.detail });
   }, true);
@@ -259,11 +264,13 @@ async function coverage(browser) {
         await page.keyboard.press('Enter');
         await page.keyboard.press('5');
         await page.locator('.own button[data-row="5"]:focus').waitFor();
-        // Wheel input is asynchronous. Wait for the viewport to reach the bottom
-        // before Enter returns focus to the factories after the accepted write.
-        await page.mouse.wheel(0, 700);
-        await page.waitForFunction(() => window.scrollY + window.innerHeight >=
-          document.scrollingElement.scrollHeight - 2);
+        // Start Enter at the bottom so returning focus to the factories must
+        // scroll during the commit. An ongoing wheel gesture cancels live motion.
+        const scrolled = await page.evaluate(() => {
+          window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
+          return scrollY > 0 && scrollY + innerHeight >= document.scrollingElement.scrollHeight - 2;
+        });
+        assert.ok(scrolled, 'the focused pattern row starts at the bottom of the page');
         assert.equal(await page.locator('.own button[data-row="5"]:enabled:focus').count(), 1);
       } else {
         await group.click();
@@ -302,8 +309,10 @@ async function coverage(browser) {
     console.log(`PASS ${batches} paired drafts, pattern and floor landing slots, new center slots including a group immediately taken by the bot, existing center quantity, native keyboard, bot-first first paint, reload, opt-out and reduced motion`);
   } catch (error) {
     const focus = await page.evaluate(() => ({ control: document.activeElement?.getAttribute('aria-label') ||
-      document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY }));
-    console.error('At failure', { focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length });
+      document.activeElement?.className, dialogOpen: !!document.querySelector('dialog[open]'), scrollY: window.scrollY,
+      lastFlightScroll: window.draftPaints?.lastFlightScroll,
+      phases: window.draftPaints?.phases.map(p => ({ revision: p.revision, frames: p.frames, startScroll: p.scrollY })) }));
+    console.error('At failure', JSON.stringify({ focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length }));
     throw error;
   } finally {
     await page.close();

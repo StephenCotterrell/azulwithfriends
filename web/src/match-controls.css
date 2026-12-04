@@ -68,21 +68,32 @@
 .pane-content .invite { margin: 4px 0 8px; padding: 0; }
 .match-settings .table-switch { border-block: 1px solid var(--border-subtle); margin-top: 8px; }
 .match-settings .table-switch kbd, .play-guide kbd { font-weight: 650; }
+.match-layout .supply {
+  --factory-key-font: .67rem;
+  --factory-key-height: calc(1.25 * var(--factory-key-font) + 2px);
+}
 .plate[data-factory-key] { position: relative; }
 .plate[data-factory-key]::after {
   content: attr(data-factory-key);
   content: attr(data-factory-key) / "";
-  position: absolute; inset-block-start: 0; inset-inline-end: 0; pointer-events: none;
+  position: absolute; inset-block-start: -1px; left: 50%; transform: translate(-50%, -100%); pointer-events: none;
   border-radius: 5px; padding-inline: 3px; min-inline-size: 1.2em; text-align: center;
   background: var(--surface); color: var(--text); border: 1px solid var(--border-control);
-  font: 650 .67rem/1.25 Inter, system-ui, sans-serif;
+  font: 650 var(--factory-key-font)/1.25 Inter, system-ui, sans-serif;
+}
+@media (max-width: 640px), (max-width: 1024px) and (orientation: portrait), (max-width: 960px) and (max-height: 540px) {
+  /* Compact supplies put the first factory row immediately below the header. */
+  .game-table .supply .supply-bar { margin-block-end: var(--factory-key-height); }
 }
 .board-heading[data-floor-only]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.draft-key-help { grid-column: 1 / -1; margin: 0; color: var(--text-muted); font-size: .75rem; }
+.draft-key-help { grid-column: 1 / -1; display: grid; margin: 0; color: var(--text-muted); font-size: .75rem; }
+.draft-key-help > span { grid-area: 1 / 1; }
 .draft-key-help kbd { font-weight: 650; }
 .draft-key-help [data-keyboard-mode="placement"],
-.game-table:has(button[data-row]:enabled:focus, [data-floor-only]:focus) [data-keyboard-mode="source"] { display: none; }
-.game-table:has(button[data-row]:enabled:focus, [data-floor-only]:focus) [data-keyboard-mode="placement"] { display: inline; }
+.game-table:has(button[data-row]:enabled:focus, [data-floor-only]:focus) [data-keyboard-mode="source"] { visibility: hidden; }
+.game-table:has(button[data-row]:enabled:focus, [data-floor-only]:focus) .draft-key-help:not(.draft-sizer) [data-keyboard-mode="placement"] {
+  visibility: visible;
+}
 .update-notice {
   margin: 7px 0; display: grid; align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 5px 7px;
