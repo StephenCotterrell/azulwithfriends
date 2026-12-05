@@ -86,3 +86,11 @@
   .history-transport { padding-block: .32rem .45rem; }
   .history-transport label { font-size: 1.15rem; }
 }
+
+.replay-coach { margin: -.2rem .75rem .8rem; }
+.replay-coach button { min-height: 44px; font-size: .9rem; }
+.replay-coach [data-move-explanation] { margin-top: .55rem; padding: .8rem; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface-muted); overflow-wrap: anywhere; }
+.coach-status { display: block; color: var(--text-muted); }
+.coach-status + button { margin-top: .5rem; }
+.coach-horizon { margin: 0; font-size: .87rem; line-height: 1.45; }
+.coach-branches + .coach-horizon { margin-top: .5rem; }

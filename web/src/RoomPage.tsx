@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
 import { BotUndoPicker } from "./BotUndoPicker";
+import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { TurnAlerts } from "./TurnAlerts";
 import { ClockSummary } from "./ChessClock";
 import { Ceramic, TilePatterns } from "./Ceramic";
@@ -234,6 +235,7 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
 }
 
 export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string; experimentalPath: boolean; openingHandoff: string | null }) {
+  const privateCoaching = !!useContext(CoachSession);
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
@@ -339,13 +341,13 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   }, [activeGameSlug, variant]);
 
   useEffect(() => {
-    if (!slug) return;
+    if (!slug || (privateCoaching && variant)) return;
     document.title = `${roomName(slug)} · ${variant ? `${variant} × ${variant} · ` : ""}Azul with friends`;
     const canonical = roomPath(slug, variant);
     if (window.location.pathname !== canonical) {
       window.history.replaceState(window.history.state, "", canonical + window.location.search + window.location.hash);
     }
-  }, [slug, variant]);
+  }, [slug, variant, privateCoaching]);
 
   useEffect(() => {
     if (pending || missing) return;
@@ -394,6 +396,8 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
           uncertainWrite.current = null;
           setCheckingMove(false);
         }
+        // A coaching visit cannot claim a seat in another game.
+        if (privateCoaching && !isCoachingRoom(snapshot)) return;
         // Claim once per visit, only after a visible page has checked the guest's seat.
         if (!embedded && !resumeOnly && canJoin(snapshot) && !triedInvite.current) {
           triedInvite.current = true;
@@ -464,7 +468,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", interrupt);
     };
-  }, [path, embedded, resumeOnly, pending, missing, revision, sectionHome]);
+  }, [path, embedded, resumeOnly, pending, missing, revision, sectionHome, privateCoaching]);
 
   async function act(action: RoomAction) {
     if (writing.current) return;
@@ -539,6 +543,11 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   else if (!seated && full) status = "Both seats are taken.";
   else if (!seated && !embedded && !retryJoin) status = "Joining room…";
 
+  if (privateCoaching && ((room && !isCoachingRoom(room)) || missing)) return <main className="room-page">
+    <h1>Private coaching</h1><p>{missing ? "Room not found." : "Coaching is available in your own unlisted Classic solo games."}</p>
+    <a href={roomPath(room?.slug ?? id, variant)}>Play without coaching</a>
+  </main>;
+
   if (resumeOnly && room && !seated) return <main className="room-page">
     <h1>This app has no seat in this room</h1>
     <p>Open the game in the browser or Home Screen app where you joined.</p>
@@ -558,6 +567,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       {menuOpen && room?.game && <TableActions trigger={more} busy={!!pending || checkingMove} hints={draftHints} onHints={setDraftHints} onDone={closeMenu}
         help={<PlayGuide variant={room.variant} />} settings={<div className="match-settings">
           <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
+          {privateCoaching && <p><a href={roomPath(room.slug)}>Play without coaching</a> · <a href="/labs">Back to Labs</a></p>}
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
           {undoMode && undoMode !== "off" && <p className="hint">Undo · {botUndoModes[undoMode]}</p>}

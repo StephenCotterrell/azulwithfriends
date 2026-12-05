@@ -83,6 +83,19 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		slog.Warn("My Games accounts disabled", "reason", err)
 	}
+	secureCookies := os.Getenv("ALLOW_INSECURE_COOKIES") != "true"
+	labs, err := httpapp.NewLabs(httpapp.LabsConfig{
+		Enabled:              os.Getenv("AZUL_LABS_ENABLED") == "true",
+		PublishableKey:       os.Getenv("CLERK_PUBLISHABLE_KEY"),
+		Issuer:               os.Getenv("CLERK_ISSUER"),
+		Origin:               os.Getenv("AZUL_LABS_ORIGIN"),
+		JWTKey:               os.Getenv("CLERK_JWT_KEY"),
+		AllowedUserIDs:       os.Getenv("AZUL_LABS_USER_IDS"),
+		AllowInsecureCookies: !secureCookies,
+	})
+	if err != nil {
+		slog.Warn("private Labs disabled", "reason", err)
+	}
 	var push *turnpush.Service
 	if os.Getenv("WEB_PUSH_ENABLED") == "true" {
 		push, err = turnpush.New(pool, os.Getenv("WEB_PUSH_VAPID_PRIVATE_KEY"), os.Getenv("WEB_PUSH_CONTACT"))
@@ -109,7 +122,7 @@ func run(ctx context.Context, args []string) error {
 	}()
 	defer func() { stopClock(); <-clockDone }()
 	server := &http.Server{
-		Handler:           httpapp.WithMyGamesAccounts(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true", push, clockChanges, clerk),
+		Handler:           httpapp.WithAccountsAndLabs(pool, dist, secureCookies, push, clockChanges, clerk, labs),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

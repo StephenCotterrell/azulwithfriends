@@ -7,6 +7,16 @@ func (b Bonus) total() int {
 var floorCosts = [...]int{1, 1, 2, 2, 2, 3, 3}
 
 func (s *State) finishRound(events *[]HistoryEvent) {
+	s.scoreRound(events)
+	if !s.Finished {
+		s.startRound()
+		s.record(events, "refill")
+	}
+}
+
+// scoreRound settles the two visible boards, including any game-ending bonuses.
+// Dealing the next round is a separate step and requires the private supply.
+func (s *State) scoreRound(events *[]HistoryEvent) {
 	result := RoundResult{Round: s.Round}
 	var bonuses [2]Bonus
 	for i := range s.Players {
@@ -18,8 +28,6 @@ func (s *State) finishRound(events *[]HistoryEvent) {
 	s.Turn = 0 // Neither player drafts while walls and floors are scored.
 	s.record(events, "scoring")
 	if bonuses[0].Rows == 0 && bonuses[1].Rows == 0 {
-		s.startRound()
-		s.record(events, "refill")
 		return
 	}
 	for i, bonus := range bonuses {
@@ -94,7 +102,7 @@ func (p *Player) wallBonus() Bonus {
 			if filled {
 				rows[r]++
 				columns[c]++
-				sets[(c-r+size)%size]++
+				sets[wallColorIndex(r, c, size)]++
 			}
 		}
 	}

@@ -51,11 +51,11 @@ export function HistoryStatus({ pending, error, retry }: { pending: boolean; err
 
 type DialogProps = {
   history: MatchHistory | null; error: string; retry: () => void;
-  names: [string, string]; yourSeat: number; returnLabel: string; interrupted: boolean; full: boolean;
+  coachRoomId?: string; names: [string, string]; yourSeat: number; returnLabel: string; interrupted: boolean; full: boolean;
   trigger: HTMLButtonElement; fallback: RefObject<HTMLHeadingElement | null>; onClose: () => void;
 };
 
-export function MatchReviewDialog({ history, error, retry, names, yourSeat, returnLabel, interrupted, full, trigger, fallback, onClose }: DialogProps) {
+export function MatchReviewDialog({ history, error, retry, coachRoomId, names, yourSeat, returnLabel, interrupted, full, trigger, fallback, onClose }: DialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState<number | null>(full ? 0 : null);
   const inspected = useRef<number | null>(null);
@@ -105,7 +105,7 @@ export function MatchReviewDialog({ history, error, retry, names, yourSeat, retu
       <MoveHistorySheet history={visible} names={names} yourSeat={yourSeat} returnLabel={returnLabel} onClose={onClose}
         onInspect={next => { inspected.current = next; setIndex(next); }} />
     </div>}
-    {visible && boardOpen && <HistoryBoard history={visible} names={names} initialIndex={index!} full={full} onBack={back} />}
+    {visible && boardOpen && <HistoryBoard history={visible} coachRoomId={coachRoomId} names={names} initialIndex={index!} full={full} onBack={back} />}
     {visible && full && !boardOpen && <div className="history-status"><p>No recorded positions are available for this match.</p>
       <button type="button" className="secondary" onClick={onClose}>Back to final scores</button></div>}
   </dialog>;

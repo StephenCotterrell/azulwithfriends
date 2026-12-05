@@ -20,6 +20,7 @@ export function Lobby({ experimental, entering, disabled, joinError, refreshKey,
   const [loadError, setLoadError] = useState(false);
   const [paused, setPaused] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [labsEnabled, setLabsEnabled] = useState(false);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -32,12 +33,13 @@ export function Lobby({ experimental, entering, disabled, joinError, refreshKey,
       try {
         const preferred = recentGame(experimental);
         const endpoint = experimental ? "/api/experimental/resume" : "/api/lobby";
-        const data = await requestJSON<{ rooms?: LobbyRoom[]; resumeGame?: string; resumeVariant?: ExperimentalVariant }>(endpoint, {
+        const data = await requestJSON<{ rooms?: LobbyRoom[]; resumeGame?: string; resumeVariant?: ExperimentalVariant; labsEnabled?: boolean }>(endpoint, {
           signal: controller.signal,
           headers: preferred ? { "X-Recent-Game": preferred } : undefined,
         });
         if (controller.signal.aborted) return;
         setRooms(data.rooms ?? []);
+        setLabsEnabled(data.labsEnabled === true);
         const variant = data.resumeVariant;
         onResumeGame(data.resumeGame && (!experimental || isExperimentalVariant(variant)) ? { slug: data.resumeGame, variant } : null);
         setLoadError(false);
@@ -84,7 +86,7 @@ export function Lobby({ experimental, entering, disabled, joinError, refreshKey,
 
   if (experimental) return loadError ? <p className="error" role="status">Couldn’t check for an unfinished game. <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p> : null;
 
-  return (
+  return (<>
     <section className="lobby" aria-labelledby="lobby-title">
       <div className="lobby-heading">
         <h2 id="lobby-title">Public lobby</h2>
@@ -114,5 +116,7 @@ export function Lobby({ experimental, entering, disabled, joinError, refreshKey,
       </button>
       {paused && !loadError && <p className="hint" role="status">Live updates paused. Refresh for open seats.</p>}
     </section>
-  );
+    <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a>
+      {labsEnabled && <a href="/labs">Labs</a>}</nav>
+  </>);
 }

@@ -30,7 +30,7 @@ func openTestDB(t *testing.T, dsn string) *pgxpool.Pool {
 }
 
 func sendRequest(handler http.Handler, method, endpoint, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, "https://game.example"+endpoint, strings.NewReader(body))
+	r := httptest.NewRequest(method, "https://localhost"+endpoint, strings.NewReader(body))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}

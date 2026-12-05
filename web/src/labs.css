@@ -1,0 +1,11 @@
+.labs-page { width: min(36rem, calc(100% - 2rem)); margin: 0 auto; padding: clamp(1.25rem, 5vw, 3rem) 0; }
+.labs-header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: .65rem; }
+.labs-header a, .labs-access a { display: inline-flex; min-height: 44px; align-items: center; }
+.labs-page h1 { margin: 1.4rem 0 1rem; color: var(--text-heading); font: 400 clamp(2.75rem, 7vw, 4rem)/1.05 Georgia, serif; letter-spacing: -.055em; }
+.labs-access { padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--border); border-radius: .6rem; background: var(--surface); overflow-wrap: anywhere; }
+.labs-access h2 { margin: 0 0 .5rem; color: var(--text-heading); font: 400 1.6rem/1.2 Georgia, serif; }
+.labs-access p { margin: 0 0 .8rem; line-height: 1.45; }
+.labs-access p:last-child { margin-bottom: 0; }
+.labs-access button { min-height: 44px; }
+.labs-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.labs-access .full-game-handoff { margin-block: .8rem 1.2rem; }

@@ -70,6 +70,10 @@ async function showRematch(p) {
 const offerFromGuest = {stage:'final', rematch:{attempt:1, offeredBy:2, status:'offered'}};
 
 onHome('home', 'Classic entry with empty lobby', 5, {}, p => textVisible(p, 'No open games right now.'));
+add('labs-disabled', 'Private Labs disabled', 'Entry', 5, '/labs', {}, async p => {
+  await textVisible(p, 'Labs is turned off.');
+  await p.getByRole('link', {name: 'Back to game', exact: true}).waitFor();
+});
 onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', resume:true}, async p => {
   await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
 });
@@ -294,6 +298,26 @@ inRoom('history-error','History load error and retry','Review',7,{...active,hist
 });
 inRoom('replay-opening','7 × 7 opening replay and full factory supply','Review',7,final,async p=>{
   await showResults(p); await button(p,'Replay match').click(); await visible(p,'[data-history-kind="opening"]'); await visible(p,'.history-factory');
+});
+inRoom('guest-solo-replay','Guest reviews their Classic solo draft','Review',5,{...final,bot:'beginner'},async (p,data)=>{
+  await showResults(p);
+  await button(p,'Replay match').click();
+  const humanDraft = data.history.events.findIndex(event => event.kind === 'draft' && event.table.lastMove?.seat === 1);
+  if (humanDraft < 1) throw Error('Expected a recorded human draft in the Classic solo match');
+  const slider = p.getByRole('slider', {name:'Choose a recorded step'});
+  for (let i = 0; i < humanDraft; i++) await slider.press('ArrowRight');
+  await visible(p,`[data-history-kind="draft"][data-history-index="${humanDraft}"]`);
+  await visible(p,'[data-replay-seat="1"][aria-pressed="true"]');
+  await p.locator('[data-explain-move]').waitFor({state:'detached'});
+});
+inRoom('guest-solo-turn','Guest chooses a legal draft against Beginner','Play',5,{...active,bot:'beginner'},async (p,data)=>{
+  await showBoard(p,data.rooms.active.game);
+  await heading(p,'Azul Bot (Beginner)');
+  await textVisible(p,'Your turn');
+  const move = data.picks.active;
+  await chooseGroup(p,move);
+  await visible(p,`.own button[data-row="${move.row}"]:enabled`);
+  await p.locator('[data-live-coach]').waitFor({state:'detached'});
 });
 inRoom('score-checkpoints','Accessible final chart data expanded','Results',7,final,async p=>{
   await showResults(p); await p.locator('.score-history-data summary').click(); await visible(p,'.score-history-data[open] table');
