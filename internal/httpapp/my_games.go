@@ -75,6 +75,20 @@ func (a *app) listMyGames(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, myGamesResponse{Matches: matches})
 }
 
+func (a *app) listRecentRooms(w http.ResponseWriter, r *http.Request) {
+	privatePage(w)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	rooms, err := database.ListRecentRooms(ctx, a.db, a.sessionHash(r))
+	if err != nil {
+		historyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Rooms []database.RecentRoom `json:"rooms"`
+	}{Rooms: rooms})
+}
+
 func (a *app) myGameReplay(w http.ResponseWriter, r *http.Request) {
 	privatePage(w)
 	matchID := r.PathValue("match")

@@ -67,6 +67,7 @@ func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push
 	mux.HandleFunc("POST /api/session/guest", a.ensureGuestSession)
 	mux.HandleFunc("POST /api/my-games/browser", a.prepareHistoryBrowser)
 	mux.HandleFunc("GET /api/my-games", a.listMyGames)
+	mux.HandleFunc("GET /api/my-games/recent-rooms", a.listRecentRooms)
 	mux.HandleFunc("GET /api/my-games/{match}/replay", a.myGameReplay)
 	mux.HandleFunc("GET /api/my-games/account/config", a.myGamesAccountConfig)
 	mux.HandleFunc("GET /api/my-games/account", a.listAccountMyGames)

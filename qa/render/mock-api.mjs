@@ -48,6 +48,11 @@ export async function installMockApi(page, baseURL, screen, data) {
       replay: {history, names},
     };
   }) : [];
+  const recentRooms = spec.recentGames ? [
+    {slug: room.slug, variant: 5, opponentName: family.rooms.active.seats[1].displayName,
+      matchId: `${room.id}:2`, state: 'active', activityAt: '2025-01-16T10:00:00Z'},
+    {slug: fixtureSlug(6), variant: 6, state: 'waiting', activityAt: '2025-01-14T12:00:00Z'},
+  ] : [];
   function loadStage(next) {
     const previous = room;
     stage = next;
@@ -96,7 +101,8 @@ export async function installMockApi(page, baseURL, screen, data) {
     if (method === 'GET' && path === '/api/me') return json(200, {player: displayName ? {displayName} : null});
     if (method === 'GET' && path === '/api/turn-alerts/config') return json(200, {publicKey: ''});
     if (method === 'GET' && path === '/api/my-games/account/config') return json(200, {enabled: false});
-    if (method === 'GET' && path === '/api/my-games' && spec.myGames) {
+    if (method === 'GET' && path === '/api/my-games/recent-rooms') return json(200, {rooms: recentRooms});
+    if (method === 'GET' && path === '/api/my-games') {
       return json(200, {matches: archives.map(({match}) => match)});
     }
     const archivedReplay = /^\/api\/my-games\/([^/]+)\/replay$/.exec(path);

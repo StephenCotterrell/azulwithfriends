@@ -1,8 +1,10 @@
 // This catalog is also the matrix: each exported screen runs on each selected
 // device. Drive the production bundle through its rendered controls.
+import assert from 'node:assert/strict';
 import { verifyTutorialHandoff } from './tutorial-handoff.mjs';
 import { prepareTutorial, prepareBeginnerExchange } from './tutorial.mjs';
 import { fixtureID, fixtureSlug, installMockApi } from './mock-api.mjs';
+import { openAllGames, openRecentGames, recentGamesDialog, recentGamesTrigger } from './recent-games.mjs';
 
 export const screens = [];
 const home = n => n === 5 ? '/' : '/experimental';
@@ -78,10 +80,58 @@ onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', 
   await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
 });
 onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, p => textVisible(p, 'Couldn’t update the lobby. Refresh to try again.'));
+onHome('recent-games-empty', 'Recent games for a new browser', 5, {yourSeat:0}, async page => {
+  const release = Promise.withResolvers();
+  const recentURL = new URL('/api/my-games/recent-rooms', page.url()).href;
+  await page.route(recentURL, async route => {
+    await release.promise;
+    return route.fulfill({status: 503, json: {error: 'Temporarily unavailable. Try again.'}});
+  }, {times: 1});
+  let dialog;
+  try {
+    dialog = await openRecentGames(page);
+    await dialog.getByText('Loading recent games…', {exact: true}).waitFor();
+    await dialog.getByRole('link', {name:'View all games', exact: true}).waitFor();
+  } finally {
+    release.resolve();
+  }
+  await dialog.getByRole('alert').filter({hasText:'Couldn’t load recent games.'}).waitFor();
+  assert.equal(await dialog.getByText('No recent games yet.', {exact: true}).count(), 0);
+  await dialog.getByRole('button', {name:'Retry', exact:true}).click();
+  await dialog.getByText('No recent games yet.', {exact: true}).waitFor();
+});
+onHome('recent-games', 'Recent games mixed by activity', 5, {stage:'active', myGames:true, recentGames:true}, async (page, data) => {
+  const writes = [];
+  page.on('request', request => { if (request.method() !== 'GET') writes.push(request.method() + ' ' + new URL(request.url()).pathname); });
+  const trigger = recentGamesTrigger(page);
+  const dialog = recentGamesDialog(page);
+  await trigger.press('Enter');
+  await dialog.getByRole('heading', {name:'Recent games', exact:true}).and(page.locator(':focus')).waitFor();
+  await page.keyboard.press('Tab');
+  await dialog.getByRole('button', {name:'Close My Games', exact:true}).and(page.locator(':focus')).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await trigger.and(page.locator(':focus')).waitFor();
+
+  await openRecentGames(page);
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.touchscreen.tap(1, 1);
+  else await page.mouse.click(1, 1);
+  await dialog.waitFor({state:'hidden'});
+  await trigger.and(page.locator(':focus')).waitFor();
+
+  await openRecentGames(page);
+  const rows = dialog.getByRole('listitem');
+  await rows.nth(2).waitFor();
+  assert.equal(await rows.count(), 3);
+  assert.deepEqual(await rows.getByRole('link').allTextContents(), ['Resume', 'Replay', 'Open room']);
+  const paths = await rows.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+  assert.deepEqual(paths, [roomPath(5), `/my-games/${encodeURIComponent(data.rooms.final.game.matchId)}/replay`, roomPath(6)]);
+  const bounds = await dialog.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1, 'Recent games dialog fits the viewport');
+  assert.deepEqual(writes, [], 'Opening, dismissing and reopening Recent games must stay read-only');
+});
 async function openMyGames(p) {
-  await p.getByRole('link', {name:'My Games', exact:true}).click();
-  await p.waitForURL(url => url.pathname === '/my-games');
-  await heading(p, 'My Games');
+  await openAllGames(p);
   await p.getByRole('list', {name:'Completed matches'}).getByRole('listitem').nth(2).waitFor();
 }
 add('my-games', 'Guest history with matches and stats', 'My Games', 5, '/', {myGames:true}, openMyGames);
@@ -146,6 +196,7 @@ onHome('display-name-error', 'Display name validation', 5, {}, async p => {
 onHome('experimental', 'Experimental board-size selection', 4, {}, async p => {
   await visible(p, '.board-size-picker');
   if (await difficultyPicker(p).count()) throw Error('4 × 4 should offer Beginner only');
+  assert.equal(await p.getByRole('link', {name:'My Games', exact:true}).getAttribute('href'), '/my-games');
 });
 onHome('experimental-resume', 'Experimental resumable 7 × 7 game', 7, {resume:true}, async p => {
   await chooseSize(p,7); await visible(p, '.entry-resume');

@@ -25,7 +25,8 @@ func TestUnlimitedBotUndoRestoresPrivateStateAndReplay(t *testing.T) {
 	privateState := func() string {
 		t.Helper()
 		var state string
-		if err := pool.QueryRow(ctx, "SELECT game_state::text FROM rooms WHERE id = $1", opening.ID).Scan(&state); err != nil {
+		// Undo restores the exact game position and records when it was restored.
+		if err := pool.QueryRow(ctx, "SELECT (game_state - 'lastPlayedAt')::text FROM rooms WHERE id = $1", opening.ID).Scan(&state); err != nil {
 			t.Fatal(err)
 		}
 		return state

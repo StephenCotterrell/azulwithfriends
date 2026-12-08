@@ -326,7 +326,8 @@ func (s roomSnapshot) saveGameState(ctx context.Context, tx pgx.Tx) error {
 		balances, deadline = s.clock.RemainingMS[:], s.clock.Deadline
 	}
 	_, err = tx.Exec(ctx, `
-		UPDATE rooms SET game_state = $2::jsonb, game_revision = $3, rematch_from_revision = $4,
+		UPDATE rooms SET game_state = jsonb_set($2::jsonb, '{lastPlayedAt}', to_jsonb(statement_timestamp())),
+		                 game_revision = $3, rematch_from_revision = $4,
 		                 bot_undo_mode = CASE WHEN game_revision = 0 THEN $5 ELSE bot_undo_mode END,
 		                 bot_undo_state = $6::jsonb,
 		                 clock_remaining_ms = $7, clock_deadline = $8,

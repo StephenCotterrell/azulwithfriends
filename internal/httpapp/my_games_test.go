@@ -2,6 +2,7 @@ package httpapp
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
+	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 )
 
 func TestMyGamesBrowserCredential(t *testing.T) {
@@ -78,5 +81,49 @@ func TestMyGamesRoutesArePrivate(t *testing.T) {
 	replay := sendRequest(handler, "GET", "/api/my-games/"+match+"/replay", "", seat)
 	if replay.Code != http.StatusNotFound || replay.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("seat cookie allowed private replay lookup: %d %s", replay.Code, replay.Body)
+	}
+}
+
+func TestMyGamesRecentRoomsUseOnlyTheSeatCredential(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	handler := New(pool, t.TempDir(), true)
+	read := func(cookie *http.Cookie) []database.RecentRoom {
+		t.Helper()
+		response := sendRequest(handler, http.MethodGet, "/api/my-games/recent-rooms", "", cookie)
+		var recent struct {
+			Rooms []database.RecentRoom `json:"rooms"`
+		}
+		decoder := json.NewDecoder(response.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&recent); err != nil || response.Code != http.StatusOK || recent.Rooms == nil ||
+			len(response.Result().Cookies()) != 0 || response.Header().Get("Cache-Control") != "no-store" ||
+			response.Header().Get("Referrer-Policy") != "no-referrer" || response.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+			t.Fatalf("recent rooms response status %d, rooms %+v, headers %v, decode err %v", response.Code, recent.Rooms, response.Header(), err)
+		}
+		return recent.Rooms
+	}
+	created := sendRequest(handler, http.MethodPost, "/api/rooms", `{}`, nil)
+	room := readGameRoom(t, created)
+	host := created.Result().Cookies()[0]
+	if rooms := read(host); len(rooms) != 1 || rooms[0].State != "waiting" || rooms[0].Slug != room.Slug ||
+		rooms[0].Variant != game.ClassicSize || rooms[0].OpponentName != "" || rooms[0].MatchID != "" || rooms[0].ActivityAt.IsZero() {
+		t.Fatalf("unexpected waiting room: %+v", rooms)
+	}
+	history := sendRequest(handler, http.MethodPost, "/api/my-games/browser", `{}`, nil)
+	if history.Code != http.StatusCreated || len(history.Result().Cookies()) != 1 {
+		t.Fatalf("could not prepare history credential: %d", history.Code)
+	}
+	if rooms := read(history.Result().Cookies()[0]); len(rooms) != 0 {
+		t.Fatalf("history cookie should not grant seat access: %+v", rooms)
+	}
+	if rooms := read(nil); len(rooms) != 0 {
+		t.Fatalf("anonymous visitor can see recent rooms: %+v", rooms)
+	}
+	base := "/api/rooms/" + room.Slug
+	readGameRoom(t, sendRequest(handler, http.MethodPost, base+"/bot", `{"enabled":true,"level":"beginner"}`, host))
+	started := readGameRoom(t, sendRequest(handler, http.MethodPost, base+"/start", `{}`, host))
+	if rooms := read(host); len(rooms) != 1 || rooms[0].State != "active" || rooms[0].MatchID != started.Game.MatchID ||
+		rooms[0].OpponentName != "Azul Bot" || rooms[0].BotLevel != game.BotBeginner {
+		t.Fatalf("unexpected active room: %+v", rooms)
 	}
 }
