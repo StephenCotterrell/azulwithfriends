@@ -25,6 +25,7 @@ type LabsConfig struct {
 }
 
 type Labs struct {
+	questions    *coachQuestions
 	auth         *ClerkAuth
 	host         string
 	allowedUsers map[string]bool
@@ -119,6 +120,9 @@ func (l *Labs) routes(site http.Handler, a *app) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"title": "Private Labs"})
 	})
 	private.HandleFunc("POST /api/labs/rooms/{id}/coach", a.liveCoach)
+	if l != nil && l.questions != nil {
+		private.HandleFunc("POST /api/labs/rooms/{id}/coach/questions", a.askCoach)
+	}
 	private.HandleFunc("POST /api/labs/rooms/{id}/bot-pick", a.botPick)
 	private.HandleFunc("GET /api/labs/rooms/{id}/history/explain", a.explainHistoryDraft)
 	protected := l.requireAccess(private)

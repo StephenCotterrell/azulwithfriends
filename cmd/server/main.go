@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/StephenCotterrell/azulwithfriends/internal/coachchat"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/httpapp"
 	"github.com/StephenCotterrell/azulwithfriends/internal/turnpush"
@@ -35,6 +36,23 @@ func privateCoachEnabled(publishableKey string) bool {
 		return os.Getenv("AZUL_PRIVATE_COACH_ENABLED") == "true"
 	}
 	return os.Getenv("AZUL_LABS_ENABLED") == "true"
+}
+
+// Read optional provider configuration only when both private Labs and its
+// separate questions feature are enabled. No browser code receives the key.
+func configureCoachQuestions(labs *httpapp.Labs, getenv func(string) string) error {
+	if labs == nil || getenv("AZUL_COACH_QUESTIONS_ENABLED") != "true" {
+		return nil
+	}
+	budget, err := coachchat.NewBudget(getenv("AZUL_COACH_QUESTIONS_BUDGET_FILE"))
+	if err != nil {
+		return err
+	}
+	provider, err := coachchat.NewOpenAI(getenv("OPENAI_API_KEY"), getenv("AZUL_COACH_QUESTIONS_MODEL"))
+	if err != nil {
+		return err
+	}
+	return labs.EnableQuestions(provider, budget)
 }
 
 func run(ctx context.Context, args []string) error {
@@ -105,6 +123,9 @@ func run(ctx context.Context, args []string) error {
 	})
 	if err != nil {
 		slog.Warn("private Labs disabled", "reason", err)
+	}
+	if err := configureCoachQuestions(labs, os.Getenv); err != nil {
+		slog.Warn("private coach questions disabled: configuration unavailable")
 	}
 	var push *turnpush.Service
 	if os.Getenv("WEB_PUSH_ENABLED") == "true" {

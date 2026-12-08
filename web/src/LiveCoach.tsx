@@ -2,13 +2,14 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import { APIError, botPersonalities, type BotLevel, type DraftBranch, type Game, type Move } from "./api";
 import { CoachSession, requestCoaching } from "./privateCoach";
 import { CoachBranchCard } from "./CoachBranchCard";
+import { MoveQuestions } from "./MoveQuestions";
 import { sourceName, type TileGroup } from "./TableBoard";
 import "./live-coach.css";
 
 type Reply = { move: Move; taken: number; placed: number; completedLine: boolean };
 type Advice = {
   matchId: string; revision: number; round: number; pick: DraftBranch;
-  prediction?: DraftBranch; alternatives: DraftBranch[]; replyToPick?: Reply; replyToPrediction?: Reply;
+  prediction?: DraftBranch; alternatives: DraftBranch[]; replyToPick?: Reply; replyToPrediction?: Reply; chatToken?: string;
 };
 type BotPick = { matchId: string; revision: number; difficulty: BotLevel; move: Move };
 type RequestState<T> = { status: "idle" | "loading" } | { status: "ready"; value: T } |
@@ -167,7 +168,11 @@ function Practice({ roomId, matchId, game, selected }: CoachProps) {
       {result.status === "loading" ? "Comparing legal drafts…" : result.status === "error" ? result.message : result.status === "ready" ? "Coach’s comparison ready." : ""}
     </p>
     <OpponentPick roomId={roomId} matchId={matchId} game={game} coachMove={advice?.pick.move} />
-    <div id={comparisonId}>{advice && <CoachComparison advice={advice} />}</div>
+    <div id={comparisonId}>{advice && <>
+      <CoachComparison advice={advice} />
+      {typeof advice.chatToken === "string" && advice.chatToken.trim() && <MoveQuestions key={advice.chatToken}
+        roomId={roomId} matchId={advice.matchId} revision={advice.revision} prediction={advice.prediction?.move} chatToken={advice.chatToken} />}
+    </>}</div>
   </div>;
 }
 

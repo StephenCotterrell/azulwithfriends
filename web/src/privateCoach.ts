@@ -10,7 +10,7 @@ export function isCoachingRoom(room: Room) {
     room.seats.some(seat => seat.number === 1 && !seat.isBot) && room.seats.some(seat => seat.number === 2 && seat.isBot && seat.botLevel === "beginner");
 }
 
-type CoachRead = { action: "coach" | "bot-pick"; body: object } | { action: "history/explain"; params: URLSearchParams };
+type CoachRead = { action: "coach" | "coach/questions" | "bot-pick"; body: object } | { action: "history/explain"; params: URLSearchParams };
 
 export async function requestCoaching<T>(getToken: TokenGetter | null, roomId: string, read: CoachRead, signal: AbortSignal) {
   const token = await getToken?.();

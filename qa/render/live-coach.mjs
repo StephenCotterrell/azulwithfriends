@@ -391,6 +391,8 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   assert.equal(await page.locator('[data-live-coach-agreement]').count(), 0);
   assert.deepEqual(await snapshot(page, path), initial, 'the opponent reveal changed the room or history');
   const direct = await reveal(page, game);
+  assert.equal(direct.chatToken, undefined, 'the default deterministic coach issued a question receipt');
+  assert.equal(await page.getByRole('button', {name: 'Ask about this move'}).count(), 0);
   assert.equal(calls, 1);
   assert.equal(botCalls, 1, 'revealing the coach also requested the opponent');
   const agreement = await checkAgreement(page, direct.pick.move, bot);
