@@ -163,7 +163,10 @@ func (s roomSnapshot) publicRoom() Room {
 		s.room.Game = &RoomGame{Revision: s.revision, MatchID: s.matchID(), Clock: s.clock, View: s.state.View()}
 		if s.room.YourSeat == 1 && s.isBotGame() {
 			s.room.Game.PrivateSolo = !s.hasListing && s.room.ClockRules == nil
-			s.room.Game.BotUndo = &BotUndo{UndoMode: s.undoMode, CanUndo: s.canUndo()}
+			s.room.Game.BotUndo = &BotUndo{
+				UndoMode: s.undoMode, CanUndo: s.canUndo(),
+				UndoUsedThisRound: s.undoMode == UndoOnce && s.undoState != nil && s.undoState.Round == s.state.Round && s.undoState.Used,
+			}
 		}
 	}
 	return s.room

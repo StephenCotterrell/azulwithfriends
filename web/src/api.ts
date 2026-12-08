@@ -189,6 +189,7 @@ export type Game = HistoricalTable & {
   clock?: GameClock;
   undoMode?: BotUndoMode;
   canUndo?: boolean;
+  undoUsedThisRound?: boolean;
 };
 
 export type RecordedPosition = HistoricalTable & { matchId: string; revision: number };

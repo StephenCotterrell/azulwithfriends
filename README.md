@@ -76,7 +76,7 @@ You play Classic against Beginner on your own computer. Enter a tentative draft,
 
 **Play in the browser.** Set up private Labs with the existing Clerk development application, sign in at `http://localhost:8080/labs` and choose **Start coaching game** for a game against Beginner with one undo per round. Bookmark the resulting room URL to resume practice in the same browser. [Local setup and access checks](docs/private-labs.md)
 
-On your turn in the private Classic room, open **Practice with coach**. Pick a tile group and destination as a prediction, or leave the prediction empty. Choose **Reveal coach’s pick** to compare moves while the board stays in place. Use the normal table controls when you're ready to play.
+On your turn, open **Coach** beside **Undo**. Choose a tile group and destination to predict a draft, or go straight to **Reveal coach’s pick**. Return to the board to play. Each round gives you one Undo for your most recent draft and the bot’s reply. It becomes available after your first draft of the round and expires when the round scores.
 
 The coach uses the Competitive bot's search on the visible board. It considers your draft and up to one opponent reply, even when you're playing against Beginner. Its score breakdown covers your draft alone. If the draft empties the table, round scoring follows immediately. If tiles remain, “if scored now” shows what the filled lines and current floor would be worth. Later choices can change the result.
 

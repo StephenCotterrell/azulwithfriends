@@ -14,6 +14,13 @@ import { KeyboardShortcutGuide, TableIcon } from "./TableActions";
 import "./match-controls.css";
 import "./variant-game.css";
 
+function coachingUndoNote(game: Game) {
+  if (!game.undoMode || game.undoMode === "off") return "Undo is off. New coaching games allow one per round.";
+  if (game.undoMode === "unlimited") return game.canUndo ? "Unlimited undo within this round." : "Unlimited undo after you draft this round.";
+  if (game.undoUsedThisRound) return "Undo used. Resets next round.";
+  return game.canUndo ? "Undo a draft and reply once per round." : "One undo per round after you draft.";
+}
+
 function firstPlayerNote(floorSize: number) {
   if (floorSize >= floorCosts.length) {
     return "Free marker. You start next round.";
@@ -372,6 +379,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
   const turnStatus = <p className={game.clock ? "turn sr-only" : "turn"} role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>;
   const canUndo = !locked && game.canUndo;
+  const undoNote = coaching && !game.finished ? coachingUndoNote(game) : "";
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
   const lastDraft = <LastDraft move={move} actor={actor} opponent={game.finished ? undefined : seatLabel(3 - room.yourSeat)} />;
@@ -401,21 +409,27 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       selected={seat === room.yourSeat ? selected : null} previewMarker={seat === room.yourSeat && takesMarker} legalMoves={game.legalMoves}
       floorOnlyFocus={seat === room.yourSeat && floorOnly && selected?.keyboard}
       busy={locked} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
+  const coach = coaching && active && game.matchId ? <LiveCoach key={game.matchId + ":" + game.revision}
+    roomId={room.id} matchId={game.matchId} game={game} selected={selected}
+    onResumeDraft={selected ? () => { if (table.current) focusControl(currentDestination(table.current), true); } : undefined} /> : null;
   return <div ref={table} className="game-table" data-variant={experimental ? palette.length : undefined} data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
     onKeyDown={preventRepeatedEnter}
     onFocus={event => { focusedPlacement.current = event.target.matches(placementControls) ? event.target : null; }}
     onBlur={event => { if (event.relatedTarget && event.relatedTarget !== document.body) focusedPlacement.current = null; }}>
     <div className="game-heading"><h1 ref={heading} tabIndex={-1}>{game.finished ? "Final scores" : `Round ${game.round}`}{experimental && <small className="game-size">{palette.length} colors</small>}</h1>
-      {!game.finished && (onUndo ? <div className="game-turn-controls">
-        <button type="button" className="undo-draft" aria-disabled={!canUndo}
-          title={game.canUndo ? "Undo your last draft and any computer reply" : "Undo is unavailable in this position"}
+      {!game.finished && (onUndo || coach ? <div className="game-turn-controls">
+        {coach}
+        {onUndo && <button type="button" className="undo-draft" aria-disabled={!canUndo}
+          aria-describedby={undoNote ? "coaching-undo-note" : undefined}
+          title={canUndo ? "Undo your last draft and any computer reply" : undoNote || "Undo is unavailable in this position"}
           onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
-          onClick={() => { if (canUndo) onUndo(game.revision); }}><span>Undo</span></button>
+          onClick={() => { if (canUndo) onUndo(game.revision); }}><span>Undo</span></button>}
         {turnStatus}
       </div> : turnStatus)}
       {game.finished && Boolean(game.timedOutSeat) && turnStatus}
       {!game.finished && game.clock && <MatchClocks clock={game.clock} turn={game.turn} yourSeat={room.yourSeat} names={names} />}
     </div>
+    {undoNote && <p id="coaching-undo-note" className="hint">{undoNote}</p>}
     {!game.finished && <div className="history-recap" data-keep-draft>
       {lastDraft}
       {game.matchId && <button type="button" aria-haspopup="dialog" className="text-button history-entry"
@@ -443,8 +457,6 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           showFactoryKeys={keyboardShortcuts} markerNote="" onChange={() => {}} onPick={() => {}} staged />}
         {game.finished && lastDraft}
         <div className="boards">{(game.finished ? [room.yourSeat, 3 - room.yourSeat] : [room.yourSeat]).map(seat => renderBoard(seat))}</div>
-        {coaching && active && game.matchId && <LiveCoach key={game.matchId + ":" + game.revision}
-          roomId={room.id} matchId={game.matchId} game={game} selected={selected} />}
       </div>
     </div>
     {reviewOpen && <MatchReviewDialog key={review.matchId} full={review.full} coachRoomId={coachRoomId} trigger={review.trigger} fallback={heading}

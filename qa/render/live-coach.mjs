@@ -1,6 +1,6 @@
 // Private browser scenarios invoked by labs.mjs with an admitted synthetic session.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 if (import.meta.main) {
@@ -8,6 +8,8 @@ if (import.meta.main) {
 }
 
 const practice = page => page.getByRole('button', {name: 'Practice with coach', exact: true});
+const dialog = page => page.getByRole('dialog', {name: 'Practice with coach', exact: true});
+const undo = page => page.getByRole('button', {name: 'Undo', exact: true});
 const report = page => page.locator('[data-live-coach-report]');
 const botResult = page => page.locator('[data-live-bot-result]');
 const sameMove = (a, b) => a.source === b.source && a.color === b.color && a.row === b.row;
@@ -115,11 +117,161 @@ async function checkReply(card, reply) {
   assert(text.includes(`Possible bot reply · ${reply.taken} ${color} from ${from} → ${to}`), text);
 }
 
-async function freshOpen(page) {
+async function openCoach(page) {
+  const trigger = practice(page);
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const panel = dialog(page);
+  await panel.waitFor();
+  assert(await panel.evaluate(element => element.matches(':modal')), 'the board should be inert while the coach is open');
+  const heading = panel.getByRole('heading', {name: 'Practice with coach', exact: true});
+  assert(await heading.evaluate(element => element === document.activeElement), 'opening should focus the coach heading');
+  await page.keyboard.press('Tab');
+  assert(await panel.evaluate(element => element.contains(document.activeElement)), 'Tab moved focus to the background board');
+}
+
+async function closeCoach(page, action = 'Back to game') {
+  if (action === 'Escape') await page.keyboard.press('Escape');
+  else await dialog(page).getByRole('button', {name: action, exact: true}).click();
+  await dialog(page).waitFor({state: 'hidden'});
+  if (action === 'Back to draft') {
+    assert(await page.evaluate(() => document.activeElement?.matches('.own button[data-row]:enabled, [data-floor-only]:enabled')),
+      'Back to draft should focus a legal placement for the selected tiles');
+  } else {
+    assert(await practice(page).evaluate(element => element === document.activeElement), 'closing should return focus to Coach');
+  }
+}
+
+async function boardGeometry(page) {
+  return page.locator('.supply:not([aria-hidden="true"]) .plate, .supply:not([aria-hidden="true"]) .table-center, .boards .own')
+    .evaluateAll(elements => elements.map(element => {
+      const rect = element.getBoundingClientRect();
+      return [rect.x + scrollX, rect.y + scrollY, rect.width, rect.height];
+    }));
+}
+
+async function checkBoardGeometry(page, before, stage) {
+  const current = await boardGeometry(page);
+  assert.equal(current.length, 7, 'expected five factories, the center and the human board');
+  assert(current.every((rect, index) => rect.every((value, field) => Math.abs(value - before[index][field]) <= 1)),
+    `The board moved ${stage}: before=${JSON.stringify(before)} after=${JSON.stringify(current)}`);
+}
+
+async function desktopComparison(page, game, guess) {
+  const previous = page.viewportSize();
+  await page.setViewportSize({width: 1280, height: 900});
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const geometry = await boardGeometry(page);
+  await openCoach(page);
+  await checkBoardGeometry(page, geometry, 'when Coach opened on desktop');
+  await selectPrediction(page, guess);
+  await reveal(page, game, guess);
+  await checkBoardGeometry(page, geometry, 'when comparison appeared on desktop');
+  const clearance = await dialog(page).evaluate(sheet => {
+    const panel = sheet.getBoundingClientRect();
+    const board = document.querySelector('.boards .own').getBoundingClientRect();
+    return {sheetLeft: panel.left, boardRight: board.right, gap: panel.left - board.right};
+  });
+  assert(clearance.gap >= 0, 'the desktop comparison covered the human board: ' + JSON.stringify(clearance));
+  if (process.env.AZUL_COACH_SCREENSHOTS) {
+    await report(page).evaluate(result => {
+      const scroller = result.closest('.live-coach-body');
+      scroller.scrollTop += result.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    });
+    const output = process.env.AZUL_COACH_SCREENSHOTS;
+    await writeFile(join(output, 'comparison-1280.json'), JSON.stringify(clearance, null, 2) + '\n');
+    await page.screenshot({path: join(output, 'comparison-1280.png')});
+  }
+  await closeCoach(page);
+  await checkBoardGeometry(page, geometry, 'after closing the desktop comparison');
+  console.log(`1280px: the scored comparison cleared the human board by ${clearance.gap.toFixed(1)}px.`);
+  await page.setViewportSize(previous);
+}
+
+async function measurePlacement(page, width) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const position = await practice(page).evaluate(trigger => {
+    const rect = element => {
+      const {x, y, width, height} = element.getBoundingClientRect();
+      return {x, y, width, height};
+    };
+    return {viewport: {width: innerWidth, height: innerHeight}, coach: rect(trigger),
+      undo: rect(document.querySelector('.undo-draft')), supply: rect(document.querySelector('.supply'))};
+  });
+  const {coach, supply, viewport} = position;
+  assert(coach.y >= 0 && coach.y + coach.height <= supply.y && coach.y + coach.height <= viewport.height,
+    'the Coach trigger should be visible before the supply: ' + JSON.stringify(position));
+  assert(coach.width >= 44 && coach.height >= 44, 'Coach should retain its mobile tap target');
+  assert(await practice(page).evaluate(element => Boolean(element.closest('.game-heading'))));
+  const output = process.env.AZUL_COACH_SCREENSHOTS;
+  if (output) {
+    await mkdir(output, {recursive: true});
+    await writeFile(join(output, `placement-${width}.json`), JSON.stringify(position, null, 2) + '\n');
+    await page.screenshot({path: join(output, `table-${width}.png`)});
+  }
+  console.log(`${width}px: Coach at y=${Math.round(coach.y)}, before supply at y=${Math.round(supply.y)}.`);
+}
+
+async function checkUndoState(page, reason) {
+  const control = undo(page);
+  assert.equal(await control.isDisabled(), Boolean(reason));
+  const description = await control.getAttribute('aria-describedby');
+  assert(description, 'Undo needs an accessible explanation of the current allowance');
+  const rendered = await page.locator('[id="' + description + '"]').innerText();
+  assert.match(rendered, reason || /undo a draft and reply once per round/i);
+}
+
+async function checkRestored(before, after, page, path) {
+  const restored = await snapshot(page, path);
+  assert(after.revision > before.room.game.revision);
+  for (const key of ['round', 'turn', 'factories', 'center', 'markerInCenter', 'players', 'lastMove', 'matchId']) {
+    assert.deepEqual(restored.room.game[key], before.room.game[key], `Undo failed to restore ${key}`);
+  }
+  assert.deepEqual(restored.history.events, before.history.events, 'Undo retained part of the human or automatic bot draft');
+  await checkUndoState(page, /undo used.*next round/i);
+}
+
+async function checkNewRoundUndo(page, path) {
+  let {game} = await json(await page.request.get(path));
+  const round = game.round;
+  // Advance this exact signed preset until the next round's first human turn.
+  for (let turn = 0; game.round === round; turn++) {
+    assert(turn < 25, 'the first round did not end');
+    assert.equal(game.canUndo, false, 'the spent undo became available before scoring');
+    const move = game.legalMoves.find(move => move.row > 0) ?? game.legalMoves[0];
+    ({game} = await json(await page.request.post(path + '/moves', {data: {...move, revision: game.revision}})));
+  }
   await page.reload();
-  await practice(page).click();
-  assert.equal(await page.locator('[data-coach-prediction-source]').inputValue(), '');
-  assert.equal(await report(page).count(), 0, 'opening practice should not disclose the pick');
+  await page.locator(`.game-table[data-game-revision="${game.revision}"]`).waitFor();
+  await checkUndoState(page, /one undo per round after you draft/i);
+  assert.equal(game.canUndo, false);
+  const opening = await snapshot(page, path);
+  assert(opening.history.events.some(event => event.kind === 'scoring'));
+  const move = game.legalMoves.find(move => move.row > 0);
+  await page.locator(`.tile-group[data-source="${move.source}"][data-color="${move.color}"]`).first().click();
+  const saved = page.waitForResponse(r => r.url().endsWith('/moves') && r.request().method() === 'POST');
+  await page.locator(`.own button[data-row="${move.row}"]`).click();
+  const after = await json(await saved);
+  await page.locator(`[data-game-revision="${after.game.revision}"]`).waitFor();
+  await checkUndoState(page);
+  const undone = page.waitForResponse(r => r.url().endsWith('/undo') && r.request().method() === 'POST');
+  await undo(page).click();
+  const restored = await json(await undone);
+  await page.locator(`[data-game-revision="${restored.game.revision}"]`).waitFor();
+  await checkRestored(opening, restored.game, page, path);
+  console.log('Undo stopped at scoring and restored the first human draft and bot reply from round ' + game.round + '.');
+}
+
+async function captureDialog(page, width) {
+  const fits = await dialog(page).evaluate(element => {
+    const {left, right, top, bottom} = element.getBoundingClientRect();
+    return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight &&
+      element.scrollWidth <= element.clientWidth + 1;
+  });
+  assert(fits, 'the coach dialog clipped its controls or overflowed the viewport');
+  if (process.env.AZUL_COACH_SCREENSHOTS) {
+    await page.screenshot({path: join(process.env.AZUL_COACH_SCREENSHOTS, `coach-${width}.png`)});
+  }
 }
 
 async function capture(page, width) {
@@ -159,6 +311,7 @@ async function undoDuringReveal(page, game) {
   try {
     await page.locator('[data-coach-reveal]').click();
     await received.promise;
+    await closeCoach(page, 'Escape');
     const undone = page.waitForResponse(r => r.url().endsWith('/undo') && r.request().method() === 'POST');
     await page.getByRole('button', {name: 'Undo', exact: true}).click();
     const restored = await json(await undone);
@@ -185,7 +338,24 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   assert.equal(await report(page).count(), 0);
   const initial = await snapshot(page, path);
   const game = initial.room.game;
-  await practice(page).click();
+  assert.equal(game.undoMode, 'once', 'Labs must enable one Undo per round by default');
+  assert.equal(game.canUndo, false);
+  await checkUndoState(page, /one undo per round after you draft/i);
+  const originalViewport = page.viewportSize();
+  if (width === 320) {
+    for (const size of [{width: 667, height: 375}, {width: 1280, height: 900}]) {
+      await page.setViewportSize(size);
+      await measurePlacement(page, size.width);
+      await openCoach(page);
+      await captureDialog(page, size.width);
+      await closeCoach(page, 'Escape');
+    }
+    await page.setViewportSize(originalViewport);
+  }
+  await measurePlacement(page, width);
+  await openCoach(page);
+  await captureDialog(page, width);
+
   assert.equal(await report(page).count(), 0);
   assert.equal(calls, 0, 'starting a match or opening practice requested a hint implicitly');
   assert.equal(botCalls, 0, 'the opponent was queried without an explicit reveal');
@@ -203,6 +373,7 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   assert.equal(direct.prediction, undefined);
   assert.deepEqual(await snapshot(page, path), initial, 'direct reveal changed the game or recorded history');
 
+  await closeCoach(page);
   if (width === 320) {
     await page.getByRole('button', {name: 'More', exact: true}).click();
     await page.getByRole('button', {name: 'Room settings', exact: true}).click();
@@ -212,7 +383,10 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
     assert.equal(await page.evaluate(() => !!window.Clerk), false);
     await page.goto('/room/' + room.slug + '?coach=1');
   }
-  await freshOpen(page);
+  await page.reload();
+  await practice(page).waitFor();
+  assert.equal(await dialog(page).count(), 0);
+
   // Keep a different tile group selected on the real board while choosing a
   // full independent guess inside the coach. A normal placement should still work.
   const guess = game.legalMoves.find(move => move.row === 0 && !sameMove(move, direct.pick.move));
@@ -220,6 +394,12 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   assert(guess && played);
   const realTile = page.locator(`.tile-group[data-source="${played.source}"][data-color="${played.color}"]`).first();
   await realTile.click();
+  const geometry = await boardGeometry(page);
+  await openCoach(page);
+  await checkBoardGeometry(page, geometry, 'while opening with a selected tile');
+  await closeCoach(page, 'Escape');
+  assert.equal(await realTile.getAttribute('aria-pressed'), 'true');
+  await openCoach(page);
   await selectPrediction(page, guess);
   assert.equal(calls, 1, 'choosing a prediction revealed the coach pick');
   const compared = await reveal(page, game, guess);
@@ -232,27 +412,44 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   assert.equal(moves, 0);
   assert.equal(await realTile.getAttribute('aria-pressed'), 'true', 'practice overwrote a real board selection');
   assert.deepEqual(await snapshot(page, path), initial, 'comparing a prediction changed the room or history');
+  await checkBoardGeometry(page, geometry, 'after comparing the selected draft');
   await capture(page, width);
+  await closeCoach(page, 'Back to draft');
+  await checkBoardGeometry(page, geometry, 'when resuming the selected draft');
+  assert.equal(await realTile.getAttribute('aria-pressed'), 'true', 'closing comparison cleared the pending real draft');
 
   const saved = page.waitForResponse(r => r.url().endsWith('/moves') && r.request().method() === 'POST');
-  await page.locator(`.own button[data-row="${played.row}"]`).click();
+  const destination = page.locator(`.own button[data-row="${played.row}"]`);
+  if (width === 320) {
+    assert(await destination.evaluate(element => element === document.activeElement), 'resuming should focus the first legal line');
+    await page.keyboard.press('Enter');
+  } else await destination.click();
   const after = await json(await saved);
   await page.locator(`[data-game-revision="${after.game.revision}"]`).waitFor();
   assert(after.game.revision > game.revision);
   assert.equal(await report(page).count(), 0, 'old report survived playing a draft');
   assert.equal(await botResult(page).count(), 0, 'opponent pick survived playing a draft');
-  await practice(page).click();
+  assert(after.game.canUndo);
+  await checkUndoState(page);
+  const playedPair = await snapshot(page, path);
+  assert.deepEqual(playedPair.history.events.slice(initial.history.events.length).filter(e => e.kind === 'draft')
+    .map(e => e.table.lastMove.seat), [1, 2], 'expected the human draft and Beginner reply');
+  await openCoach(page);
   await revealConfiguredBot(page, after.game, level);
   const restored = await undoDuringReveal(page, after.game);
   assert(restored.revision > after.game.revision);
   assert.equal(await report(page).count(), 0, 'old report survived undo');
   assert.equal(await botResult(page).count(), 0, 'old opponent pick survived undo');
-  await practice(page).click();
+  await checkRestored(initial, restored, page, path);
+  await openCoach(page);
   await selectPrediction(page, direct.pick.move);
   await reveal(page, restored, direct.pick.move);
   console.log(`${width}px: ${level} ${agreement} the coach. Independent reveals, predictions, normal move and undo verified against the local API`);
 
+  await closeCoach(page);
   if (width === 320) {
+    await desktopComparison(page, restored, guess);
+    await checkNewRoundUndo(page, path);
     // The server commits automatic bot drafts before returning control. Hold
     // a bot-turn public frame in this browser to check its transitional UI.
     await page.route('**/api/rooms/*', async route => {
@@ -266,6 +463,16 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
     await page.locator('.game-table[data-turn="2"]').waitFor();
     assert.equal(await page.locator('[data-live-coach]').count(), 0, 'bot turn exposed human practice');
     await page.unroute('**/api/rooms/*');
+  } else {
+    // A second tab with the same seat may play while this one is in the coach.
+    await openCoach(page);
+    await reveal(page, restored);
+    const next = await json(await page.request.post(path + '/moves', {
+      data: {...restored.legalMoves.find(move => move.row > 0), revision: restored.revision},
+    }));
+    await page.locator(`[data-game-revision="${next.game.revision}"]`).waitFor();
+    await dialog(page).waitFor({state: 'hidden'});
+    assert.equal(await report(page).count(), 0, 'advice survived a draft made by the same seat in another tab');
   }
   return room;
 }

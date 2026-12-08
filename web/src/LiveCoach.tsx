@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { APIError, botPersonalities, type BotLevel, type DraftBranch, type Game, type Move } from "./api";
 import { CoachSession, requestCoaching } from "./privateCoach";
 import { CoachBranchCard } from "./CoachBranchCard";
@@ -171,12 +171,51 @@ function Practice({ roomId, matchId, game, selected }: CoachProps) {
   </div>;
 }
 
-export function LiveCoach(props: CoachProps) {
+export function LiveCoach({ onResumeDraft, ...props }: CoachProps & { onResumeDraft?: () => void }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const node = dialog.current!;
+    const roundHeading = opener.current?.closest(".game-heading")?.querySelector("h1");
+    node.showModal();
+    title.current?.focus({ preventScroll: true });
+    return () => {
+      // A changed turn or room can remove this sheet while it is still open.
+      if (node.open) {
+        node.close();
+        if (roundHeading?.isConnected) roundHeading.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+
   return <div className="live-coach" data-live-coach data-keep-draft>
-    <button type="button" className="text-button live-coach-toggle" aria-expanded={open} aria-controls={panelId}
-      onClick={() => setOpen(!open)}>{open ? "Hide coach" : "Practice with coach"}</button>
-    <div id={panelId} hidden={!open}>{open && <Practice {...props} />}</div>
+    <button ref={opener} type="button" className="live-coach-toggle" aria-label="Practice with coach" aria-haspopup="dialog"
+      aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(true)}>Coach</button>
+    {open && <dialog ref={dialog} id={panelId} className="live-coach-sheet" aria-labelledby={panelId + "-title"}
+      onClose={event => {
+        setOpen(false);
+        if (event.currentTarget.returnValue === "draft" && onResumeDraft) onResumeDraft();
+        else opener.current?.focus({ preventScroll: true });
+      }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+          event.currentTarget.close();
+        }
+      }}>
+      <header className="live-coach-heading">
+        <h2 ref={title} id={panelId + "-title"} tabIndex={-1}>Practice with coach</h2>
+        <button type="button" className="text-button" onClick={() => dialog.current?.close(onResumeDraft ? "draft" : "")}>
+          {onResumeDraft ? "Back to draft" : "Back to game"}
+        </button>
+      </header>
+      <Practice {...props} />
+    </dialog>}
   </div>;
 }
