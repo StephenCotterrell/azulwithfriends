@@ -89,12 +89,17 @@ function matchList(page) {
 async function openMyGames(page) {
   await page.bringToFront();
   await page.goto('/');
+  const home = page.getByRole('region', {name: 'Play the computer'});
+  await home.getByRole('button', {name: /computer opponent/}).waitFor();
+  assert.equal(await home.getByRole('button', {name: 'Start game', exact: true}).isEnabled(), true);
   await openAllGames(page);
 }
 
 async function startSolo(page) {
   await page.goto('/');
-  await page.getByRole('button', {name: 'Start game', exact: true}).click();
+  const card = page.getByRole('region', {name: 'Play the computer'});
+  assert.equal(await card.getByRole('button', {name: 'Beginner, computer opponent', exact: true}).innerText(), 'Beginner');
+  await card.getByRole('button', {name: 'Start game', exact: true}).click();
   await page.locator('.game-table').waitFor();
   assert.equal(await page.locator('[data-live-coach]').count(), 0, 'ordinary Classic Beginner matches keep guest play free of coaching controls');
   return roomGame(page);
@@ -208,8 +213,7 @@ async function verifyHistoryFirst(page, matchId) {
   const opponent = browserHistory.getByLabel('Opponent', {exact: true});
   const noMatches = browserHistory.getByText('No games match these filters.', {exact: true});
   try {
-    await page.bringToFront();
-    await page.goto('/my-games');
+    await openMyGames(page);
     await row.waitFor();
     assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0,
       'guest history should render while account configuration is pending');
@@ -243,6 +247,44 @@ async function verifyHistoryFirst(page, matchId) {
   }
   await page.setViewportSize({width: 390, height: 844});
 
+  const archivedPath = guestReplay(matchId).slice('/api'.length).replace(/replay$/, 'results');
+  await opponent.selectOption({label: 'Bots'});
+  await row.getByRole('link', {name: /Final scores against/}).click();
+  await page.waitForURL(url => url.pathname === archivedPath);
+  await page.getByRole('heading', {name: 'Final scores', exact: true}).waitFor();
+  const outcome = page.getByRole('region', {name: 'Game result'});
+  await outcome.getByRole('table', {name: 'Scoring breakdown'}).waitFor();
+  await outcome.getByRole('region', {name: 'Score history'}).waitFor();
+  assert.equal(await outcome.getByRole('button', {name: 'Rematch', exact: true}).count(), 0);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({width, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      `Archived results must fit a ${width}px viewport`);
+    await screenshot(page, `final-scores-${width}`);
+  }
+  await outcome.getByRole('link', {name: 'Replay match', exact: true}).click();
+  await page.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
+  await page.getByRole('link', {name: 'My Games', exact: true}).click();
+  await row.waitFor();
+  assert.equal(await opponent.inputValue(), 'bot', 'replay back-link retains match filters');
+  await opponent.selectOption({label: 'All opponents'});
+
+  // A successfully loaded older archive can have outcome metadata but no score snapshots.
+  for (const recordedHistory of [false, true]) {
+    await page.route(`${enabled}/api${archivedPath}`, async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (recordedHistory) data.history.events = null;
+      else delete data.history;
+      await route.fulfill({response, json: data});
+    }, {times: 1});
+    await row.getByRole('link', {name: /Final scores against/}).click();
+    await page.getByText('Detailed final scores weren’t recorded for this match.', {exact: true}).waitFor();
+    assert.equal(await outcome.getByRole('link', {name: 'Replay match', exact: true}).count(), 0);
+    await page.getByRole('link', {name: 'My Games', exact: true}).click();
+    await row.waitFor();
+  }
+  await page.setViewportSize({width: 390, height: 844});
   await row.getByRole('link', {name: 'Replay match', exact: true}).click();
   await page.waitForURL(url => `/api${url.pathname}` === guestReplay(matchId));
   await page.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
@@ -481,6 +523,8 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
       assert.equal((await context.cookies()).length, 0, 'separate profile inherited a guest cookie');
       const replayPath = `/my-games/account/${encodeURIComponent(matches[1])}/replay`;
       const replayAPI = `/api${replayPath}`;
+      const resultsPath = replayPath.replace(/replay$/, 'results');
+      const resultsAPI = `/api${resultsPath}`;
       if (identity === 'elsewhere') {
         await openMyGames(page);
         await page.route(enabled + claimPath, route => route.fulfill({
@@ -492,7 +536,14 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
         await unavailable;
         await matchList(page).nth(1).waitFor();
         await assertAccountGames(page, identity, matches);
-        await page.getByRole('link', {name: 'Replay match'}).and(page.locator(`[href="${replayPath}"]`)).click();
+        await page.getByRole('link', {name: /Final scores against/}).and(page.locator(`[href="${resultsPath}"]`)).click();
+        await page.waitForURL(url => url.pathname === resultsPath);
+        const result = await page.request.get(resultsAPI, {headers: bearer(identity)});
+        assert.equal(result.status(), 200);
+        assert.match(result.headers()['cache-control'], /no-store/);
+        assert.equal((await result.json()).history.matchId, matches[1]);
+        await page.getByRole('region', {name: 'Game result'}).getByRole('table', {name: 'Scoring breakdown'}).waitFor();
+        await page.getByRole('link', {name: 'Replay match', exact: true}).click();
         await page.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
         const replay = await page.request.get(replayAPI, {headers: bearer(identity)});
         assert.equal(replay.status(), 200);
@@ -512,6 +563,14 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
         assert.equal(replay.status(), identity === 'other' ? 404 : 401);
         assert.match(replay.headers()['cache-control'], /no-store/);
         assert.equal(await replay.text().then(body => body.includes('"events"')), false);
+        const result = await page.request.get(resultsAPI, {headers: bearer(identity)});
+        assert.equal(result.status(), identity === 'other' ? 404 : 401);
+        assert.match(result.headers()['cache-control'], /no-store/);
+        assert.equal(await result.text().then(body => body.includes('"names"') || body.includes('"events"')), false);
+        await page.goto(resultsPath);
+        if (identity === 'other') await page.getByText('This result is unavailable for this account.', {exact: true}).waitFor();
+        else await page.getByRole('alert').filter({hasText: /Couldn’t load final scores\. Sign in with a verified session/}).waitFor();
+        assert.equal(await page.getByRole('region', {name: 'Game result'}).count(), 0);
         await page.goto(replayPath);
         await page.getByRole('heading', {name: 'Match replay', exact: true}).waitFor();
         if (identity === 'other') await page.getByText('This replay is unavailable for this account.', {exact: true}).waitFor();

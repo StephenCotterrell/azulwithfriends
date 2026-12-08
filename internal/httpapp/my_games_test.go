@@ -64,7 +64,9 @@ func TestMyGamesRoutesArePrivate(t *testing.T) {
 	handler := New(nil, dist, true)
 	match := "c31b16ac-f8fa-40c5-a82f-5a9ceebdadf1:1"
 
-	for _, path := range []string{"/my-games", "/my-games/", "/my-games/" + match + "/replay", "/my-games/" + match + "/replay/"} {
+	for _, path := range []string{"/my-games", "/my-games/", "/my-games/" + match + "/replay", "/my-games/" + match + "/replay/",
+		"/my-games/" + match + "/results", "/my-games/" + match + "/results/",
+		"/my-games/account/" + match + "/results", "/my-games/account/" + match + "/results/"} {
 		got := sendRequest(handler, "GET", path, "", nil)
 		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), "root") ||
 			got.Header().Get("Referrer-Policy") != "no-referrer" ||
@@ -77,6 +79,12 @@ func TestMyGamesRoutesArePrivate(t *testing.T) {
 	list := sendRequest(handler, "GET", "/api/my-games", "", seat)
 	if list.Code != http.StatusOK || strings.TrimSpace(list.Body.String()) != `{"matches":[]}` || list.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("seat cookie changed history access: %d %s", list.Code, list.Body)
+	}
+	results := sendRequest(handler, "GET", "/api/my-games/"+match+"/results", "", seat)
+	if results.Code != http.StatusNotFound || results.Header().Get("Cache-Control") != "no-store" ||
+		results.Header().Get("X-Robots-Tag") != "noindex, nofollow" || results.Header().Get("Referrer-Policy") != "no-referrer" ||
+		len(results.Result().Cookies()) != 0 {
+		t.Fatalf("unexpected response to seat-only results lookup: %d %s", results.Code, results.Body)
 	}
 	replay := sendRequest(handler, "GET", "/api/my-games/"+match+"/replay", "", seat)
 	if replay.Code != http.StatusNotFound || replay.Header().Get("Cache-Control") != "no-store" {

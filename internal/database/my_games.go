@@ -27,6 +27,29 @@ type MyGameReplay struct {
 	Names   [2]string    `json:"names"`
 }
 
+// MyGameResults is an owner-scoped archived outcome. Older records can have no replay.
+type MyGameResults struct {
+	CompletedAt time.Time     `json:"completedAt"`
+	Names       [2]string     `json:"names"`
+	YourSeat    int           `json:"yourSeat"`
+	Winner      int           `json:"winner"`
+	History     *MatchHistory `json:"history,omitempty"`
+}
+
+func GetMyGameResults(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte, matchID string) (MyGameResults, error) {
+	if len(tokenHash) == 0 {
+		return MyGameResults{}, pgx.ErrNoRows
+	}
+	return getMyGameResults(ctx, pool, guestMyGames+" AND m.match_id = $2", tokenHash, matchID)
+}
+
+func getMyGameResults(ctx context.Context, pool *pgxpool.Pool, ownedMatchQuery string, args ...any) (MyGameResults, error) {
+	var result MyGameResults
+	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, m.replay`+ownedMatchQuery, args...).
+		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.History)
+	return result, err
+}
+
 // EnsureHistoryGuest registers a newly generated credential. An existing hash
 // retains its original expiry and cannot be restored once expired or claimed.
 func EnsureHistoryGuest(ctx context.Context, db rowQuerier, tokenHash []byte, expiresAt time.Time) (string, error) {

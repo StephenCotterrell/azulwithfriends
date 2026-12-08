@@ -107,6 +107,27 @@ func (a *app) myGameReplay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, replay)
 }
 
+func (a *app) myGameResults(w http.ResponseWriter, r *http.Request) {
+	privatePage(w)
+	matchID, hash := r.PathValue("match"), a.historyHash(r)
+	if hash == nil || !validArchivedMatch(matchID) {
+		problem(w, http.StatusNotFound, "This result isn’t available in this browser.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	result, err := database.GetMyGameResults(ctx, a.db, hash, matchID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, http.StatusNotFound, "This result isn’t available in this browser.")
+		return
+	}
+	if err != nil {
+		historyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func validArchivedMatch(matchID string) bool {
 	roomID, revision, ok := strings.Cut(matchID, ":")
 	if !ok || !roomIDPattern.MatchString(roomID) || len(revision) == 0 || len(revision) > 10 {

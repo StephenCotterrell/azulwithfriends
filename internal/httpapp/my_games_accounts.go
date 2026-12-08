@@ -76,6 +76,30 @@ func (a *app) accountMyGameReplay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, replay)
 }
 
+func (a *app) accountMyGameResults(w http.ResponseWriter, r *http.Request) {
+	identity, ok := a.myGamesIdentity(w, r)
+	if !ok {
+		return
+	}
+	matchID := r.PathValue("match")
+	if !validArchivedMatch(matchID) {
+		problem(w, http.StatusNotFound, "This result isn’t available for this account.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	result, err := database.GetAccountMyGameResults(ctx, a.db, identity, matchID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, http.StatusNotFound, "This result isn’t available for this account.")
+		return
+	}
+	if err != nil {
+		historyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (a *app) countGuestClaim(w http.ResponseWriter, r *http.Request) {
 	identity, ok := a.myGamesIdentity(w, r)
 	if !ok {

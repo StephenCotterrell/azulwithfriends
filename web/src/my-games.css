@@ -110,11 +110,25 @@
 .my-games-match {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 8.8rem 4rem 8.2rem;
-  grid-template-areas: "opponent date result replay";
-  align-items: center;
-  gap: 12px;
-  padding: 8px clamp(12px, 2vw, 20px);
+  align-items: stretch;
+  gap: 0 12px;
+  padding-inline-end: clamp(12px, 2vw, 20px);
 }
+.my-games-result-link {
+  display: grid;
+  grid-column: 1 / 4;
+  grid-template-columns: subgrid;
+  grid-template-areas: "opponent date result";
+  align-items: center;
+  min-height: 60px;
+  text-decoration: none;
+  padding: 8px 0 8px clamp(12px, 2vw, 20px);
+}
+.my-games-result-link:hover strong, .my-games-result-link:focus-visible strong {
+  text-decoration: underline;
+  text-underline-offset: .17em;
+}
+.my-games-result-link:focus-visible { outline-offset: -2px; }
 .my-games-match + .my-games-match { border-top: 1px solid var(--border-subtle); }
 .my-games-opponent { min-width: 0; grid-area: opponent; overflow-wrap: anywhere; }
 .my-games-opponent strong { display: block; color: var(--text-heading); line-height: 1.25; }
@@ -136,7 +150,8 @@
 .my-games-outcome[data-result="loss"] { color: var(--error); background: var(--error-surface); }
 .my-games-replay-link {
   display: inline-flex;
-  grid-area: replay;
+  grid-column: 4;
+  align-self: center;
   align-items: center;
   justify-self: end;
   gap: 4px;
@@ -154,6 +169,14 @@ span.my-games-replay-link { color: var(--text-muted); }
 .my-games-empty p, .my-games-status p { margin: 0 0 8px; }
 .my-games-empty a { display: inline-flex; align-items: center; min-height: 44px; }
 .my-games-note { max-width: 62ch; margin: 17px 0 0; color: var(--text-muted); font-size: .85rem; }
+.my-games-results .results { max-width: none; }
+.my-games-results .results .open-replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-top: 6px;
+}
 .my-games-replay {
   width: min(100% - 32px, 34rem);
   margin: 0 auto;
@@ -167,12 +190,14 @@ span.my-games-replay-link { color: var(--text-muted); }
 }
 
 @media (max-width: 600px) {
-  .my-games-match {
+  .my-games-match { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  .my-games-result-link {
+    grid-column: 1;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "opponent result" "date replay";
-    gap: 1px 8px;
-    padding-block: 9px 3px;
+    grid-template-areas: "opponent opponent" "date result";
+    gap: 2px 5px;
   }
+  .my-games-replay-link { grid-column: 2; }
   .my-games-outcome { justify-self: end; }
   .my-games-replay { width: 100%; padding: 0; }
   .my-games-replay .history-board-view { height: 100dvh; border: 0; border-radius: 0; }

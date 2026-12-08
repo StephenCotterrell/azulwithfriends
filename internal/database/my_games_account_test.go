@@ -42,6 +42,11 @@ func TestAccountMyGamesRequiresExplicitClaimAndVerifiedOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	guestResults, err := database.GetMyGameResults(ctx, pool, firstBrowser.HistoryHash, firstID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	const issuer, subject = "https://issuer.example", "owner"
 	owner := database.VerifiedHistoryIdentity{Issuer: issuer, Subject: subject}
 	elsewhere, err := database.Open(ctx, pool.Config().ConnString())
@@ -78,6 +83,13 @@ func TestAccountMyGamesRequiresExplicitClaimAndVerifiedOwner(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(accountReplay, guestReplay) {
 		t.Fatalf("account replay differs from the archived guest replay: %v", err)
 	}
+	accountResults, err := database.GetAccountMyGameResults(ctx, elsewhere, ownerElsewhere, firstID)
+	if err != nil || !reflect.DeepEqual(accountResults, guestResults) {
+		t.Fatalf("account and guest results differ: %v", err)
+	}
+	if _, err := database.GetAccountMyGameResults(ctx, elsewhere, ownerElsewhere, secondID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("unclaimed browser results lookup returned %v", err)
+	}
 	if _, err := database.GetAccountMyGameReplay(ctx, elsewhere, ownerElsewhere, secondID); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("unclaimed second browser replay lookup returned %v", err)
 	}
@@ -86,11 +98,17 @@ func TestAccountMyGamesRequiresExplicitClaimAndVerifiedOwner(t *testing.T) {
 		{Issuer: "https://other-issuer.example", Subject: subject},
 	} {
 		assertAccountGames(elsewhere, stranger)
+		if _, err := database.GetAccountMyGameResults(ctx, elsewhere, stranger, firstID); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("another identity accessed the account results: %v", err)
+		}
 		if _, err := database.GetAccountMyGameReplay(ctx, elsewhere, stranger, firstID); !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("another identity accessed the account replay: %v", err)
 		}
 	}
 	assertMyGameIDs(t, pool, firstBrowser.HistoryHash)
+	if _, err := database.GetMyGameResults(ctx, pool, firstBrowser.HistoryHash, firstID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("consumed browser credential accessed the archived results: %v", err)
+	}
 	if _, err := database.GetMyGameReplay(ctx, pool, firstBrowser.HistoryHash, firstID); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("consumed browser credential accessed the archived replay: %v", err)
 	}

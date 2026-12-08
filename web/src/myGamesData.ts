@@ -10,6 +10,10 @@ export function myGameReplayPath(matchId: string, account = false) {
   return `/my-games/${account ? "account/" : ""}${encodeURIComponent(matchId)}/replay`;
 }
 
+export function myGameResultsPath(matchId: string, account = false) {
+  return `/my-games/${account ? "account/" : ""}${encodeURIComponent(matchId)}/results`;
+}
+
 export function usePrivateGameData<T>(path: string, request = requestJSON, revalidateOnVisibility = false) {
   const [result, setResult] = useState<PrivateGameData<T>>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
