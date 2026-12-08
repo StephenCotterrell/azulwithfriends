@@ -37,6 +37,14 @@ ALLOW_INSECURE_COOKIES=true go run ./cmd/server
 
 The allowlist accepts comma-separated Clerk user IDs. Removing an ID and restarting Go denies that user’s next request. Session revocation at Clerk takes effect for a previously issued token when the short-lived token expires. To disable Labs entirely, unset `AZUL_LABS_ENABLED` and restart. If Clerk rotates the development instance’s signing key, replace the local PEM and restart Go.
 
+## Revisit a placement after the game
+
+Start a fresh game from **Start coaching game** in Labs and play it to completion. On **Final scores**, Coach can show one of your drafts beside another legal destination for the same tiles. The comparison uses the board as it stood when you played. It distinguishes points awarded on the turn from what your lines and floor would score if the round ended there.
+
+Choose **See this turn** to open your archived board before the draft. Advance one step to see the move you made. You can revisit the same result from **My Games**. A match with incomplete history or no provable placement improvement keeps its usual Final scores view.
+
+Eligibility is recorded for that individual Labs start. Older recordings, ordinary solo starts and subsequent ordinary rematches do not inherit it. The server checks the invited Clerk identity and ownership of the saved seat, then runs the game engine locally. A saved browser result uses the existing short-lived sign-in for this check. If it has expired, the scores and replay still open. Reopen Labs to sign in, or open the linked result from your signed-in My Games.
+
 ## How it works
 
 The React app loads Clerk when opening Labs or a private practice link. The SDK supplies a bearer token for each private API request. Go verifies its RS256 signature, issuer, token lifetime, session and authorized browser origin before matching the signed user ID against the server’s allowlist. Protected room endpoints under `/api/labs/rooms/` also require the existing guest seat cookie. Live requests must name the current match and revision. Replay explanations require a complete Classic solo history and a recorded human draft. My Games and Labs use the same Clerk verifier and Clerk instance configuration. The account history and Labs flags are independent. Coaching needs no account history import or database migration. [Clerk React quickstart](https://clerk.com/docs/react/getting-started/quickstart) · [Clerk session claims](https://clerk.com/docs/guides/sessions/session-tokens)

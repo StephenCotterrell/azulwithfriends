@@ -32,6 +32,8 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	t.Cleanup(enabled.Close)
 	key := newLabsTestKey(t)
 	config := labsTestConfig(t, key)
+	const otherInvitee = "user_AnotherInvitedBrowserTester"
+	config.AllowedUserIDs += "," + otherInvitee
 	const host = "clerk.azul-labs.invalid"
 	config.Issuer = "https://" + host
 	config.PublishableKey = "pk_test_" + base64.RawStdEncoding.EncodeToString([]byte(host+"$"))
@@ -40,7 +42,7 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled.Config.Handler = WithWorkersAndLabs(pool, dist, false, nil, nil, labs)
+	enabled.Config.Handler = WithAccountsAndLabs(pool, dist, false, nil, nil, labs.auth, labs)
 	enabled.Start()
 
 	fixtures := t.TempDir()
@@ -61,6 +63,7 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 		"AZUL_LABS_TEST_DISABLED_ORIGIN="+disabled.URL,
 		"AZUL_LABS_TEST_ENABLED_ORIGIN="+enabled.URL,
 		"AZUL_LABS_ALLOWED_TOKEN_FILE="+writeToken("allowed", labsTestUser),
+		"AZUL_LABS_OTHER_INVITED_TOKEN_FILE="+writeToken("other-invitee", otherInvitee),
 		"AZUL_LABS_DENIED_TOKEN_FILE="+writeToken("unlisted", "user_UnlistedBrowserTester"),
 	)
 	output, err := cmd.CombinedOutput()

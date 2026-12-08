@@ -224,6 +224,7 @@ export type CompletedMatch = {
 
 export type MyGamesHistory = { matches: CompletedMatch[] };
 export type MyGameResults = {
+  coachTipEligible?: true;
   completedAt: string;
   names: [string, string];
   yourSeat: number;

@@ -21,8 +21,9 @@ type MatchHistory struct {
 var ErrExplanationUnavailable = errors.New("This move can only be explained from your complete, finished private Classic replay against Beginner.")
 
 type historyWrite struct {
-	before *game.Table // nil for a new game
-	events []game.HistoryEvent
+	before     *game.Table // nil for a new game
+	events     []game.HistoryEvent
+	coachProof string // Only set by private creation, on its initial opening batch.
 }
 
 // Save just this action's events alongside its committed room revision. If the
@@ -45,8 +46,10 @@ func (h historyWrite) save(ctx context.Context, tx pgx.Tx, s roomSnapshot, previ
 		INSERT INTO room_history (room_id, revision, events)
 		VALUES ($1, $2, CASE WHEN EXISTS (
 			SELECT 1 FROM room_history WHERE room_id = $1 AND revision = $3
-		) THEN '[]'::jsonb ELSE $4::jsonb END || $5::jsonb)`,
-		s.room.ID, s.revision, previousRevision, baseline, string(events))
+		) THEN '[]'::jsonb ELSE $4::jsonb END ||
+		CASE WHEN $6::text = '' THEN $5::jsonb
+		     ELSE jsonb_set($5::jsonb, '{0,privateCoachOwnerV1}', to_jsonb($6::text)) END)`,
+		s.room.ID, s.revision, previousRevision, baseline, string(events), h.coachProof)
 	return err
 }
 

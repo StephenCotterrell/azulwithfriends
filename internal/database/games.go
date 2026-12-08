@@ -35,6 +35,20 @@ const (
 
 // CreateSoloGame commits the guest, both seats and a playable board together.
 func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int, undoMode UndoMode) (Room, bool, error) {
+	return createSoloGame(ctx, pool, id, level, session, variant, undoMode, "")
+}
+
+// CreatePrivateCoachGame is called only by the authorized Labs creation route.
+// A normal solo start cannot mark or upgrade an existing game.
+func CreatePrivateCoachGame(ctx context.Context, pool *pgxpool.Pool, id string, session RoomSession, owner VerifiedHistoryIdentity) (Room, bool, error) {
+	if !owner.present() {
+		return Room{}, false, ErrHistoryIdentity
+	}
+	proof := privateCoachProof(roomMatchID(id, 0), owner)
+	return createSoloGame(ctx, pool, id, game.BotBeginner, session, game.ClassicSize, UndoOnce, proof)
+}
+
+func createSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int, undoMode UndoMode, coachProof string) (Room, bool, error) {
 	if !level.AvailableForVariant(variant) {
 		return Room{}, false, ErrExperimentalBot
 	}
@@ -57,6 +71,18 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 		}
 		if room.Variant != variant || room.YourSeat != 1 || room.Game == nil || len(room.Seats) != roomCapacity || !room.Seats[1].IsBot {
 			return Room{}, false, ErrSoloStartConflict
+		}
+		if coachProof != "" {
+			if room.Game.MatchID != roomMatchID(id, 0) || !room.Game.PrivateSolo || room.Seats[1].BotLevel != game.BotBeginner {
+				return Room{}, false, ErrSoloStartConflict
+			}
+			proof, err := openingCoachProof(ctx, tx, id, 1)
+			if err != nil {
+				return Room{}, false, err
+			}
+			if proof != coachProof {
+				return Room{}, false, ErrSoloStartConflict
+			}
 		}
 		return room, false, nil
 	}
@@ -85,7 +111,7 @@ func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 		return Room{}, false, err
 	}
 	snapshot := roomSnapshot{room: room, state: &state, undoMode: undoMode}
-	started, err := commitGame(ctx, tx, snapshot, true, historyWrite{})
+	started, err := commitGame(ctx, tx, snapshot, true, historyWrite{coachProof: coachProof})
 	return started, newSession, err
 }
 

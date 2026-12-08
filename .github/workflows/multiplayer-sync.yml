@@ -14,6 +14,13 @@ on:
       - web/src/TableBoard.tsx
       - web/src/main.tsx
       - web/src/FullGameHandoff.tsx
+      - web/src/FinalScoreTip*
+      - web/src/final-score-tip.css
+      - web/src/HistoryBoard.tsx
+      - web/src/MatchReview.tsx
+      - web/src/MyGames.tsx
+      - web/src/LabsAuth.tsx
+      - web/src/privateCoach.ts
       - web/src/OpponentDraftMotion.tsx
       - web/src/opponentDraft.ts
       - web/src/opponent-draft-motion.css
@@ -25,12 +32,14 @@ on:
       - web/src/HumanRematch.tsx
       - internal/httpapp/**
       - internal/game/coach_live.go
+      - internal/game/final_score_tip*
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
       - qa/render/labs.mjs
       - qa/render/live-coach.mjs
       - qa/render/coach-board-preview.mjs
       - qa/render/replay-coach.mjs
+      - qa/render/final-score-tip.mjs
       - qa/render/draft-frames.mjs
       - qa/render/chess-clock.mjs
       - .github/workflows/multiplayer-sync.yml

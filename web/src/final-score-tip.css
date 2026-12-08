@@ -1,0 +1,16 @@
+.final-score-tip { margin-top: .7rem; padding: .85rem 0 0; border-top: 1px solid var(--border-subtle); }
+.final-score-tip h3 { margin: 0; color: var(--text-heading); font-family: inherit; font-size: 1rem; line-height: 1.35; font-weight: 650; }
+.final-score-tip dl { margin: .6rem 0; font-size: .9rem; line-height: 1.4; }
+.final-score-tip dl > div { display: grid; grid-template-columns: 5rem minmax(0,1fr); gap: .35rem; }
+.final-score-tip dl > div + div { margin-top: .2rem; }
+.final-score-tip dt { font-weight: 650; }
+.final-score-tip dd { margin: 0; }
+.results .final-score-tip p, .saved-result-layout .final-score-tip p { max-width: 64ch; margin: .4rem 0; font-size: .9rem; line-height: 1.45; }
+.final-score-tip [data-tip-scores] { color: var(--text-muted); }
+.final-score-tip button { min-height: 44px; }
+.saved-result-layout > .final-score-tip { padding: .3rem .35rem 0; border: 0; }
+@media (min-width: 60rem) {
+  .my-games-results:has(.saved-result-layout > .final-score-tip) { width: min(100% - 64px, 70rem); }
+  .saved-result-layout:has(> .final-score-tip) { display: grid; grid-template-columns: minmax(0,1.8fr) minmax(0,1fr); gap: clamp(1.5rem,3vw,2.5rem); align-items: start; }
+  .saved-result-layout > .final-score-tip { margin-top: 0; padding-top: .65rem; }
+}

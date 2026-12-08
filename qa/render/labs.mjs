@@ -98,10 +98,11 @@ async function readFixtureToken(path, origin) {
 // The production React SDK uses Clerk's browser global. Providing its session
 // resources before app startup avoids loading Clerk's hosted script or UI. The
 // Go server still verifies each real bearer using the local fixture public key.
-function offlineBrowserClient({origin, identity}) {
+function offlineBrowserClient({origin, identity, recentGames = false}) {
   const labs = /^\/labs\/?$/.test(location.pathname);
   const privateRoom = /^\/room\/[^/]+\/?$/.test(location.pathname) && new URLSearchParams(location.search).get('coach') === '1';
-  if (location.origin !== origin || !(labs || privateRoom)) return;
+  const history = location.pathname === '/my-games' || /^\/my-games\/account\/[^/]+\/results$/.test(location.pathname);
+  if (location.origin !== origin || !(labs || privateRoom || history || (recentGames && location.pathname === '/'))) return;
   const listeners = new Set();
   const user = identity ? {id: identity.claims.sub} : null;
   const session = identity ? {
@@ -183,7 +184,7 @@ async function checkIdentity(browser, identity, allow) {
       solo = await created.json();
       await assertDraftsDenied(page, solo, identity, 403);
     }
-    await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
+    await context.addInitScript(offlineBrowserClient, {origin: enabled, identity, recentGames: !allow});
     const returned = page.waitForResponse(r => new URL(r.url()).pathname === '/api/labs');
     await page.goto('/labs');
     const result = await returned;
@@ -275,18 +276,21 @@ async function assertIneligibleRoom(page) {
 
 async function assertNoCoaching(page) {
   assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move], [data-coach-board-preview]').count(), 0);
+  assert.equal(await page.getByRole('region', {name: 'Coach tip', exact: true}).count(), 0);
 }
 
 async function startCoachingGame(page, {touch = false} = {}) {
   await page.goto('/labs');
   await page.getByRole('heading', {name: 'Private Labs', exact: true}).waitFor();
-  const created = page.waitForResponse(r => r.url().endsWith('/api/solo-games') && r.request().method() === 'POST');
+  const created = page.waitForResponse(r => r.url().endsWith('/api/labs/solo-games') && r.request().method() === 'POST');
   const start = page.getByRole('button', {name: 'Start coaching game', exact: true});
   if (touch) await start.tap();
   else await start.click();
   const response = await created;
   assert.equal(response.status(), 201);
   const {id} = response.request().postDataJSON();
+  assert.deepEqual(response.request().postDataJSON(), {id}, 'private game options should be fixed by its server');
+  assert(await response.request().headerValue('authorization'), 'private game creation requires a session bearer');
   // The handoff immediately navigates away. Read the committed room by its
   // idempotency ID instead of asking Chromium for the previous document's body.
   const saved = await page.request.get('/api/rooms/' + id);
@@ -299,7 +303,7 @@ async function startCoachingGame(page, {touch = false} = {}) {
   return room;
 }
 
-async function privateCoaching(browser, identity, width) {
+async function privateCoaching(browser, identity, width, otherInvitee) {
   await withPage(browser, enabled, async (page, context) => {
     await page.setViewportSize({width, height: width === 320 ? 640 : 812});
     await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
@@ -309,8 +313,9 @@ async function privateCoaching(browser, identity, width) {
     });
     const room = await checkLiveCoach(page, startCoachingGame, width);
     if (width === 320) {
-      const event = await checkReplayCoach(page, room);
+      const event = await checkReplayCoach(page, room, {identity, otherInvitee});
       await checkOtherSeat(browser, identity, room, event);
+      await checkOtherTipOwner(browser, otherInvitee, room.game.matchId);
     } else {
       await page.evaluate(() => window.Clerk.signOut());
       await page.getByRole('button', {name: 'Sign in', exact: true}).waitFor();
@@ -329,7 +334,7 @@ async function privateCoaching(browser, identity, width) {
         actions.add(pathname.slice(prefix.length));
         assert(bearer === 'Bearer ' + identity.token, 'private coaching omitted the verified identity');
         assert(/(?:^|; )azul_guest_local=/.test(await req.headerValue('cookie') || ''), 'private coaching omitted the guest seat');
-      } else if (!pathname.startsWith('/api/labs')) {
+      } else if (!pathname.startsWith('/api/labs') && !pathname.startsWith('/api/my-games/account')) {
         assert(!bearer, 'ordinary gameplay received a Labs bearer');
       }
     }
@@ -389,6 +394,26 @@ async function checkOtherSeat(browser, identity, room, event) {
   console.log('An invited account with a different guest seat could neither open the game coach nor read the completed replay.');
 }
 
+async function checkOtherTipOwner(browser, identity, id) {
+  await withPage(browser, enabled, async (page, context) => {
+    await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
+    const headers = {Authorization: 'Bearer ' + identity.token};
+    assert.equal((await page.request.get('/api/labs', {headers})).status(), 200, 'negative fixture must itself be invited');
+    const encoded = encodeURIComponent(id);
+    const result = '/my-games/account/' + encoded + '/results';
+    const reads = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.endsWith('/final-score-tip')) reads.push(request.url());
+    });
+    const denied = page.waitForResponse(r => decodeURIComponent(new URL(r.url()).pathname) === '/api' + decodeURIComponent(result));
+    await page.goto(result);
+    assert.equal((await denied).status(), 404);
+    await page.getByText('This result is unavailable for this account.', {exact: true}).waitFor();
+    assert.equal(await page.getByRole('region', {name: 'Coach tip'}).count(), 0);
+    assert.deepEqual(reads, [], 'an unavailable account result probed the tip API');
+  });
+}
+
 async function listedBotRoom(browser, identity) {
   await withPage(browser, enabled, async (page, context) => {
     await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
@@ -432,7 +457,9 @@ try {
     assert.notEqual(enabled, disabled, 'use separate disabled and enabled test origins');
     const allowed = await readFixtureToken(process.env.AZUL_LABS_ALLOWED_TOKEN_FILE, enabled);
     const denied = await readFixtureToken(process.env.AZUL_LABS_DENIED_TOKEN_FILE, enabled);
+    const otherInvitee = await readFixtureToken(process.env.AZUL_LABS_OTHER_INVITED_TOKEN_FILE, enabled);
     assert.notEqual(allowed.claims.sub, denied.claims.sub);
+    assert.notEqual(allowed.claims.sub, otherInvitee.claims.sub);
     if (process.env.AZUL_LABS_WEBKIT_PREVIEW === '1') {
       const safari = await webkit.launch();
       try {
@@ -450,7 +477,7 @@ try {
     await multiplayer(browser, allowed);
     await listedBotRoom(browser, allowed);
     await otherDifficulty(browser, allowed);
-    await privateCoaching(browser, allowed, 320);
+    await privateCoaching(browser, allowed, 320, otherInvitee);
     await privateCoaching(browser, allowed, 375);
   }
 } finally { await browser.close(); }

@@ -4,6 +4,8 @@ import {
   type BotLevel, type CompletedMatch, type MyGameResults, type MyGamesHistory, type MyGamesReplay, type Variant,
 } from "./api";
 import { FinalScoreCard, resultOutcome } from "./FinalScoreCard";
+import { FinalScoreTip } from "./FinalScoreTip";
+import { knownPracticeMatch } from "./privateCoach";
 import { ScoreHistory } from "./ScoreHistory";
 import { Ceramic, TilePatterns } from "./Ceramic";
 import { HistoryBoard } from "./HistoryBoard";
@@ -282,6 +284,8 @@ function SavedResults({ matchId, account = false, request = requestJSON }: {
 
   const { completedAt, history, names, winner, yourSeat } = result.data;
   const final = history?.events?.at(-1)?.table;
+  const exactMatch = history && (history.matchId === matchId || encodeURIComponent(history.matchId) === matchId);
+  const showTip = exactMatch && (account ? result.data.coachTipEligible === true : knownPracticeMatch(history.matchId));
   const name = (seat: number) => names[seat - 1];
   const details = <>
     {history && final?.finished && <ScoreHistory history={history} names={names} yourSeat={yourSeat} />}
@@ -291,13 +295,15 @@ function SavedResults({ matchId, account = false, request = requestJSON }: {
   </>;
   return <ResultsPageShell>
     <p className="my-games-intro"><time dateTime={completedAt}>{dateFormat.format(new Date(completedAt))}</time></p>
-    {final?.finished ?
+    <div className="saved-result-layout">{final?.finished ?
       <FinalScoreCard table={final} name={name} yourSeat={yourSeat}>{details}</FinalScoreCard> :
       <section className="results" aria-label="Game result">
         <h2>{resultOutcome(winner === 0, winner, yourSeat, name)}</h2>
         <p>Detailed final scores weren’t recorded for this match.</p>
         {details}
       </section>}
+      {showTip && <FinalScoreTip history={history} names={names} yourSeat={yourSeat} />}
+    </div>
   </ResultsPageShell>;
 }
 
