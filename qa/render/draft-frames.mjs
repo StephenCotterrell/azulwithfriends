@@ -164,8 +164,7 @@ async function settings(page, label, enabled) {
 async function botFirst(page, motion, accepts = () => true) {
   for (let i = 0; i < 24; i++) {
     await page.goto(origin.href);
-    await page.getByRole('button', { name: /Play the computer/ }).click();
-    await page.getByRole('button', { name: 'Start against Beginner' }).click();
+    await page.getByRole('button', { name: 'Start game', exact: true }).click();
     await page.locator('.game-table').waitFor();
     const url = new URL('/api/rooms/' + new URL(page.url()).pathname.split('/').at(-1), origin).href;
     const room = await (await page.request.get(url)).json();

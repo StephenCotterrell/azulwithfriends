@@ -4,7 +4,7 @@ import test from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { serveDist } from './static-server.mjs';
 
-test('Classic home groups desktop options without changing the mobile stack', async () => {
+test('Classic home leads with a bot on narrow and wide screens', async () => {
   const server = await serveDist(fileURLToPath(new URL('../../web/dist/', import.meta.url)));
   try {
     for (const engine of [chromium, webkit]) {
@@ -18,19 +18,26 @@ test('Classic home groups desktop options without changing the mobile stack', as
         for (const [width, height] of [[320, 667], [390, 844], [1023, 768], [1024, 768], [1280, 720], [2048, 1029]]) {
           await page.setViewportSize({width, height});
           await page.goto(server.baseURL);
-          const locators = ['.entry-resume', '.entry-create', '.entry-solo', '.entry-learn', '.lobby', '.experimental-entry', '.home-screen-app'];
-          await page.locator(locators[0]).waitFor();
-          const [resume, create, solo, learn, lobby, labs, install] = await Promise.all(locators.map(selector => page.locator(selector).boundingBox()));
+          const card = page.locator('.bot-play-card');
+          await card.waitFor();
+          const [solo, invite, learn, experimental, lobby, install] = await Promise.all([
+            card,
+            page.getByRole('button', {name:/^Invite a friend/}),
+            page.getByRole('link', {name:'Learn to play', exact:true}),
+            page.getByRole('link', {name:'Experimental boards', exact:true}),
+            page.locator('.public-lobby > summary'),
+            page.locator('.home-screen-app'),
+          ].map(locator => locator.boundingBox()));
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `No horizontal overflow at ${width}`);
-          assert.ok(resume.y < create.y && create.y < solo.y && lobby.y < labs.y && labs.y < install.y);
+          assert.ok(solo.y < invite.y && invite.y < learn.y && lobby.y < install.y);
+          assert.equal(await page.locator('.entry-resume').count(), 0, 'Classic resume belongs in My Games');
+          assert.equal(await page.locator('.lobby').isVisible(), false, 'Public room list starts collapsed');
           if (width >= 1024) {
-            assert.ok(lobby.x >= create.x + create.width && Math.abs(lobby.y - resume.y) < 2);
-            assert.ok(learn.x >= solo.x + solo.width && Math.abs(solo.y - learn.y) < 2);
+            assert.ok(lobby.x > experimental.x && Math.abs(lobby.y - learn.y) < 8);
             assert.ok(install.y + install.height <= height, `Setup link fits at ${width}×${height}`);
             assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `No page scroll at ${width}×${height}`);
-          } else {
-            assert.ok(solo.y < learn.y && learn.y + learn.height < lobby.y);
-            assert.ok(Math.abs(lobby.x - resume.x) < 2);
+          } else if (width <= 390) {
+            assert.ok(learn.y < lobby.y && experimental.y < lobby.y, 'Quiet links precede public play on phones');
           }
           if (process.env.AZUL_HOME_SCREENSHOT && width === 1280 && engine === webkit) {
             await page.screenshot({path: process.env.AZUL_HOME_SCREENSHOT});
@@ -39,6 +46,7 @@ test('Classic home groups desktop options without changing the mobile stack', as
         rooms = Array.from({length: 10}, (_, i) => ({slug: `open-room-test-${i}`, hostName: 'Test player'}));
         await page.setViewportSize({width: 1280, height: 720});
         await page.goto(server.baseURL);
+        await page.locator('.public-lobby > summary').click();
         await page.locator('.lobby-list li').last().waitFor({state: 'attached'});
         assert.ok(await page.locator('.lobby-list').evaluate(node => node.scrollHeight > node.clientHeight), 'Busy room list scrolls independently');
         await page.locator('.lobby-list button').last().focus();

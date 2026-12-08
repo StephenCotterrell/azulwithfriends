@@ -71,17 +71,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px s
   display: inline-flex; align-items: center; gap: 9px; min-height: 44px; cursor: pointer;
 }
 .listing-control input { margin: 0; padding: 0; width: 16px; height: 16px; accent-color: var(--border-selected); }
-.lobby { min-width: 0; border-top: 1px solid var(--border); padding-top: 12px; }
-.lobby-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.lobby-heading h2 { margin: 0; font: 400 1.7rem/1.15 Georgia, serif; letter-spacing: -.04em; color: var(--text-heading); }
+.lobby { min-width: 0; }
 .lobby-status { margin: 3px 0 0; font-size: .95rem; color: var(--text-muted); }
 .lobby-list { list-style: none; padding: 0; margin: 4px 0 0; max-height: 52vh; overflow-y: auto; }
 .lobby-list li { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-subtle); }
 .lobby-room-name { display: block; color: var(--text-heading); font: 400 1.22rem/1.18 Georgia, serif; overflow-wrap: anywhere; }
 .lobby-host { display: block; margin-top: 3px; color: var(--text-muted); font-size: .88rem; line-height: 1.4; overflow-wrap: anywhere; }
-.lobby-list .secondary, .lobby-open { padding-inline: 14px; font-size: .94rem; }
+.lobby-list .secondary, .lobby-actions .secondary { padding-inline: 14px; font-size: .94rem; }
 .lobby-return { display: inline-flex; align-items: center; min-height: 44px; font-size: .94rem; }
-.lobby-open { margin-top: 10px; }
 
 @media (max-width: 760px) {
   h1 { font-size: clamp(84px, 18vw, 110px); margin-top: 28px; }

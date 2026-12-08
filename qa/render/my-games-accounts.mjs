@@ -89,13 +89,17 @@ function matchList(page) {
 async function openMyGames(page) {
   await page.bringToFront();
   await page.goto('/');
+  const home = page.getByRole('region', {name: 'Play the computer'});
+  await home.getByRole('button', {name: /computer opponent/}).waitFor();
+  assert.equal(await home.getByRole('button', {name: 'Start game', exact: true}).isEnabled(), true);
   await openAllGames(page);
 }
 
 async function startSolo(page) {
   await page.goto('/');
-  await page.getByRole('button', {name: /Play the computer/}).click();
-  await page.getByRole('button', {name: 'Start against Beginner', exact: true}).click();
+  const card = page.getByRole('region', {name: 'Play the computer'});
+  assert.equal(await card.getByRole('button', {name: 'Beginner, computer opponent', exact: true}).innerText(), 'Beginner');
+  await card.getByRole('button', {name: 'Start game', exact: true}).click();
   await page.locator('.game-table').waitFor();
   assert.equal(await page.locator('[data-live-coach]').count(), 0, 'ordinary Classic Beginner matches keep guest play free of coaching controls');
   return roomGame(page);
@@ -194,7 +198,7 @@ async function verifyEmptyGuest(page, showAccount) {
   }
   await play.click();
   await page.waitForURL(url => url.pathname === '/');
-  await page.getByRole('button', {name: /Play the computer/}).waitFor();
+  await page.getByRole('button', {name: 'Start game', exact: true}).waitFor();
 }
 
 async function verifyHistoryFirst(page, matchId) {
@@ -209,8 +213,7 @@ async function verifyHistoryFirst(page, matchId) {
   const opponent = browserHistory.getByLabel('Opponent', {exact: true});
   const noMatches = browserHistory.getByText('No games match these filters.', {exact: true});
   try {
-    await page.bringToFront();
-    await page.goto('/my-games');
+    await openMyGames(page);
     await row.waitFor();
     assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0,
       'guest history should render while account configuration is pending');

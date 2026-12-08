@@ -1,0 +1,36 @@
+.bot-first-home { width: min(100% - 40px, 552px); }
+.bot-first-home .entry-choices { margin-bottom: 8px; }
+.bot-first-home .entry-friend { min-height: 68px; padding-inline: clamp(12px, 3.5vw, 23px); }
+.entry-friend .entry-choice-text strong { font: 400 1.4rem/1.15 Georgia, serif; }
+.entry-links { display: flex; flex-wrap: wrap; column-gap: 18px; }
+.entry-links a, .public-lobby summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--link);
+  font-size: .92rem;
+}
+.entry-links a[aria-disabled="true"] { opacity: .65; }
+.public-lobby summary { display: flex; list-style: none; cursor: pointer; }
+.public-lobby summary::-webkit-details-marker { display: none; }
+.public-lobby summary:hover span { text-decoration: underline; text-underline-offset: .2em; }
+.public-lobby summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.public-lobby summary small { color: var(--text-muted); }
+.public-lobby summary .table-icon { width: 14px; height: 14px; }
+.public-lobby[open] summary .table-icon { transform: rotate(90deg); }
+.public-lobby .lobby {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.public-lobby .lobby-list { max-height: clamp(8rem, 40vh, 18rem); }
+.lobby-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 10px; }
+
+@media (min-width: 600px) {
+  .bot-first-home .entry-community { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .entry-links, .public-lobby { grid-area: 1 / 1; }
+  .entry-links { z-index: 1; width: fit-content; align-self: start; }
+  .public-lobby summary { width: fit-content; margin-inline-start: auto; }
+}
