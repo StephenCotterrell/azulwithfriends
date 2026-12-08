@@ -86,6 +86,15 @@ func TestMyGamesUpgradeWithColumnScopedSeatWriter(t *testing.T) {
 	if err := database.CheckSchema(ctx, app); err != nil {
 		t.Fatalf("start as migrated application role: %v", err)
 	}
+	session := guestSession()
+	room, _, err := database.CreateRoom(ctx, app, session, database.RoomOptions{Variant: 5})
+	if err != nil {
+		t.Fatalf("create a waiting room as the application role: %v", err)
+	}
+	recent, err := database.ListRecentRooms(ctx, app, session.NewHash)
+	if err != nil || len(recent) != 1 || recent[0].Slug != room.Slug {
+		t.Fatalf("list recent rooms as the application role: %+v, %v", recent, err)
+	}
 	var tableInsert bool
 	if err := app.QueryRow(ctx, `SELECT has_table_privilege('room_seats', 'INSERT')`).Scan(&tableInsert); err != nil || tableInsert {
 		t.Fatalf("table-level seat INSERT = %v, %v; want no table-wide grant", tableInsert, err)

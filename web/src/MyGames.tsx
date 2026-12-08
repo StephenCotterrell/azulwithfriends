@@ -7,7 +7,7 @@ import { Ceramic, TilePatterns } from "./Ceramic";
 import { HistoryBoard } from "./HistoryBoard";
 import { BrowserGameTransferStatus, browserTransferNotice, MyGamesAccount, SignedInMyGames, useBrowserGameTransfer } from "./MyGamesAccount";
 import type { MyGamesSession } from "./MyGamesClerk";
-import { useAccountGameRequest, usePrivateGameData } from "./myGamesData";
+import { myGameReplayPath, useAccountGameRequest, usePrivateGameData } from "./myGamesData";
 import { TableIcon } from "./TableActions";
 import { ThemeToggle } from "./ThemeToggle";
 import "./my-games.css";
@@ -49,7 +49,7 @@ function MatchRow({ match, account }: { match: CompletedMatch; account: boolean 
     <time id={dateId} dateTime={match.completedAt}>{dateFormat.format(new Date(match.completedAt))}</time>
     <span className="my-games-outcome" data-result={match.result}>{outcomes[match.result]}</span>
     {match.replayAvailable ?
-      <a className="my-games-replay-link" href={`/my-games/${account ? "account/" : ""}${encodeURIComponent(match.matchId)}/replay`}
+      <a className="my-games-replay-link" href={myGameReplayPath(match.matchId, account)}
         aria-describedby={`${opponentId} ${dateId}`}>Replay match<TableIcon name="forward" /></a> :
       <span className="my-games-replay-link">Replay unavailable</span>}
   </li>;

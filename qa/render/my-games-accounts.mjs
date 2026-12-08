@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { openAllGames, openRecentGames } from './recent-games.mjs';
 
 const enabled = loopback(process.env.AZUL_MY_GAMES_ACCOUNT_TEST_ORIGIN);
 const disabled = loopback(process.env.AZUL_MY_GAMES_ACCOUNT_TEST_DISABLED_ORIGIN);
@@ -26,7 +27,7 @@ function loopback(value) {
 function offlineClerk({origin, sessions, initial, signInAs, signUpAs, standalone}) {
   if (location.origin !== origin) return;
   if (standalone) Object.defineProperty(navigator, 'standalone', {value: true});
-  if (!/^\/my-games(?:\/|$)/.test(location.pathname)) return;
+  if (location.pathname !== '/' && !/^\/my-games(?:\/|$)/.test(location.pathname)) return;
   const key = 'azul.test.clerk-status';
   const listeners = new Set();
   function activate(name, save = true) {
@@ -86,9 +87,9 @@ function matchList(page) {
 }
 
 async function openMyGames(page) {
+  await page.bringToFront();
   await page.goto('/');
-  await page.getByRole('link', {name: 'My Games', exact: true}).click();
-  await page.getByRole('heading', {name: 'My Games', exact: true}).waitFor();
+  await openAllGames(page);
 }
 
 async function startSolo(page) {
@@ -208,7 +209,8 @@ async function verifyHistoryFirst(page, matchId) {
   const opponent = browserHistory.getByLabel('Opponent', {exact: true});
   const noMatches = browserHistory.getByText('No games match these filters.', {exact: true});
   try {
-    await openMyGames(page);
+    await page.bringToFront();
+    await page.goto('/my-games');
     await row.waitFor();
     assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0,
       'guest history should render while account configuration is pending');
@@ -251,7 +253,7 @@ async function verifyHistoryFirst(page, matchId) {
   await screenshot(page, 'signed-out-private-replay');
   await page.getByRole('link', {name: 'My Games', exact: true}).click();
   await row.waitFor();
-  console.log('Lobby opened guest history before Clerk loaded. Empty play, optional prompt, filters and private replay worked while signed out.');
+  console.log('Guest history rendered before Clerk loaded. Empty play, optional prompt, filters and private replay worked while signed out.');
 }
 
 async function verifyDisabled(browser) {
@@ -383,6 +385,26 @@ async function verifyOwner(browser) {
     assert.deepEqual(await browserGames(page), []);
     assert.equal((await page.request.get(guestReplay(first))).status(), 404);
     await screenshot(page, 'automatically-linked-history');
+    const recent = await context.newPage();
+    try {
+      await recent.setViewportSize({width: 320, height: 700});
+      await recent.bringToFront();
+      const writes = [];
+      recent.on('request', request => { if (request.method() !== 'GET') writes.push(request.method()); });
+      const accountRead = recent.waitForResponse(response => response.url() === `${enabled}${accountPath}` && response.ok());
+      await recent.goto('/');
+      const dialog = await openRecentGames(recent);
+      await accountRead;
+      const replay = dialog.locator(`a[href="${accountReplay}"]`);
+      await replay.waitFor();
+      await dialog.locator(`a[href="${new URL(game.url()).pathname}"]`).waitFor();
+      assert.equal(await dialog.locator(`a[href="${guestReplay(first).slice('/api'.length)}"]`).count(), 0);
+      assert.deepEqual(writes, [], 'A signed-in menu must not claim history or write game state');
+      await screenshot(recent, 'signed-in-recent-320');
+      await replay.click();
+      await recent.waitForURL(url => url.pathname === accountReplay);
+      await recent.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
+    } finally { await recent.close(); }
 
     await page.reload();
     await matchList(page).first().waitFor();

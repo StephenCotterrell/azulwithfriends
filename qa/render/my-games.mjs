@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { readInviteLink } from './invite-link.mjs';
+import { openAllGames, openRecentGames } from './recent-games.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname));
@@ -19,10 +20,9 @@ async function screenshot(page, name) {
 }
 
 async function openMyGames(page) {
+  await page.bringToFront();
   await page.goto(base.href);
-  await page.getByRole('link', {name: 'My Games', exact: true}).click();
-  await page.waitForURL(url => url.pathname === '/my-games');
-  await page.getByRole('heading', {name: 'My Games', exact: true}).waitFor();
+  await openAllGames(page);
 }
 
 async function readMyGames(page) {
@@ -136,6 +136,16 @@ async function playBotMatches(page, history) {
   const active = await readMyGames(history);
   assert(active.some(match => match.matchId === first), 'rematch must preserve prior completed history');
   assert(!active.some(match => match.matchId === rematch), 'active games must stay off My Games');
+  await history.bringToFront();
+  await history.goto(base.href);
+  const recent = await openRecentGames(history);
+  const preview = `/my-games/${encodeURIComponent(first)}/replay`;
+  await recent.locator(`a[href="${preview}"]`).waitFor();
+  const resume = recent.locator(`a[href="${new URL(firstRoom).pathname}"]`);
+  await resume.click();
+  await history.waitForURL(firstRoom);
+  await history.locator('.game-table').waitFor();
+  assert.equal((await roomGame(history)).matchId, rematch, 'The recent-room link restores the active seat');
   assert.equal(await finishBotGame(page), rematch);
   console.log('Completed its same-room rematch');
 
@@ -230,6 +240,16 @@ try {
     owner.newPage(), owner.newPage(), owner.newPage(), friend.newPage(), unseated.newPage(),
   ]);
   for (const page of [history, play, human, opponent, outsider]) page.setDefaultTimeout(15000);
+  await history.bringToFront();
+  await history.goto(base.href);
+  const writes = [];
+  const observe = request => { if (request.method() !== 'GET') writes.push(request.method()); };
+  history.on('request', observe);
+  const recent = await openRecentGames(history);
+  await recent.getByText('No recent games yet.', {exact: true}).waitFor();
+  assert.deepEqual(writes, [], 'Fresh browser menu must not create a guest or a game');
+  assert.deepEqual(await owner.cookies(), [], 'Opening an empty menu must not issue a browser credential');
+  history.off('request', observe);
   await openMyGames(history);
   await history.getByText('No completed games yet.', {exact: true}).waitFor();
   assert.deepEqual(await readMyGames(history), []);
@@ -251,6 +271,14 @@ try {
   await checkTotals(history, saved);
   await screenshot(history, 'my-games-desktop');
   await checkFilters(history);
+  await history.goto(base.href);
+  const completed = await openRecentGames(history);
+  const replayRows = completed.locator('a[href^="/my-games/"]');
+  await replayRows.nth(2).waitFor();
+  assert.deepEqual(await replayRows.evaluateAll(links => links.map(link => link.getAttribute('href'))),
+    saved.slice(0, 3).map(match => `/my-games/${encodeURIComponent(match.matchId)}/replay`),
+    'Recent games shows the newest three completed matches');
+  await history.goto('/my-games');
   await history.reload();
   await expectMatches(history, 4);
   assert.deepEqual(await readMyGames(history), saved);

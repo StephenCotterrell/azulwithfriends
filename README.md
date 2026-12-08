@@ -8,7 +8,7 @@ The game uses the standard colored wall. The server randomly selects the first p
 
 Choose **Learn to play** in the Classic lobby, or open `/learn` directly. Compare two places for the same yellow tiles, then choose **Practice with Beginner** to see how a computer opponent can take the tiles you leave in the center. Both lessons run in the browser. Choose **Play against Beginner** in the opening lesson or **Play a full game** after practice to start a fresh private Classic game against Beginner as a guest. The local setup below supports the entire path through the first computer reply.
 
-After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. Open **My Games** to revisit completed matches saved by this browser.
+After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. Open **My Games** from the homepage for recent games, then choose **View all games** for the full history.
 
 Before starting a bot game, choose **Off** (the default), **Once per round**, or **Unlimited** under **Undo**. The setting applies to every round and carries into bot rematches. **Undo** restores the board to before your latest draft, including any bot reply. It can only rewind moves made in the current unscored round.
 

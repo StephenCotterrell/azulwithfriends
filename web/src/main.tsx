@@ -10,6 +10,7 @@ import { PlayerMenu } from "./PlayerMenu";
 import { HomeScreenApp } from "./HomeScreenApp";
 import { Lobby, type ResumeGame } from "./Lobby";
 import { MyGamesPage, MyGamesReplayPage } from "./MyGames";
+import { RecentGamesMenu } from "./RecentGamesMenu";
 import { Tutorial } from "./Tutorial";
 import { RoomPage } from "./RoomPage";
 import { TableIcon } from "./TableActions";
@@ -189,7 +190,9 @@ function Welcome({ experimental }: { experimental: boolean }) {
         <div className="masthead">
           {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <PlayerMenu disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
           <span className="masthead-rule" />
-          <a className="entry-my-games" href={busy ? undefined : "/my-games"} aria-disabled={busy || undefined}><TableIcon name="history" />My Games</a>
+          {experimental ? <a className="entry-my-games" href={busy ? undefined : "/my-games"} aria-disabled={busy || undefined}>
+            <TableIcon name="history" />My Games
+          </a> : <RecentGamesMenu disabled={busy} />}
           {experimental && <ThemeToggle />}
         </div>
         <h1>{experimental ? <>Experimental <em>boards</em></> : <>Azul <em>with friends</em></>}</h1>

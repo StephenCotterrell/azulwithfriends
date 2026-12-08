@@ -10,7 +10,7 @@ The lobby includes the open player menu and its display-name editor. The runner 
 | `/labs` | The default configuration displays the disabled state and a link back to the game. |
 | `/learn` | Enter from the Classic lobby. The `learn-` cases cover the opening factory pick, the floor and wall scores for both patterns, a guided exchange with Beginner, and the independent draft and score. Full-game cases start Classic Beginner both from the opening shortcut and after practice, including a lost response and retry after double activation. |
 | `/experimental` | Size picker, selected 7 × 7 rules, unfinished 7 × 7 game, and the difficulty-specific retry after an interrupted 6 × 6 Intermediate start. Each board size has a private-create and solo-start case. |
-| `/my-games` and `/my-games/:matchId/replay` | Open populated guest history from the Classic homepage. The replay case filters for 7 × 7 and opens a recorded match through its replay link. |
+| `/my-games` and `/my-games/:matchId/replay` | The Classic homepage menu covers a new browser, interrupted reads with retry, and the most recent active, waiting, and completed games. It checks keyboard and backdrop dismissal, focus restoration and read-only requests. The full history opens through View all games. Its replay case filters for 7 × 7 and opens a recorded match. |
 | `/room/:slug` and `/experimental/room/:slug` | Private invite, visitor joining, host waiting, both seats ready, guest waiting, room full, bot setup, host start, manual invitation copy, unavailable room, interrupted connection, and the match/review screens below. |
 | `/r/:id` | An old UUID invite opens the room and replaces the address with its canonical slug URL. Trailing-slash spellings share the same production route and layout. |
 

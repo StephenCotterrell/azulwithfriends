@@ -177,9 +177,13 @@ func (s roomSnapshot) isBotGame() bool {
 }
 
 func (s roomSnapshot) matchID() string {
+	return roomMatchID(s.room.ID, s.rematchFromRevision)
+}
+
+func roomMatchID(roomID string, rematchFromRevision int) string {
 	// The first revision of each match is unique within its room, including
 	// matches already in progress when recording was introduced.
-	return s.room.ID + ":" + strconv.Itoa(s.rematchFromRevision+1)
+	return roomID + ":" + strconv.Itoa(rematchFromRevision+1)
 }
 
 // Both lookups use a unique index. Legacy UUIDs have four hyphens, whereas
