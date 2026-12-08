@@ -9,12 +9,22 @@ import (
 // TurnAdvice uses the Competitive bot's two-draft search to choose a move.
 // Each branch's scores still stop at the human draft and its automatic awards.
 type TurnAdvice struct {
-	Round             int           `json:"round"`
-	Pick              DraftBranch   `json:"pick"`
-	Prediction        *DraftBranch  `json:"prediction,omitempty"`
-	Alternatives      []DraftBranch `json:"alternatives"`
-	ReplyToPick       *CoachReply   `json:"replyToPick,omitempty"`
-	ReplyToPrediction *CoachReply   `json:"replyToPrediction,omitempty"`
+	Round             int            `json:"round"`
+	Pick              DraftBranch    `json:"pick"`
+	Prediction        *DraftBranch   `json:"prediction,omitempty"`
+	Alternatives      []DraftBranch  `json:"alternatives"`
+	Previews          []DraftPreview `json:"previews"`
+	ReplyToPick       *CoachReply    `json:"replyToPick,omitempty"`
+	ReplyToPrediction *CoachReply    `json:"replyToPrediction,omitempty"`
+}
+
+// DraftPreview is the human board at the public draft checkpoint, before
+// automatic wall tiling, floor penalties or a possible opponent reply.
+type DraftPreview struct {
+	Move  Move     `json:"move"`
+	Lines []Line   `json:"lines"`
+	Floor []string `json:"floor"`
+	Wall  [][]bool `json:"wall"`
 }
 
 // CoachReply describes one modeled opponent draft from the offers still on
@@ -45,26 +55,37 @@ func CoachClassicTurn(before Table, prediction *Move) (TurnAdvice, error) {
 	comparison := compareDrafts(&position, moves, pick)
 	advice := TurnAdvice{
 		Round: before.Round, Pick: comparison.Actual, Alternatives: comparison.Alternatives,
+		Previews:    []DraftPreview{previewDraft(&position, pick)},
 		ReplyToPick: modeledReply(&position, pick),
 	}
-	if prediction == nil {
-		return advice, nil
-	}
-	if *prediction == pick {
-		advice.Prediction = &comparison.Actual
-		return advice, nil
-	}
-	predicted := analyzeBranch(&position, *prediction)
-	advice.Prediction = &predicted
-	advice.ReplyToPrediction = modeledReply(&position, *prediction)
-	advice.Alternatives = []DraftBranch{}
-	for _, alternative := range comparison.Alternatives {
-		if alternative.Move != *prediction {
-			advice.Alternatives = append(advice.Alternatives, alternative)
-			break
+	if prediction != nil && *prediction != pick {
+		predicted := analyzeBranch(&position, *prediction)
+		advice.Prediction = &predicted
+		advice.Previews = append(advice.Previews, previewDraft(&position, *prediction))
+		advice.ReplyToPrediction = modeledReply(&position, *prediction)
+		advice.Alternatives = []DraftBranch{}
+		for _, alternative := range comparison.Alternatives {
+			if alternative.Move != *prediction {
+				advice.Alternatives = append(advice.Alternatives, alternative)
+				break
+			}
 		}
+	} else if prediction != nil {
+		advice.Prediction = &comparison.Actual
+	}
+	for _, alternative := range advice.Alternatives {
+		advice.Previews = append(advice.Previews, previewDraft(&position, alternative.Move))
 	}
 	return advice, nil
+}
+
+func previewDraft(position *State, move Move) DraftPreview {
+	after := position.simulateDraft(move)
+	player := after.Players[0]
+	return DraftPreview{
+		Move: move, Lines: slices.Clone(player.Lines),
+		Floor: append([]string{}, player.Floor...), Wall: cloneWall(player.Wall),
+	}
 }
 
 func modeledReply(position *State, move Move) *CoachReply {

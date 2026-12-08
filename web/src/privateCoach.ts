@@ -1,8 +1,12 @@
 import { createContext } from "react";
-import { APIError, requestJSON, type Room } from "./api";
+import { APIError, requestJSON, type Move, type Room } from "./api";
 
 type TokenGetter = () => Promise<string | null>;
 export const CoachSession = createContext<TokenGetter | null>(null);
+
+export function sameMove(a: Move, b: Move) {
+  return a.source === b.source && a.color === b.color && a.row === b.row;
+}
 
 export function isCoachingRoom(room: Room) {
   return room.yourSeat === 1 && room.game?.privateSolo === true && (room.game.variant ?? 5) === 5 && (room.variant ?? 5) === 5 &&

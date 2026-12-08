@@ -8,6 +8,10 @@ on:
       - web/src/LiveCoach.tsx
       - web/src/MoveQuestions.tsx
       - web/src/privateCoach.ts
+      - web/src/LiveCoachComparison.tsx
+      - web/src/CoachBoardPreview.tsx
+      - web/src/coach-board-preview.css
+      - web/src/Ceramic.tsx
       - web/src/live-coach.css
       - web/src/TableBoard.tsx
       - web/src/main.tsx
@@ -23,11 +27,13 @@ on:
       - web/src/HumanRematch.tsx
       - internal/httpapp/**
       - internal/coachchat/**
+      - internal/game/coach_live.go
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
       - qa/render/labs.mjs
       - qa/render/live-coach.mjs
       - qa/render/coach-questions.mjs
+      - qa/render/coach-board-preview.mjs
       - qa/render/replay-coach.mjs
       - qa/render/draft-frames.mjs
       - qa/render/chess-clock.mjs
@@ -63,7 +69,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Build and play a private Classic match in each browser
+      - name: Build the app for browser tests
         shell: bash
         run: |
           npm ci --prefix web
@@ -71,6 +77,15 @@ jobs:
           npm ci --prefix qa/render
           go build -buildvcs=false -o "$RUNNER_TEMP/azul-server" ./cmd/server
           "$RUNNER_TEMP/azul-server" migrate
+      - name: Test invited coaching, Undo and iPhone touch previews
+        shell: bash
+        env:
+          AZUL_LABS_BROWSER_TEST: '1'
+          AZUL_LABS_WEBKIT_PREVIEW: '1'
+        run: TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v -run '^TestPrivateLabsInBrowser$' ./internal/httpapp
+      - name: Play a private Classic match in each browser
+        shell: bash
+        run: |
           "$RUNNER_TEMP/azul-server" &
           server_pid=$!
           trap 'kill "$server_pid"' EXIT
@@ -78,11 +93,6 @@ jobs:
           node qa/render/multiplayer-sync.mjs
           node qa/render/draft-frames.mjs chromium firefox webkit
           AZUL_CLOCK_SCREENSHOTS="$RUNNER_TEMP/clock-screens" node qa/render/chess-clock.mjs
-      - name: Test the invited player's coaching and Undo flow
-        shell: bash
-        env:
-          AZUL_LABS_BROWSER_TEST: '1'
-        run: TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v -run '^TestPrivateLabsInBrowser$' ./internal/httpapp
       - name: Mobile chess clock screenshots
         if: always()
         uses: actions/upload-artifact@v7

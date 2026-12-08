@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,7 +24,7 @@ type revealedTurn struct {
 	room, seat, token string
 	coachTurn
 	prediction game.Move // A legal move always has a color, even for the center or floor.
-	facts      []coachchat.Fact
+	choices    map[game.Move][]coachchat.Fact
 	expires    time.Time
 }
 
@@ -56,12 +57,12 @@ func predictionValue(move *game.Move) game.Move {
 // Keep the facts from the actual reveal. A browser cannot submit its own
 // scoring facts or obtain questions for a move it never revealed.
 func (q *coachQuestions) reveal(room string, seat []byte, turn coachTurn, move *game.Move, advice game.TurnAdvice) string {
-	facts, err := coachchat.BuildFacts(advice)
+	choices, err := coachchat.BuildFacts(advice)
 	if err != nil {
 		return ""
 	}
 	r := revealedTurn{room: room, seat: string(seat), token: rand.Text(), coachTurn: turn,
-		prediction: predictionValue(move), facts: facts, expires: time.Now().Add(15 * time.Minute)}
+		prediction: predictionValue(move), choices: choices, expires: time.Now().Add(15 * time.Minute)}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.recent[q.next] = r
@@ -69,7 +70,7 @@ func (q *coachQuestions) reveal(room string, seat []byte, turn coachTurn, move *
 	return r.token
 }
 
-func (q *coachQuestions) facts(room string, seat []byte, turn coachTurn, move *game.Move, token string) []coachchat.Fact {
+func (q *coachQuestions) facts(room string, seat []byte, turn coachTurn, prediction *game.Move, token string, choice game.Move) []coachchat.Fact {
 	if token == "" || len(seat) == 0 {
 		return nil
 	}
@@ -77,8 +78,8 @@ func (q *coachQuestions) facts(room string, seat []byte, turn coachTurn, move *g
 	defer q.mu.Unlock()
 	for _, r := range q.recent {
 		if r.token == token && r.room == room && r.seat == string(seat) && r.coachTurn == turn &&
-			r.prediction == predictionValue(move) && time.Now().Before(r.expires) {
-			return r.facts
+			r.prediction == predictionValue(prediction) && time.Now().Before(r.expires) {
+			return r.choices[choice]
 		}
 	}
 	return nil
@@ -92,14 +93,20 @@ func (a *app) askCoach(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		coachRequest
-		ChatToken string `json:"chatToken"`
-		Question  string `json:"question"`
+		Choice    *coachMoveInput `json:"choice"`
+		ChatToken string          `json:"chatToken"`
+		Question  string          `json:"question"`
 	}
 	if !a.readJSON(w, r, &input) {
 		return
 	}
 	move, ok := input.move(w)
 	if !ok {
+		return
+	}
+	choice, ok := input.Choice.value()
+	if !ok {
+		problem(w, http.StatusBadRequest, "Choose a preview move with a source, color and destination row.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -113,7 +120,7 @@ func (a *app) askCoach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := a.labs.questions
-	facts := q.facts(room, seat, input.coachTurn, move, input.ChatToken)
+	facts := q.facts(room, seat, input.coachTurn, move, input.ChatToken, choice)
 	if len(facts) == 0 {
 		problem(w, http.StatusConflict, "Reveal the coach’s pick again for this position.")
 		return
@@ -142,7 +149,7 @@ func (a *app) askCoach(w http.ResponseWriter, r *http.Request) {
 	// closes the panel. A navigation alone need not strand an attempt.
 	dispatchCtx, cancelDispatch := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancelDispatch()
-	selection, providerErr := q.provider.Select(dispatchCtx, question, facts)
+	selection, providerErr := q.provider.Select(dispatchCtx, question, slices.Clone(facts))
 	if errors.Is(providerErr, coachchat.ErrProviderUncertain) {
 		problem(w, http.StatusServiceUnavailable, "Questions are unavailable. The coach’s comparison is still available.")
 		return
@@ -168,6 +175,7 @@ func (a *app) askCoach(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		coachTurn
-		Statements []string `json:"statements"`
-	}{input.coachTurn, answer})
+		Choice     game.Move `json:"choice"`
+		Statements []string  `json:"statements"`
+	}{input.coachTurn, choice, answer})
 }

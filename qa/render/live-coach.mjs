@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { checkPreviewBoard, previewScreens } from './coach-board-preview.mjs';
 
 if (import.meta.main) {
   throw new Error("Run this private scenario via AZUL_LABS_BROWSER_TEST=1 go test -v ./internal/httpapp -run '^TestPrivateLabsInBrowser$' -count=1");
@@ -29,6 +30,36 @@ async function selectPrediction(page, move) {
   const rows = page.locator('[data-coach-prediction-row]');
   assert.equal(await rows.inputValue(), '', 'a tile group preselected a destination');
   await rows.selectOption(String(move.row));
+}
+
+export async function checkIPhonePreview(page, room) {
+  assert.equal(page.viewportSize().width, 390);
+  const path = '/api/rooms/' + room.id;
+  const before = await snapshot(page, path);
+  await practice(page).tap();
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/labs/rooms/' + room.id + '/coach'
+    && r.request().method() === 'POST');
+  await dialog(page).getByRole('button', {name: 'Reveal coach’s pick'}).tap();
+  const advice = await json(await response);
+  assert.equal(advice.matchId, before.room.game.matchId);
+  assert.equal(advice.revision, before.room.game.revision);
+  const choice = report(page).getByRole('combobox', {name: 'Preview move'});
+  const alt = advice.alternatives[0];
+  assert(alt && !sameMove(advice.pick.move, alt.move), 'expected a second legal choice in the opening position');
+  for (const [label, branch] of [['Coach’s pick', advice.pick], ['Alternative 1', alt]]) {
+    if (branch === alt) {
+      await choice.tap();
+      await choice.selectOption({label});
+    }
+    await report(page).getByRole('heading', {name: label, exact: true}).waitFor();
+    const preview = advice.previews.find(p => sameMove(p.move, branch.move));
+    assert(preview, 'selected move had no engine preview');
+    await checkPreviewBoard(report(page), before.room.game.players[0], branch, preview);
+  }
+  await dialog(page).getByRole('button', {name: 'Back to game', exact: true}).tap();
+  await dialog(page).waitFor({state: 'hidden'});
+  assert.deepEqual(await snapshot(page, path), before, 'touch preview changed the game or its replay');
+  console.log('WebKit iPhone 13: signed 390px touch entry, reveal and alternate board preserved the room and replay.');
 }
 
 async function revealConfiguredBot(page, game, level) {
@@ -71,26 +102,37 @@ async function reveal(page, game, prediction) {
   assert.equal(data.revision, game.revision);
   assert.equal(data.round, game.round);
   await report(page).waitFor();
-  const pickCard = report(page).locator('[data-coach-branch="pick"]');
-  await pickCard.getByRole('heading', {name: 'Coach’s pick', exact: true}).waitFor();
-  await checkBranch(pickCard, data.pick);
-  await checkReply(pickCard, data.replyToPick);
-  const predicted = report(page).locator('[data-coach-branch="prediction"]');
+  const branches = [{label: 'Coach’s pick', kind: 'pick', branch: data.pick, reply: data.replyToPick}];
   if (prediction && !sameMove(prediction, data.pick.move)) {
     assert.deepEqual(data.prediction.move, prediction);
-    await predicted.getByRole('heading', {name: 'Your prediction', exact: true}).waitFor();
-    await checkBranch(predicted, data.prediction);
-    await checkReply(predicted, data.replyToPrediction);
-  } else {
-    assert.equal(await predicted.count(), 0, 'empty or matching guess was rendered as another move');
-    if (prediction) assert.match(await report(page).innerText(), /prediction matches/i);
-  }
-  const alternatives = report(page).locator('[data-coach-branch="alternative"]');
-  assert.equal(await alternatives.count(), data.alternatives.length);
+    branches.push({label: 'Your prediction', kind: 'prediction', branch: data.prediction, reply: data.replyToPrediction});
+  } else if (prediction) assert.match(await report(page).innerText(), /prediction matches/i);
   for (const [i, alt] of data.alternatives.entries()) {
-    const card = alternatives.nth(i);
-    await card.getByRole('heading', {name: `Alternative ${i + 1}`, exact: true}).waitFor();
-    await checkBranch(card, alt);
+    branches.push({label: `Alternative ${i + 1}`, kind: 'alternative', branch: alt});
+  }
+  const choice = report(page).getByRole('combobox', {name: 'Preview move', exact: true});
+  if (branches.length > 1) {
+    assert.deepEqual(await choice.locator('option').allTextContents(), branches.map(b => b.label));
+    assert.equal(await choice.evaluate(el => el.selectedIndex), 0, 'a reveal must open on the coach’s pick');
+    await choice.focus();
+  }
+  assert.equal(data.previews.length, branches.length);
+  const card = report(page).locator('[data-coach-branch]');
+  for (const [i, {label, kind, branch, reply}] of branches.entries()) {
+    if (i > 0) await choice.press('ArrowDown');
+    assert.equal(await card.count(), 1, 'show one selected move at a time');
+    assert.equal(await card.getAttribute('data-coach-branch'), kind);
+    await card.getByRole('heading', {name: label, exact: true}).waitFor();
+    await checkBranch(card, branch);
+    await checkReply(card, reply);
+    const preview = data.previews.find(p => sameMove(p.move, branch.move));
+    assert(preview, 'selected branch is missing its server board');
+    await checkPreviewBoard(report(page), game.players[0], branch, preview);
+  }
+  if (branches.length > 1) {
+    await choice.press('Home');
+    assert.equal(await card.getAttribute('data-coach-branch'), 'pick');
+    assert(await choice.evaluate(el => document.activeElement === el), 'branch selection moved keyboard focus');
   }
   return data;
 }
@@ -103,7 +145,11 @@ async function checkBranch(card, branch) {
   assert(text.includes(`${branch.taken} ${color} from ${from} → ${to}`), text);
   const points = branch.roundEnded ? branch.awarded : branch.ifScoredNow;
   assert(text.includes(`+${points.wall} wall · ${points.penalty ? `−${points.penalty} floor` : 'no floor penalty'}`), text);
-  assert(text.includes(branch.roundEnded ? `If played · ${branch.gameEnded ? 'Final' : 'Round-end'} score ${branch.scoreAfter} from ${branch.scoreBefore}` : 'If played and scored now'), text);
+  const scores = await card.locator('dl').evaluate(list =>
+    Object.fromEntries([...list.querySelectorAll('dt')].map(dt => [dt.textContent.trim(), dt.nextElementSibling.textContent.trim()])));
+  assert.equal(scores['Current score'], String(branch.scoreBefore));
+  const horizon = branch.roundEnded ? (branch.gameEnded ? 'Final score' : 'Round-end score') : 'If scored now';
+  assert.equal(scores[horizon], String(branch.roundEnded ? branch.scoreAfter : branch.scoreBefore + points.wall - points.penalty));
 }
 
 async function checkReply(card, reply) {
@@ -284,6 +330,21 @@ async function checkNewRoundUndo(page, path) {
   const restored = await json(await undone);
   await page.locator(`[data-game-revision="${restored.game.revision}"]`).waitFor();
   await checkRestored(opening, restored.game, page, path);
+  const next = restored.game;
+  const beforePreview = await snapshot(page, path);
+  const lineMoves = next.legalMoves.filter(move => move.row > 0);
+  // Prefer a pair from line four for the same kind of example shown in the
+  // player report. All positions, tile counts and scores come from this game.
+  const count = m => (m.source ? next.factories[m.source - 1] : next.center).filter(t => t === m.color).length;
+  const roomy = lineMoves.filter(m => m.row - next.players[0].lines[m.row - 1].count >= 2 && count(m) >= 2);
+  const guess = roomy.find(m => m.row === 4 && m.color === 'black') ??
+    roomy.find(m => m.row === 4) ?? roomy[0] ?? lineMoves[0];
+  await openCoach(page);
+  await selectPrediction(page, guess);
+  const advice = await reveal(page, next, guess);
+  await previewScreens(page, advice);
+  await closeCoach(page, 'Escape');
+  assert.deepEqual(await snapshot(page, path), beforePreview, 'inspecting branches changed the room or history');
   console.log('Undo stopped at scoring and restored the first human draft and bot reply from round ' + game.round + '.');
 }
 
@@ -467,6 +528,7 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   const restored = await undoDuringReveal(page, after.game);
   assert(restored.revision > after.game.revision);
   assert.equal(await report(page).count(), 0, 'old report survived undo');
+  assert.equal(await page.locator('[data-coach-board-preview]').count(), 0, 'a delayed response restored the previous board preview');
   assert.equal(await botResult(page).count(), 0, 'old opponent pick survived undo');
   await checkRestored(initial, restored, page, path);
   await openCoach(page);

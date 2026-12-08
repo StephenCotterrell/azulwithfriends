@@ -1,9 +1,9 @@
 import { useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { APIError, type Move } from "./api";
-import { CoachSession, requestCoaching } from "./privateCoach";
+import { CoachSession, requestCoaching, sameMove } from "./privateCoach";
 
-type Reveal = { roomId: string; matchId: string; revision: number; prediction?: Move; chatToken: string };
-type Answer = { matchId: string; revision: number; statements: string[] };
+type Reveal = { roomId: string; matchId: string; revision: number; prediction?: Move; choice: Move; chatToken: string };
+type Answer = { matchId: string; revision: number; choice: Move; statements: string[] };
 type QuestionState = { kind: "idle" | "sending" } | { kind: "answered"; question: string; statements: string[] } |
   { kind: "error"; message: string };
 
@@ -17,7 +17,7 @@ function questionError(error: unknown) {
   return "Questions are unavailable right now. You can still use the move comparison.";
 }
 
-function QuestionForm({ roomId, matchId, revision, prediction, chatToken }: Reveal) {
+function QuestionForm({ roomId, matchId, revision, prediction, choice, chatToken }: Reveal) {
   const getToken = useContext(CoachSession);
   const [draft, setDraft] = useState("");
   const [state, setState] = useState<QuestionState>({ kind: "idle" });
@@ -35,10 +35,11 @@ function QuestionForm({ roomId, matchId, revision, prediction, chatToken }: Reve
     setState({ kind: "sending" });
     try {
       const answer = await requestCoaching<Answer>(getToken, roomId, {
-        action: "coach/questions", body: { matchId, revision, prediction, chatToken, question },
+        action: "coach/questions", body: { matchId, revision, prediction, choice, chatToken, question },
       }, controller.signal);
       if (controller.signal.aborted) return;
-      if (answer.matchId !== matchId || answer.revision !== revision || !Array.isArray(answer.statements) ||
+      if (answer.matchId !== matchId || answer.revision !== revision || !answer.choice || !sameMove(answer.choice, choice) ||
+        !Array.isArray(answer.statements) ||
         !answer.statements.every(statement => typeof statement === "string" && statement.trim())) {
         throw new Error("Unexpected answer");
       }

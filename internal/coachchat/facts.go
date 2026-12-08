@@ -32,24 +32,27 @@ type Selection struct {
 var errEvidence = errors.New("invalid revealed coaching evidence")
 var errSelection = errors.New("invalid coaching fact selection")
 
-// BuildFacts accepts only results of the public-board coach. It needs no
-// player, room identifier, full board, conversation history, or private supply.
-func BuildFacts(advice game.TurnAdvice) ([]Fact, error) {
+// BuildFacts groups evidence by the exact move offered in the preview. Each
+// group can be sent independently, without a room ID, board or private supply.
+func BuildFacts(advice game.TurnAdvice) (map[game.Move][]Fact, error) {
 	if advice.Round < 1 || len(advice.Alternatives) > 2 {
 		return nil, errEvidence
 	}
-	facts := []Fact{{"method", fmt.Sprintf("In round %d the Competitive coach considers your draft and up to one possible reply from the visible tiles. Beginner may choose a different reply.", advice.Round)}}
-	moves := make([]game.Move, 0, 3)
+	method := Fact{"method", fmt.Sprintf("In round %d the Competitive coach considers your draft and up to one possible reply from the visible tiles. Beginner may choose a different reply.", advice.Round)}
+	byMove := make(map[game.Move][]Fact, 3)
 	add := func(id, label string, branch game.DraftBranch, reply *game.CoachReply) error {
-		if len(moves) == 3 || slices.Contains(moves, branch.Move) || !validDraft(branch.Move, branch.Taken, branch.Placed) ||
+		if len(byMove) == 3 || byMove[branch.Move] != nil || !validDraft(branch.Move, branch.Taken, branch.Placed) ||
 			branch.ToFloor < 0 || branch.ToFloor > 7 || branch.Discarded != branch.Taken-branch.Placed-branch.ToFloor || branch.Discarded < 0 ||
 			!consistentScores(branch) || branch.ScoreBefore != advice.Pick.ScoreBefore || branch.RoundEnded != advice.Pick.RoundEnded ||
 			branch.MarkerToFloor && !branch.TookMarker || branch.TookMarker && branch.Move.Source != 0 {
 			return errEvidence
 		}
-		moves = append(moves, branch.Move)
-		facts = append(facts, Fact{id + ".move", moveFact(label, branch)}, Fact{id + ".score", scoreFact(label, branch)},
-			Fact{id + ".bonus", bonusFact(label, branch)})
+		facts := []Fact{
+			method,
+			{id + ".move", moveFact(label, branch)},
+			{id + ".score", scoreFact(label, branch)},
+			{id + ".bonus", bonusFact(label, branch)},
+		}
 		if reply != nil {
 			if branch.RoundEnded || !validDraft(reply.Move, reply.Taken, reply.Placed) {
 				return errEvidence
@@ -64,25 +67,26 @@ func BuildFacts(advice game.TurnAdvice) ([]Fact, error) {
 			}
 			facts = append(facts, Fact{id + ".reply", text})
 		}
+		byMove[branch.Move] = facts
 		return nil
 	}
 
-	if err := add("pick", "The coach’s pick", advice.Pick, advice.ReplyToPick); err != nil {
+	pick := advice.Pick
+	if err := add("pick", "The coach’s pick", pick, advice.ReplyToPick); err != nil {
 		return nil, err
 	}
-	baseline, baselineLabel := advice.Pick, "the coach’s pick"
 	if p := advice.Prediction; p != nil {
-		if p.Move == advice.Pick.Move {
-			if *p != advice.Pick || advice.ReplyToPrediction != nil {
+		if p.Move == pick.Move {
+			if *p != pick || advice.ReplyToPrediction != nil {
 				return nil, errEvidence
 			}
-			facts = append(facts, Fact{"prediction.match", "Your prediction matches the coach’s pick exactly."})
+			byMove[pick.Move] = append(byMove[pick.Move], Fact{"prediction.match", "Your prediction matches the coach’s pick exactly."})
 		} else {
 			if err := add("prediction", "Your prediction", *p, advice.ReplyToPrediction); err != nil {
 				return nil, err
 			}
-			facts = append(facts, Fact{"prediction.compare", comparison("Your prediction", *p, baselineLabel, baseline)})
-			baseline, baselineLabel = *p, "your prediction"
+			byMove[p.Move] = append(byMove[p.Move], Fact{"prediction.compare", comparison("Your prediction", *p, "the coach’s pick", pick)})
+			byMove[pick.Move] = append(byMove[pick.Move], Fact{"pick.compare", comparison("The coach’s pick", pick, "your prediction", *p)})
 		}
 	} else if advice.ReplyToPrediction != nil {
 		return nil, errEvidence
@@ -92,18 +96,20 @@ func BuildFacts(advice game.TurnAdvice) ([]Fact, error) {
 		if err := add(id, label, b, nil); err != nil {
 			return nil, err
 		}
-		facts = append(facts, Fact{id + ".compare", comparison(label, b, baselineLabel, baseline)})
+		byMove[b.Move] = append(byMove[b.Move], Fact{id + ".compare", comparison(label, b, "the coach’s pick", pick)})
 	}
-	for _, f := range facts {
-		if len(f.Text) > MaxFactBytes {
+	for _, facts := range byMove {
+		for _, f := range facts {
+			if len(f.Text) > MaxFactBytes {
+				return nil, errEvidence
+			}
+		}
+		encoded, err := json.Marshal(facts)
+		if err != nil || len(facts) > MaxFacts || len(encoded) > MaxFactsJSONBytes {
 			return nil, errEvidence
 		}
 	}
-	encoded, err := json.Marshal(facts)
-	if err != nil || len(facts) > MaxFacts || len(encoded) > MaxFactsJSONBytes {
-		return nil, errEvidence
-	}
-	return facts, nil
+	return byMove, nil
 }
 
 func validDraft(m game.Move, taken, placed int) bool {
@@ -183,7 +189,8 @@ func moveFact(label string, b game.DraftBranch) string {
 
 func scoreFact(label string, b game.DraftBranch) string {
 	if !b.RoundEnded {
-		return fmt.Sprintf("%s would leave your score at %d. If the round scored immediately, completed lines would earn %d wall points and the whole floor would cost %d.", label, b.ScoreBefore, b.IfScoredNow.Wall, b.IfScoredNow.Penalty)
+		total := b.ScoreBefore + b.IfScoredNow.Wall - b.IfScoredNow.Penalty
+		return fmt.Sprintf("%s would leave your score at %d. If the round scored immediately, completed lines would earn %d wall points and the whole floor would cost %d. Your score would then be %d.", label, b.ScoreBefore, b.IfScoredNow.Wall, b.IfScoredNow.Penalty, total)
 	}
 	end := "round"
 	if b.GameEnded {

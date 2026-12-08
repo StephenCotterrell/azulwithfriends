@@ -28,7 +28,7 @@ type browserFactProvider struct {
 
 func (p *browserFactProvider) Select(_ context.Context, question string, facts []coachchat.Fact) (coachchat.Selection, error) {
 	call := p.calls.Add(1)
-	expected := []string{"how many points would i score", "what could the bot take next"}
+	expected := []string{"how many points would i score", "what could the bot take next", "why this line"}
 	if call > int32(len(expected)) || question != expected[call-1] {
 		p.t.Error("provider received an unexpected call or unnormalized question")
 	}
@@ -44,7 +44,17 @@ func (p *browserFactProvider) Select(_ context.Context, question string, facts [
 	if regexp.MustCompile(`(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}`).Match(wire) {
 		p.t.Error("provider received an identifier in game facts")
 	}
+	if call == 1 || call == 2 {
+		for _, fact := range facts {
+			if fact.ID != "method" && !strings.HasPrefix(fact.ID, "alternative1.") {
+				p.t.Error("provider received evidence for a different selected branch")
+			}
+		}
+	}
 	if call == 1 {
+		return coachchat.Selection{FactIDs: []string{"alternative1.score"}}, nil
+	}
+	if call == 3 {
 		return coachchat.Selection{FactIDs: []string{"pick.score"}}, nil
 	}
 	return coachchat.Selection{FactIDs: []string{}}, nil
@@ -87,9 +97,9 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Leave two requests so the actual hard-cap response is reachable
+			// Leave three requests so the actual hard-cap response is reachable
 			// through a short browser scenario.
-			for range coachchat.MaxBudgetRequests - 2 {
+			for range coachchat.MaxBudgetRequests - 3 {
 				reservation, err := budget.Reserve()
 				if err != nil {
 					t.Fatal(err)
@@ -120,7 +130,8 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", filepath.Join("..", "..", "qa", "render", "labs.mjs"))
-	for _, name := range []string{"PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME", "PLAYWRIGHT_BROWSERS_PATH", "CHROMIUM_EXECUTABLE", "AZUL_COACH_SCREENSHOTS"} {
+	for _, name := range []string{"PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME", "PLAYWRIGHT_BROWSERS_PATH", "CHROMIUM_EXECUTABLE",
+		"AZUL_LABS_WEBKIT_PREVIEW", "AZUL_COACH_PREVIEW_SCREENSHOTS", "AZUL_COACH_SCREENSHOTS"} {
 		if value, ok := os.LookupEnv(name); ok {
 			cmd.Env = append(cmd.Env, name+"="+value)
 		}
@@ -140,8 +151,8 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Labs browser check: %v\n%s", err, output)
 	}
-	if n := provider.calls.Load(); n != 2 {
-		t.Fatalf("explicit browser submissions dispatched %d provider calls, want 2", n)
+	if n := provider.calls.Load(); n != 3 {
+		t.Fatalf("explicit browser submissions dispatched %d provider calls, want 3", n)
 	}
 	t.Logf("%s", output)
 }

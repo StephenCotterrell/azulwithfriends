@@ -156,6 +156,7 @@ export type Board = {
   floor: Tile[];
   bonus: { rows: number; columns: number; colors: number };
 };
+export type DraftPreview = Pick<Board, "lines" | "wall" | "floor"> & { move: Move };
 export type RoundScore = { wall: number; penalty: number };
 export type DraftBranch = {
   move: Move; taken: number; placed: number; toFloor: number; discarded: number;

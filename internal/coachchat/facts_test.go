@@ -33,11 +33,15 @@ func evidence(t *testing.T, table game.Table, move *game.Move) (game.TurnAdvice,
 	if err != nil {
 		t.Fatal(err)
 	}
-	facts, err := BuildFacts(advice)
+	byMove, err := BuildFacts(advice)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return advice, facts
+	choice := advice.Pick.Move
+	if move != nil {
+		choice = *move
+	}
+	return advice, byMove[choice]
 }
 
 func checkText(t *testing.T, facts []Fact, id string, parts ...string) {
@@ -57,7 +61,7 @@ func TestFactsDistinguishScoreHorizons(t *testing.T) {
 	for _, tc := range []struct {
 		fixture, score, wall, floor, bonus string
 	}{
-		{"earlier-turn", "leave your score at 0. If the round scored immediately", "3 wall points", "whole floor would cost 1", "no endgame bonus"},
+		{"earlier-turn", "leave your score at 0. If the round scored immediately", "3 wall points", "whole floor would cost 1. Your score would then be 2.", "no endgame bonus"},
 		{"round-end", "end the round and take your score from 9 to 21", "14 wall points", "total floor deduction of 2", "no endgame bonus"},
 		{"final-scoring", "end the game and take your score from 26 to 65", "28 wall points", "total floor deduction of 0", "4 endgame bonus points for rows, 7 for columns and 0 for color sets"},
 	} {
@@ -79,7 +83,6 @@ func TestFactsDistinguishScoreHorizons(t *testing.T) {
 				checkText(t, facts, id+".reply", "one possible bot reply", "from")
 				checkText(t, facts, id+".move", "yellow tile from the center", "first-player marker takes a floor space")
 			}
-			checkText(t, facts, "alternative1.compare", "floor would cost")
 		})
 	}
 	table, move := decision(t, "final-scoring")
@@ -89,8 +92,50 @@ func TestFactsDistinguishScoreHorizons(t *testing.T) {
 	if move == advice.Pick.Move {
 		id = "pick"
 	}
-	checkText(t, facts, id+".score", "leave your score at 26", "If the round scored immediately")
+	checkText(t, facts, id+".score", "leave your score at 26", "If the round scored immediately", "Your score would then be 54.")
 	checkText(t, facts, id+".bonus", "no endgame bonus yet", "4 row, 7 column and 0 color-set", "if the game ended there")
+}
+
+func TestChoiceFactsMirrorThePreviewComparison(t *testing.T) {
+	branch := func(row, wall, penalty int) game.DraftBranch {
+		return game.DraftBranch{
+			Move: game.Move{Source: 1, Color: "blue", Row: row}, Taken: 1, Placed: 1,
+			ScoreBefore: 8, ScoreAfter: 8, IfScoredNow: game.RoundPoints{Wall: wall, Penalty: penalty},
+		}
+	}
+	pick, pred, alt := branch(1, 6, 1), branch(2, 1, 3), branch(3, 4, 0)
+	advice := game.TurnAdvice{Round: 2, Pick: pick, Prediction: &pred, Alternatives: []game.DraftBranch{alt}}
+	choices, err := BuildFacts(advice)
+	if err != nil || len(choices) != 3 {
+		t.Fatal("expected three distinct offered choices", err)
+	}
+	for _, tc := range []struct {
+		move                            game.Move
+		id, change, baseline, unrelated string
+	}{
+		{pick.Move, "pick", "+5", "-2 for your prediction", "prediction.score"},
+		{pred.Move, "prediction", "-2", "+5 for the coach’s pick", "pick.score"},
+		{alt.Move, "alternative1", "+4", "+5 for the coach’s pick", "prediction.score"},
+	} {
+		facts := choices[tc.move]
+		checkText(t, facts, tc.id+".compare", "by "+tc.change, "compared with "+tc.baseline)
+		if _, err := RenderAnswer(facts, Selection{[]string{tc.id + ".score", tc.unrelated}}); err == nil {
+			t.Fatalf("accepted unrelated score %q for %v", tc.unrelated, tc.move)
+		}
+	}
+	advice.Prediction = &pick
+	choices, err = BuildFacts(advice)
+	if err != nil || len(choices) != 2 {
+		t.Fatal("matching prediction must share the pick’s evidence", err)
+	}
+	checkText(t, choices[pick.Move], "prediction.match", "matches the coach")
+	checkText(t, choices[alt.Move], "alternative1.compare", "compared with +5 for the coach’s pick")
+	if _, err := RenderAnswer(choices[pick.Move], Selection{[]string{"pick.compare"}}); err == nil {
+		t.Fatal("matching picks should not produce a second, artificial comparison")
+	}
+	if _, err := RenderAnswer(choices[alt.Move], Selection{[]string{"prediction.match"}}); err == nil {
+		t.Fatal("pick-only match statement was available for an alternative")
+	}
 }
 
 func TestCanonicalAnswerSelection(t *testing.T) {

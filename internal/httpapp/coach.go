@@ -25,26 +25,35 @@ func (t coachTurn) valid(w http.ResponseWriter) bool {
 
 type coachRequest struct {
 	coachTurn
-	Prediction *struct {
-		Source *int   `json:"source"`
-		Color  string `json:"color"`
-		Row    *int   `json:"row"`
-	} `json:"prediction"`
+	Prediction *coachMoveInput `json:"prediction"`
+}
+
+type coachMoveInput struct {
+	Source *int   `json:"source"`
+	Color  string `json:"color"`
+	Row    *int   `json:"row"`
+}
+
+func (m *coachMoveInput) value() (game.Move, bool) {
+	if m == nil || m.Source == nil || m.Color == "" || m.Row == nil {
+		return game.Move{}, false
+	}
+	return game.Move{Source: *m.Source, Color: m.Color, Row: *m.Row}, true
 }
 
 func (c coachRequest) move(w http.ResponseWriter) (*game.Move, bool) {
 	if !c.valid(w) {
 		return nil, false
 	}
-	p := c.Prediction
-	if p == nil {
+	if c.Prediction == nil {
 		return nil, true
 	}
-	if p.Source == nil || p.Color == "" || p.Row == nil {
+	move, ok := c.Prediction.value()
+	if !ok {
 		problem(w, http.StatusBadRequest, "A prediction needs a source, color and destination row.")
 		return nil, false
 	}
-	return &game.Move{Source: *p.Source, Color: p.Color, Row: *p.Row}, true
+	return &move, true
 }
 
 func (a *app) liveCoach(w http.ResponseWriter, r *http.Request) {
