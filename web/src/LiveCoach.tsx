@@ -104,7 +104,7 @@ function Practice({ roomId, matchId, game, selected }: CoachProps) {
 
   const advice = result.status === "ready" ? result.value : undefined;
   return <div className="live-coach-body">
-    <div id={comparisonId}>{advice && <LiveCoachComparison advice={advice} palette={colorsForVariant(game.variant)} />}</div>
+    <div id={comparisonId}>{advice && <LiveCoachComparison key={advice.chatToken} advice={advice} roomId={roomId} palette={colorsForVariant(game.variant)} />}</div>
     {!advice && <>
       <p className="live-coach-intro">Predict a draft, or skip the prediction to see the coach’s choice. Your tiles stay where they are.</p>
       <div className="live-coach-fields">

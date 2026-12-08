@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Color, DraftBranch, DraftPreview, Move } from "./api";
 import { CoachBoardPreview } from "./CoachBoardPreview";
+import { MoveQuestions } from "./MoveQuestions";
 import { sameMove } from "./privateCoach";
 import { sourceName } from "./TableBoard";
 
@@ -8,7 +9,7 @@ type Reply = { move: Move; taken: number; placed: number; completedLine: boolean
 export type Advice = {
   matchId: string; revision: number; round: number; pick: DraftBranch;
   prediction?: DraftBranch; alternatives: DraftBranch[]; replyToPick?: Reply; replyToPrediction?: Reply;
-  previews?: DraftPreview[];
+  previews?: DraftPreview[]; chatToken?: string;
 };
 
 type Choice = { kind: "pick" | "prediction" | "alternative"; label: string; branch: DraftBranch; reply?: Reply };
@@ -43,7 +44,7 @@ function PossibleReply({ reply }: { reply: Reply }) {
     {move.row > 0 && reply.placed < reply.taken && ` · ${reply.placed} placed, ${reply.taken - reply.placed} extra`}{reply.completedLine && " · line filled"}</p>;
 }
 
-export function LiveCoachComparison({ advice, palette }: { advice: Advice; palette: readonly Color[] }) {
+export function LiveCoachComparison({ advice, palette, roomId }: { advice: Advice; palette: readonly Color[]; roomId: string }) {
   const { pick, prediction } = advice;
   const choices: Choice[] = [{ kind: "pick", label: "Coach’s pick", branch: pick, reply: advice.replyToPick }];
   const matched = prediction && sameMove(prediction.move, pick.move);
@@ -87,6 +88,9 @@ export function LiveCoachComparison({ advice, palette }: { advice: Advice; palet
         <p>Board preview unavailable. {branch.placed} placed · {branch.toFloor} to floor · {branch.discarded} discarded.</p>}
       <DraftScore branch={branch} comparedWith={comparedWith} />
       {choice.reply && <PossibleReply reply={choice.reply} />}
+      {typeof advice.chatToken === "string" && advice.chatToken.trim() && <MoveQuestions
+        key={`${move.source}:${move.color}:${move.row}`} choice={move} prediction={prediction?.move}
+        roomId={roomId} matchId={advice.matchId} revision={advice.revision} chatToken={advice.chatToken} />}
     </article>
     {matched && <p className="coach-match">Your prediction matches the coach’s pick.</p>}
     {choices.length === 1 && <p className="coach-match">This is the only legal move.</p>}

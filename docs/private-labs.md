@@ -51,6 +51,45 @@ The production pilot has its own switch and ships disabled. The local developmen
 
 To turn the pilot off, unset `AZUL_PRIVATE_COACH_ENABLED` or set it to `false`, restart the application instances, and recheck the disabled config and 404 on the private API.
 
+## Ask about a revealed move
+
+Questions are a separate, default-off feature. In an eligible practice game, reveal the coach’s pick and use **Preview move** to choose the pick, your prediction or an alternative. Read the miniature board and score, then open **Ask about this move** to ask a question such as “How many points would I score?” Switching previews clears the question and its answer. You can ask about another preview from the same reveal. Advancing the game or letting the reveal expire requires a fresh reveal.
+
+Before dispatch, Go checks the invited account, guest seat, match, revision and that the selected move was offered in that reveal. Submitting sends OpenAI the normalized question and engine facts for the selected preview. The server accepts up to 320 characters of game vocabulary and rejects unrecognized words before reserving an attempt. The input omits account and room identifiers, hidden tiles, the full board and earlier questions. Facts occupy at most 4 KiB. The complete provider request is limited to 8 KiB, the output to 128 tokens and the provider timeout to 10 seconds. The request uses the default service tier with `store: false` and makes one attempt.
+
+The model selects up to three fact IDs. Go validates them and displays the original engine statements, including whether scoring is immediate or hypothetical. An empty selection tells the player that the visible comparison cannot answer the question. Invalid output, a provider outage or an exhausted budget leaves the comparison available.
+
+### Before enabling paid requests
+
+1. Verify the intended API organization and dedicated coaching project. If using a ChatGPT subscription benefit, check eligibility, the linked API organization, the posted credit grant, remaining balance and expiry. Purchased credits can fund requests after promotional credits run out. [API credits for ChatGPT subscribers](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
+2. Agree on an acceptable dollar amount and check the pinned model’s current rates. In **Project Settings → Limits → Spend → Edit spend limit**, select **Enforce a hard limit** and save. Review the organization limit and set a limit on the dedicated key as well. Alerts allow requests to continue. Even an enforced limit can overshoot while usage propagates. [OpenAI spend limits](https://developers.openai.com/api/docs/guides/spend-limits) · [GPT-5.4 mini pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+3. Check the organization’s purchased balance, payment settings and auto-recharge state. Leave auto-recharge off for a fixed-credit pilot. A recharge limit governs automatic purchases. Prepaid enforcement can lag and leave a negative balance. Keep questions disabled until the owner accepts these settings. [Prepaid API billing](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing)
+
+### Prepare the server
+
+Questions require enabled private Labs with exactly one invited account. Set these **Go server runtime** variables only after the preflight. Keep the credential in a sealed service secret.
+
+| Setting | Value |
+| --- | --- |
+| `AZUL_COACH_QUESTIONS_ENABLED` | Unset or `false` to keep questions off. Only the exact value `true` enables setup. |
+| `OPENAI_API_KEY` | Dedicated restricted project key with permission for Responses. Keep it out of Vite variables, browser code, source control and logs. |
+| `AZUL_COACH_QUESTIONS_MODEL` | `gpt-5.4-mini-2026-03-17` is the only accepted model. |
+| `AZUL_COACH_QUESTIONS_BUDGET_FILE` | Absolute path to one existing private budget file on persistent storage. |
+
+The single invited user and all running instances share **10 lifetime attempts, one in flight**. Use a trusted directory on a volume shared across releases with working file locks and `fsync`. A single replica can use its persistent volume. Multiple replicas must lock the same file. If that guarantee is unavailable, leave questions off. Each instance remembers its eight most recent reveals for 15 minutes. Use a single instance or route the owner’s requests to the same instance. After an instance restarts, reveal the move again.
+
+An operator can initialize the budget once, as the service user, in an existing private directory on that volume. This example refuses to overwrite an existing regular file and creates the required mode `0600`. Substitute the mounted path.
+
+```sh
+(
+  umask 077
+  set -C
+  printf 'azul-coach-budget-v1\n' > /mounted/private/coach-questions.budget
+)
+```
+
+The app appends and syncs a reservation before dispatch. A dispatched question counts even if the provider rejects it or the player switches previews before the answer arrives. A crash, timeout or uncertain transport outcome leaves the last reservation outstanding and blocks more questions. Keep the ledger intact, disable questions and reconcile that attempt against provider usage before considering recovery. Reuse this same file across restarts and deployments. Recreating it in a startup script, restoring an old copy or baking a fresh copy into each image would reset the cap. To disable questions, unset their flag or set it to `false` and restart.
+
 ## Run the offline browser check
 
 Build the frontend and set `TEST_DATABASE_URL` to a disposable local PostgreSQL database, as under [Verify a change](../README.md#verify-a-change). Install Chromium for Playwright or set `CHROMIUM_EXECUTABLE` to an existing Chromium binary.
@@ -60,4 +99,4 @@ npm --prefix qa/render ci
 AZUL_LABS_BROWSER_TEST=1 go test -v ./internal/httpapp -run '^TestPrivateLabsInBrowser$' -count=1
 ```
 
-The check starts two local servers, generates a temporary test signing key and blocks off-origin browser requests. It plays a guest turn, checks admitted and denied sessions, reveals and compares live moves, plays and undoes a draft, and reviews a finished game in two narrow viewports. The test supplies the Clerk browser session. The production React adapter, Go authorization and PostgreSQL are real. Use the account walkthrough above to check a hosted Clerk sign-in.
+The check starts loopback servers with Labs disabled, with deterministic coaching, and with questions enabled. It generates test Clerk sessions, blocks off-origin browser traffic and uses an in-process fake model with a temporary budget. No API key is needed. The browser plays a guest turn, compares live moves, undoes a draft, and reviews a finished game in two narrow viewports. At 375 px it asks about an alternative by keyboard and checks the answer against that preview. It switches choices and advances the game while answers are delayed, then checks that Undo and budget exhaustion leave the miniature board usable. To include the iPhone touch check, install Playwright WebKit and set `AZUL_LABS_WEBKIT_PREVIEW=1`. Use the account walkthrough above to check a hosted Clerk sign-in.

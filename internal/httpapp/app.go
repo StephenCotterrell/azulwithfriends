@@ -26,6 +26,7 @@ import (
 const sessionLifetime = 30 * 24 * time.Hour
 
 type app struct {
+	labs          *Labs
 	push          *turnpush.Service
 	clockChanges  chan<- struct{}
 	db            *pgxpool.Pool
@@ -54,7 +55,7 @@ func WithWorkersAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push 
 }
 
 func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs) http.Handler {
-	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk}
+	a := &app{labs: labs, db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}

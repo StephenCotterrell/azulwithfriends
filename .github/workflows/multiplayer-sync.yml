@@ -6,6 +6,8 @@ on:
       - web/src/RoomPage.tsx
       - web/src/GameTable.tsx
       - web/src/LiveCoach.tsx
+      - web/src/MoveQuestions.tsx
+      - web/src/privateCoach.ts
       - web/src/LiveCoachComparison.tsx
       - web/src/CoachBoardPreview.tsx
       - web/src/coach-board-preview.css
@@ -24,11 +26,13 @@ on:
       - web/src/EntrySheet.tsx
       - web/src/HumanRematch.tsx
       - internal/httpapp/**
+      - internal/coachchat/**
       - internal/game/coach_live.go
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
       - qa/render/labs.mjs
       - qa/render/live-coach.mjs
+      - qa/render/coach-questions.mjs
       - qa/render/coach-board-preview.mjs
       - qa/render/replay-coach.mjs
       - qa/render/draft-frames.mjs

@@ -49,6 +49,20 @@
 .live-bot-result p + p { margin-top: .35rem; font-weight: 650; }
 .live-coach-status { display: block; margin-top: .55rem; margin-bottom: 0; }
 .live-coach .coach-match { margin-top: .55rem; font-weight: 650; }
+.move-questions { margin-top: .6rem; border-top: 1px solid var(--border); }
+.move-questions > button, .move-question-form button { min-height: 44px; }
+.move-question-form { display: grid; gap: .4rem; font-size: .9rem; line-height: 1.45; }
+.move-question-form p { margin: 0; }
+.move-question-form label { font-weight: 650; }
+.move-question-form textarea {
+  box-sizing: border-box; width: 100%; resize: vertical; min-height: 44px;
+  padding: .4rem .5rem; font: inherit; font-size: 1rem; color: var(--text);
+  background: var(--control); border: 1px solid var(--border-control); border-radius: .4rem;
+}
+.move-question-form button { justify-self: start; }
+.move-question-form button[aria-disabled="true"] { opacity: .65; cursor: default; }
+.move-question-answer { margin-block: .35rem; padding-inline-start: .6rem; border-inline-start: 3px solid var(--border-selected); }
+.move-question-answer p + p { margin-top: .35rem; }
 @media (min-width: 540px) and (orientation: landscape) {
   .live-coach-sheet {
     inset: .6rem .6rem auto auto; margin: 0; width: min(46vw, 27rem);

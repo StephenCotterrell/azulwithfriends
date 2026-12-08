@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { chromium, devices, webkit } from 'playwright';
 import { checkIPhonePreview, checkLiveCoach } from './live-coach.mjs';
+import { checkCoachQuestions } from './coach-questions.mjs';
 import { checkReplayCoach } from './replay-coach.mjs';
 import { readInviteLink } from './invite-link.mjs';
 
@@ -273,10 +274,12 @@ async function assertIneligibleRoom(page) {
 
 async function assertNoCoaching(page) {
   assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move], [data-coach-board-preview]').count(), 0);
+  assert.equal(await page.getByRole('button', {name: 'Ask about this move'}).count(), 0);
 }
 
 async function startCoachingGame(page, {touch = false} = {}) {
   await page.goto('/labs');
+  const origin = new URL(page.url()).origin;
   await page.getByRole('heading', {name: 'Private Labs', exact: true}).waitFor();
   const created = page.waitForResponse(r => r.url().endsWith('/api/solo-games') && r.request().method() === 'POST');
   const start = page.getByRole('button', {name: 'Start coaching game', exact: true});
@@ -292,7 +295,7 @@ async function startCoachingGame(page, {touch = false} = {}) {
   const room = await saved.json();
   assert.equal(room.id, id);
   assert.equal(room.yourSeat, 1);
-  await page.waitForURL(url => url.origin === enabled && url.pathname === '/room/' + room.slug && url.searchParams.get('coach') === '1');
+  await page.waitForURL(url => url.origin === origin && url.pathname === '/room/' + room.slug && url.searchParams.get('coach') === '1');
   await page.locator('.game-table[data-turn="1"]').waitFor();
   return room;
 }
@@ -431,6 +434,15 @@ try {
     const allowed = await readFixtureToken(process.env.AZUL_LABS_ALLOWED_TOKEN_FILE, enabled);
     const denied = await readFixtureToken(process.env.AZUL_LABS_DENIED_TOKEN_FILE, enabled);
     assert.notEqual(allowed.claims.sub, denied.claims.sub);
+    if (process.env.AZUL_LABS_TEST_QUESTIONS_ORIGIN) {
+      const origin = localOrigin(process.env.AZUL_LABS_TEST_QUESTIONS_ORIGIN);
+      assert(origin !== enabled && origin !== disabled, 'questions require their own local fixture origin');
+      const identity = await readFixtureToken(process.env.AZUL_LABS_QUESTIONS_TOKEN_FILE, origin);
+      await withPage(browser, origin, async (page, context) => {
+        await context.addInitScript(offlineBrowserClient, {origin, identity});
+        await checkCoachQuestions(page, startCoachingGame, identity.token);
+      });
+    }
     if (process.env.AZUL_LABS_WEBKIT_PREVIEW === '1') {
       const safari = await webkit.launch();
       try {

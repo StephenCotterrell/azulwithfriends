@@ -48,6 +48,13 @@ func GetBotPick(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	return BotPick{MatchID: matchID, Revision: revision, Difficulty: game.BotBeginner, Move: move}, nil
 }
 
+// CheckCoachTurn rechecks the same private-seat and human-turn boundary used
+// by the deterministic coach, including after an asynchronous answer.
+func CheckCoachTurn(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, revision int) error {
+	_, err := readCoachPosition(ctx, pool, key, sessionHash, matchID, revision)
+	return err
+}
+
 // Read the participant, opponent, position and revision in one statement.
 // Only public board fields cross the database boundary. A pre-variant game
 // inherits its room's size, just as it does when reading durable game state.
