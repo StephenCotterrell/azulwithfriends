@@ -102,8 +102,9 @@ function PrivateTip(props: Props) {
 
 export function FinalScoreTip(props: Props) {
   const { history, yourSeat } = props;
+  if (yourSeat !== 1 || !history.complete || !Array.isArray(history.events) || !history.events.length) return null;
   const last = history.events.at(-1);
-  if (yourSeat !== 1 || !history.complete || history.events[0]?.kind !== "opening" || last?.kind !== "final" ||
-    !last.table.finished || last.table.timedOutSeat || (last.table.variant ?? 5) !== 5 || !existingSession()) return null;
+  if (history.events[0]?.kind !== "opening" || last?.kind !== "final" ||
+    !last.table?.finished || last.table.timedOutSeat || (last.table.variant ?? 5) !== 5 || !existingSession()) return null;
   return <PrivateTip key={`${history.matchId}:${history.revision}`} {...props} />;
 }

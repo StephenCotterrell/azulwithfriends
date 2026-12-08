@@ -40,6 +40,7 @@ on:
       - qa/render/coach-board-preview.mjs
       - qa/render/replay-coach.mjs
       - qa/render/final-score-tip.mjs
+      - qa/render/my-games-accounts.mjs
       - qa/render/draft-frames.mjs
       - qa/render/chess-clock.mjs
       - .github/workflows/multiplayer-sync.yml
@@ -88,6 +89,10 @@ jobs:
           AZUL_LABS_BROWSER_TEST: '1'
           AZUL_LABS_WEBKIT_PREVIEW: '1'
         run: TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v -run '^TestPrivateLabsInBrowser$' ./internal/httpapp
+      - name: Check saved results, legacy recordings and account ownership
+        env:
+          AZUL_MY_GAMES_ACCOUNT_BROWSER_TEST: '1'
+        run: TEST_DATABASE_URL="$DATABASE_URL" go test -count=1 -v -run '^TestMyGamesAccountsInBrowser$' ./internal/httpapp
       - name: Play a private Classic match in each browser
         shell: bash
         run: |
