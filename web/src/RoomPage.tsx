@@ -1,6 +1,5 @@
-import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { APIError, botPersonalities, botUndoModes, colorsForVariant, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type ExperimentalVariant, type Move, type RematchResponse, type Room } from "./api";
+import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { APIError, botPersonalities, botUndoModes, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type Move, type RematchResponse, type Room } from "./api";
 import { BotUndoPicker } from "./BotUndoPicker";
 import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { TurnAlerts } from "./TurnAlerts";
@@ -87,99 +86,83 @@ function CloseRoomDialog({ busy, error, onConfirm, onCancel }: {
   );
 }
 
-function InviteLink({ url, variant }: { url: string; variant?: ExperimentalVariant }) {
+function InviteLink({ url }: { url: string }) {
   const [notice, setNotice] = useState("");
+  const [manual, setManual] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const fieldId = useId();
+
+  useLayoutEffect(() => {
+    if (manual) input.current?.focus();
+  }, [manual]);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
       setNotice("Link copied.");
     } catch {
-      input.current?.focus();
-      input.current?.select();
+      if (input.current) {
+        input.current.focus();
+        input.current.select();
+      } else setManual(true);
       setNotice("Copy the selected link to share it.");
     }
   }
 
   return (
     <div className="invite">
-      <label className="field-label" htmlFor="invite-link">Invite link{variant && ` · ${variant} × ${variant}`}</label>
-      <input id="invite-link" type="text" value={url} ref={input} readOnly onFocus={event => event.target.select()} onBlur={() => setNotice("")} />
-      <div className="actions">
-        <button type="button" onClick={copy}>Copy invite link</button>
-        <span className="hint" role="status">{notice}</span>
-      </div>
+      <button type="button" onClick={copy}>Copy invite link</button>
+      {manual && <div className="invite-manual">
+        <label className="field-label" htmlFor={fieldId}>Invite link</label>
+        <input id={fieldId} type="text" value={url} ref={input} readOnly onFocus={event => event.currentTarget.select()} />
+      </div>}
+      <span className="hint" role="status">{notice}</span>
     </div>
   );
 }
 
-function CopyRoomName({ name, url }: { name: string; url: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  const fallback = useRef<HTMLDialogElement>(null);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      setCopied(false);
-      if (fallback.current && !fallback.current.open) fallback.current.showModal();
-      return;
-    }
-    setCopied(true);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(false), 2000);
-  }
-
+function ComputerDifficulty({ options, level, disabled, onChange }: {
+  options: readonly BotLevel[] | undefined; level: BotLevel; disabled: boolean; onChange: (level: BotLevel) => void;
+}) {
+  if (options) return options.length > 1
+    ? <ExperimentalBotPicker levels={options} value={level} disabled={disabled} onChange={onChange} />
+    : null;
   return <>
-    <button type="button" className="copy-room-name" onClick={copy}
-      title="Copy room link" aria-label={`Copy room link for ${name}`}>{name}</button>
-    <span className="sr-only" role="status">{copied ? "Room link copied." : ""}</span>
-    {createPortal(<>
-      {copied && <div className="room-copy-toast" aria-hidden="true">Copied!</div>}
-      <dialog className="close-room-dialog copy-room-dialog" ref={fallback} aria-label="Copy room link manually">
-        <label className="field-label">Copy this room link
-          <input readOnly value={url} autoFocus onFocus={event => event.currentTarget.select()} />
-        </label>
-        <button type="button" className="secondary" onClick={() => fallback.current?.close()}>Done</button>
-      </dialog>
-    </>, document.body)}
+    <label className="field-label" htmlFor="bot-level">Computer difficulty</label>
+    <select id="bot-level" value={level} disabled={disabled} aria-describedby="bot-description"
+      onChange={event => onChange(event.currentTarget.value as BotLevel)}>
+      {Object.entries(botPersonalities).map(([value, profile]) => <option key={value} value={value}>{profile.name}</option>)}
+    </select>
+    <p className="hint" id="bot-description">{botPersonalities[level].description}</p>
   </>;
 }
 
-function AddPlayer({ pending, onAdd }: { pending: RoomAction | null; onAdd: () => void }) {
-  const [type, setType] = useState("bot");
-  return <div className="seat-settings">
-    <label className="field-label" htmlFor="player-type">Player type</label>
-    <div className="add-player">
-      <select id="player-type" value={type} disabled={!!pending} onChange={event => setType(event.target.value)}>
-        <option value="bot">AI</option>
-        <option value="human">Friend</option>
-      </select>
-      {type === "bot"
-        ? <button type="button" disabled={!!pending} onClick={onAdd}>{pending?.name === "bot" ? "Adding…" : "Add bot"}</button>
-        : <a href="#invite-link">Get invite link</a>}
-    </div>
-  </div>;
-}
-
-function Seats({ room, pending, onBot, onStart, onRefresh }: {
-  room: Room; pending: RoomAction | null; onBot: (setup: BotSetup) => void; onStart: (undoMode?: BotUndoMode) => void; onRefresh: () => void;
+function Seats({ room, inviteLink, pending, onBot, onStart, onRefresh }: {
+  room: Room; inviteLink: string; pending: RoomAction | null; onBot: (setup: BotSetup) => void;
+  onStart: (undoMode?: BotUndoMode) => void; onRefresh: () => void;
 }) {
   const levels = isExperimentalVariant(room.variant) ? experimentalBotLevels(room.variant) : undefined;
   const experimental = levels !== undefined;
-  const [chosenLevel, setChosenLevel] = useState<BotLevel>("beginner");
+  const [chosenLevel, setChosenLevel] = useState<BotLevel>(experimental ? "beginner" : "noob");
   const [undoMode, setUndoMode] = useState<BotUndoMode>("off");
   const botGame = room.seats.some(seat => seat.isBot);
-  const addLevel = levels?.includes(chosenLevel) ? chosenLevel : "beginner";
+  const addLevel = !levels || levels.includes(chosenLevel) ? chosenLevel : "beginner";
+  const seatFocus = useRef<"start" | "add" | null>(null);
+  const addControl = useRef<HTMLElement>(null);
+  const startControl = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (pending || !seatFocus.current) return;
+    if (seatFocus.current === "start" && botGame) startControl.current?.focus();
+    if (seatFocus.current === "add" && !botGame) addControl.current?.focus();
+    seatFocus.current = null;
+  }, [botGame, pending]);
+
   return (
     <section className="seats" data-experimental={experimental || undefined} aria-labelledby="players-heading">
       <div className="seats-inner">
         <div className="roster-heading">
           <h2 id="players-heading">Players</h2>
-          <span className="roster-tiles" aria-hidden="true">{colorsForVariant(room.variant).map(color => <Ceramic key={color} color={color} />)}</span>
           <button className="text-button" onClick={onRefresh} type="button" aria-label="Refresh room">Refresh</button>
         </div>
         <ol aria-label="Players">
@@ -188,37 +171,40 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
             const own = number === room.yourSeat;
             const canEdit = room.yourSeat === 1 && number === 2 && !room.clockRules;
             const level = pending?.name === "bot" && pending.body.enabled ? pending.body.level : seat?.botLevel ?? "competitive";
+            const fixedDifficulty = levels?.length === 1;
+            const add = <button type="button" className="secondary add-computer" disabled={!!pending}
+              ref={fixedDifficulty ? node => { addControl.current = node; } : undefined}
+              onClick={() => {
+                seatFocus.current = "start";
+                onBot({ enabled: true, level: addLevel });
+              }}>{pending?.name === "bot" ? "Adding…" : fixedDifficulty ? "Add Beginner computer" : "Add computer"}</button>;
             return (
               <li key={number} className={seat ? "occupied-seat" : "open-seat"}>
                 <div className="seat-summary">
                   <span className="seat-number" aria-label={`Seat ${number}`}>{number}</span>
                   <span className="seat-name">{seat ? (canEdit && !experimental ? seat.displayName : seatName(seat)) : "Open seat"}</span>
                   {own && <span className="you">You</span>}
-                  {canEdit && seat?.isBot && <button type="button" className="text-button seat-action" disabled={!!pending} onClick={() => onBot({ enabled: false })}>
-                    {pending?.name === "bot" && !pending.body.enabled ? "Removing…" : "Remove bot"}
+                  {canEdit && seat?.isBot && <button type="button" className="text-button seat-action" disabled={!!pending} onClick={() => {
+                    seatFocus.current = "add";
+                    onBot({ enabled: false });
+                  }}>
+                    {pending?.name === "bot" && !pending.body.enabled ? "Removing…" : "Remove computer"}
                   </button>}
                 </div>
-                {canEdit && levels && (!seat || seat.isBot) && <div className="seat-settings">
-                  {levels.length > 1 && <ExperimentalBotPicker levels={levels} value={seat ? level : addLevel} disabled={!!pending}
-                    onChange={next => {
-                      setChosenLevel(next);
-                      if (seat) onBot({ enabled: true, level: next });
-                    }} />}
-                  {!seat && <button type="button" className="secondary" disabled={!!pending} onClick={() => onBot({ enabled: true, level: addLevel })}>
-                    Add {botPersonalities[addLevel].name} bot
-                  </button>}
+                {!seat && room.yourSeat === 1 && number === 2 && <div className="seat-settings"><InviteLink url={inviteLink} /></div>}
+                {canEdit && seat?.isBot && !fixedDifficulty && <div className="seat-settings">
+                  <ComputerDifficulty options={levels} level={level} disabled={!!pending} onChange={next => {
+                    setChosenLevel(next);
+                    onBot({ enabled: true, level: next });
+                  }} />
                 </div>}
-                {canEdit && !experimental && !seat && <AddPlayer pending={pending} onAdd={() => onBot({ enabled: true, level: "noob" })} />}
-                {canEdit && seat?.isBot && !experimental && (
-                  <div className="seat-settings">
-                    <label className="field-label" htmlFor="bot-level">Personality</label>
-                    <select id="bot-level" value={level} disabled={!!pending} aria-describedby="bot-description"
-                      onChange={event => onBot({ enabled: true, level: event.target.value as BotLevel })}>
-                      {Object.entries(botPersonalities).map(([value, profile]) => <option key={value} value={value}>{profile.name}</option>)}
-                    </select>
-                    <p className="hint" id="bot-description">{botPersonalities[level].description}</p>
-                  </div>
-                )}
+                {canEdit && !seat && <div className="seat-settings">
+                  {fixedDifficulty ? add : <details className="seat-computer">
+                    <summary ref={node => { addControl.current = node; }}>Add a computer</summary>
+                    <ComputerDifficulty options={levels} level={addLevel} disabled={!!pending} onChange={setChosenLevel} />
+                    {add}
+                  </details>}
+                </div>}
               </li>
             );
           })}
@@ -226,7 +212,7 @@ function Seats({ room, pending, onBot, onStart, onRefresh }: {
         {room.yourSeat === 1 && room.seats.length === 2 && (
           <div className="roster-start">
             {botGame && <BotUndoPicker value={undoMode} disabled={!!pending} onChange={setUndoMode} />}
-            <button type="button" onClick={() => onStart(botGame ? undoMode : undefined)} disabled={!!pending}>{pending?.name === "start" ? "Starting…" : experimental ? `Start ${room.variant} × ${room.variant} game` : "Start game"}</button>
+            <button type="button" ref={startControl} onClick={() => onStart(botGame ? undoMode : undefined)} disabled={!!pending}>{pending?.name === "start" ? "Starting…" : experimental ? `Start ${room.variant} × ${room.variant} game` : "Start game"}</button>
           </div>
         )}
       </div>
@@ -537,14 +523,14 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   const roomLink = room ? inviteURL(room.slug, variant) : "";
   const title = missing ? "Room not found" : room ? roomName(room.slug) : "Room for two";
   let status = "";
-  if (host && !full) status = room?.listed ? "Waiting for a second player." : room?.clockRules ? "Invite a friend to the open seat." : "Invite a friend or add a bot to the open seat.";
+  if (host && !full) status = "Waiting for a second player.";
   else if (host && bot) status = `${bot.displayName} is ready to play.`;
   else if (seated && !host) status = "Waiting for the host to start.";
   else if (!seated && full) status = "Both seats are taken.";
   else if (!seated && !embedded && !retryJoin) status = "Joining room…";
 
   if (privateCoaching && ((room && !isCoachingRoom(room)) || missing)) return <main className="room-page">
-    <h1>Private coaching</h1><p>{missing ? "Room not found." : "Coaching is available in your own unlisted Classic solo games."}</p>
+    <h1>Private coaching</h1><p>{missing ? "Room not found." : "Coaching is available in your own unlisted Classic solo games against Beginner."}</p>
     <a href={roomPath(room?.slug ?? id, variant)}>Play without coaching</a>
   </main>;
 
@@ -566,22 +552,26 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       </header>
       {menuOpen && room?.game && <TableActions trigger={more} busy={!!pending || checkingMove} hints={draftHints} onHints={setDraftHints} onDone={closeMenu}
         help={<PlayGuide variant={room.variant} />} settings={<div className="match-settings">
-          <p className="settings-room-title"><CopyRoomName key={room.slug} name={title} url={roomLink} /></p>
+          <p className="settings-room-title">{title}</p>
           {privateCoaching && <p><a href={roomPath(room.slug)}>Play without coaching</a> · <a href="/labs">Back to Labs</a></p>}
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
           {undoMode && undoMode !== "off" && <p className="hint">Undo · {botUndoModes[undoMode]}</p>}
           <TableSwitch id="tile-animations-detail" label="Tile animations" description="Animate drafts during live play."
             enabled={tileAnimations} onChange={setTileAnimations} />
-          {!bot && <InviteLink url={roomLink} variant={variant} />}
-          {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
-          <GuestPanel onSaved={nameSaved} />
           <TableSwitch id="keyboard-shortcuts-detail" label="Keyboard shortcuts"
-            description={<KeyboardShortcutGuide size={room.game.variant ?? 5} />}
+            description="Pick and place tiles with the keyboard."
             enabled={keyboardShortcuts} onChange={enabled => {
               focusDraftAfterSettings.current = enabled;
               setKeyboardShortcuts(enabled);
             }} />
+          <details className="keyboard-guide">
+            <summary>Keyboard shortcut guide</summary>
+            <p><KeyboardShortcutGuide size={room.game.variant ?? 5} /></p>
+          </details>
+          {!bot && <InviteLink url={roomLink} />}
+          {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
+          <GuestPanel onSaved={nameSaved} />
         </div>} onLeave={closeRoomPath ? () => {
           focusDraftAfterSettings.current = false;
           setMenuOpen(false);
@@ -617,14 +607,14 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       </> : <div className="room-layout">
         <div className="room-content">
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
-          <h1>{room ? <CopyRoomName key={room.slug} name={title} url={roomLink} /> : title}</h1>
+          <h1>{title}</h1>
           {missing && <p className="intro">Check the invitation link or <a href={sectionHome}>create a new room</a>.</p>}
           {!missing && !room && !readError && <p role="status">Opening room…</p>}
           {room && <>
             {status && <p className="intro" role="status">{status}</p>}
             {room.clockRules && <ClockSummary rules={room.clockRules} />}
             {seated ? <>
-              {!bot && <InviteLink url={roomLink} variant={variant} />}
+              {full && !bot && <InviteLink url={roomLink} />}
               {host && !full && !variant && !room.clockRules && <div className="listing-control">
                 <label><input type="checkbox" checked={pending?.name === "listing" ? pending.body.listed : room.listed} disabled={!!pending}
                   onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
@@ -637,7 +627,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
           </>}
           {paused && !readError && <p className="hint">Automatic updates paused. Refresh to see the latest players.</p>}
         </div>
-        {room && <Seats room={room} pending={pending} onBot={body => void act({ name: "bot", body })}
+        {room && <Seats room={room} inviteLink={roomLink} pending={pending} onBot={body => void act({ name: "bot", body })}
           onStart={mode => void act({ name: "start", body: mode ? { undoMode: mode } : undefined })} onRefresh={refresh} />}
       </div>}
     </main>

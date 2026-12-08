@@ -7,7 +7,7 @@ export const CoachSession = createContext<TokenGetter | null>(null);
 export function isCoachingRoom(room: Room) {
   return room.yourSeat === 1 && room.game?.privateSolo === true && (room.game.variant ?? 5) === 5 && (room.variant ?? 5) === 5 &&
     !room.clockRules && !room.game.clock && room.seats.length === 2 &&
-    room.seats.some(seat => seat.number === 1 && !seat.isBot) && room.seats.some(seat => seat.number === 2 && seat.isBot);
+    room.seats.some(seat => seat.number === 1 && !seat.isBot) && room.seats.some(seat => seat.number === 2 && seat.isBot && seat.botLevel === "beginner");
 }
 
 type CoachRead = { action: "coach" | "bot-pick"; body: object } | { action: "history/explain"; params: URLSearchParams };

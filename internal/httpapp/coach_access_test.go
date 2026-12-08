@@ -1,6 +1,7 @@
 package httpapp
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -34,28 +35,35 @@ func newCoachTestHandler(t *testing.T, pool *pgxpool.Pool) http.Handler {
 	return withCoachBearer(handler, signLabsTestToken(t, key, nil))
 }
 
-func TestCoachingRequiresUnlistedSoloRoom(t *testing.T) {
+func TestCoachingRequiresPrivateBeginnerRoom(t *testing.T) {
 	pool := openTestDB(t, dbtest.IsolatedDSN(t))
 	handler := newCoachTestHandler(t, pool)
 	for _, tc := range []struct {
-		name       string
-		createBody string
-		want       int
+		name   string
+		listed bool
+		level  string
+		want   int
 	}{
-		{"listed", `{"listed":true}`, http.StatusConflict},
-		{"private", `{"listed":false}`, http.StatusOK},
+		{"listed Beginner", true, "beginner", http.StatusConflict},
+		{"private Beginner", false, "beginner", http.StatusOK},
+		{"Noob", false, "noob", http.StatusConflict},
+		{"Intermediate", false, "intermediate", http.StatusConflict},
+		{"Competitive", false, "competitive", http.StatusConflict},
+		{"Tactical", false, "tactical", http.StatusConflict},
+		{"Advanced", false, "advanced", http.StatusConflict},
+		{"Master", false, "master", http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			created := sendRequest(handler, "POST", "/api/rooms", tc.createBody, nil)
+			created := sendRequest(handler, "POST", "/api/rooms", fmt.Sprintf(`{"listed":%t}`, tc.listed), nil)
 			room := readGameRoom(t, created)
 			host := created.Result().Cookies()[0]
 			path := "/api/rooms/" + room.Slug
-			room = readGameRoom(t, sendRequest(handler, "POST", path+"/bot", `{"enabled":true,"level":"beginner"}`, host))
+			room = readGameRoom(t, sendRequest(handler, "POST", path+"/bot", fmt.Sprintf(`{"enabled":true,"level":%q}`, tc.level), host))
 			if room.Listed {
 				t.Fatal("a full room still advertises an open lobby seat")
 			}
 			started := readGameRoom(t, sendRequest(handler, "POST", path+"/start", "{}", host)).Game
-			if started.PrivateSolo != (tc.want == http.StatusOK) {
+			if started.PrivateSolo == tc.listed {
 				t.Fatalf("started privateSolo=%v", started.PrivateSolo)
 			}
 			body := liveCoachBody(t, started, nil)

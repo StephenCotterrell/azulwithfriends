@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { checkLiveCoach } from './live-coach.mjs';
 import { checkReplayCoach } from './replay-coach.mjs';
+import { readInviteLink } from './invite-link.mjs';
 
 const disabled = localOrigin(process.env.AZUL_LABS_TEST_DISABLED_ORIGIN || 'http://127.0.0.1:8080');
 const guestOnly = process.argv.includes('--guest-only');
@@ -62,7 +63,9 @@ async function guestPlay(browser) {
     await page.locator('.entry-solo').waitFor();
     assert.equal(await page.getByRole('link', {name: 'Labs', exact: true}).count(), 0);
     await page.locator('.entry-solo').click();
-    await page.getByRole('button', {name: 'Start against Beginner'}).click();
+    const setup = page.getByRole('dialog', {name: 'Computer difficulty'});
+    assert(await setup.getByRole('radio', {name: /^Beginner/}).isChecked());
+    await setup.getByRole('button', {name: 'Start against Beginner', exact: true}).click();
     const board = page.locator('.game-table[data-turn="1"]');
     await board.waitFor();
     await assertNoCoaching(page);
@@ -139,17 +142,29 @@ async function signedOut(browser) {
     assert(settings.publishableKey?.startsWith('pk_test_'), 'expected a synthetic Clerk publishable key');
     assert.equal((await page.request.get('/api/labs')).status(), 401);
     const privateRequests = [];
-    page.on('request', req => { if (new URL(req.url()).pathname === '/api/labs') privateRequests.push(req); });
+    page.on('request', req => {
+      const {pathname} = new URL(req.url());
+      if (pathname.startsWith('/api/labs') || /\/assets\/Labs(?:Auth)?-/.test(pathname)) privateRequests.push(pathname);
+    });
+    const loaded = page.waitForResponse(r => new URL(r.url()).pathname === '/api/lobby');
     await page.goto('/');
-    await page.locator('.entry-solo').waitFor();
+    const lobby = await loaded;
+    assert.equal(lobby.status(), 200);
+    assert(!Object.hasOwn(await lobby.json(), 'labsEnabled'), 'ordinary lobby API advertised Labs');
+    await page.locator('.lobby-list').or(page.getByText('No open games right now.', {exact: true})).waitFor();
+    await page.getByRole('button', {name: 'Player menu'}).click();
+    assert.equal(await page.locator('a[href*="/labs"], a[href*="coach=1"]').count(), 0);
+    assert.doesNotMatch(await page.locator('main').innerText(), /\b(?:labs|coach|coaching)\b/i);
+    await assertNoCoaching(page);
     assert.equal(await page.evaluate(() => !!window.Clerk), false, 'guest lobby loaded Clerk');
-    await page.getByRole('link', {name: 'Labs', exact: true}).click();
+    assert.deepEqual(privateRequests, [], 'ordinary lobby loaded private configuration or modules');
+    await page.goto('/labs');
     const signIn = page.getByRole('button', {name: 'Sign in', exact: true});
     await signIn.click();
     await page.locator('body[data-fixture-sign-in-opened="true"]').waitFor();
-    assert.deepEqual(privateRequests, [], 'signed-out Labs requested protected content');
+    assert(!privateRequests.includes('/api/labs'), 'signed-out Labs requested protected content');
     assert.equal(await page.getByRole('heading', {name: 'Private Labs', exact: true}).count(), 0);
-    console.log('Enabled, signed out: official React SignInButton invoked offline ClerkJS; anonymous private API returned 401.');
+    console.log('Enabled Labs stayed absent from the ordinary lobby and player menu. Direct /labs sign-in used offline ClerkJS; the private API returned 401.');
   });
 }
 
@@ -165,6 +180,7 @@ async function checkIdentity(browser, identity, allow) {
       const created = await page.request.post('/api/solo-games', {data: {id: randomUUID(), level: 'beginner'}});
       assert.equal(created.status(), 201);
       solo = await created.json();
+      await assertDraftsDenied(page, solo, identity, 403);
     }
     await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
     const returned = page.waitForResponse(r => new URL(r.url()).pathname === '/api/labs');
@@ -239,6 +255,22 @@ async function staleAuthorization(browser, identity) {
   });
 }
 
+async function assertDraftsDenied(page, room, identity, status) {
+  for (const action of ['coach', 'bot-pick']) {
+    const response = await page.request.post('/api/labs/rooms/' + room.id + '/' + action, {
+      headers: {Authorization: 'Bearer ' + identity.token}, data: {matchId: room.game.matchId, revision: room.game.revision},
+    });
+    assert.equal(response.status(), status, `${action} authorization`);
+  }
+}
+
+async function assertIneligibleRoom(page) {
+  await page.getByRole('heading', {name: 'Private coaching', exact: true}).waitFor();
+  await page.getByText('Coaching is available in your own unlisted Classic solo games against Beginner.', {exact: true}).waitFor();
+  assert.equal(await page.locator('.game-table').count(), 0);
+  await assertNoCoaching(page);
+}
+
 async function assertNoCoaching(page) {
   assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move]').count(), 0);
 }
@@ -273,7 +305,8 @@ async function privateCoaching(browser, identity, width) {
     });
     const room = await checkLiveCoach(page, startCoachingGame, width);
     if (width === 320) {
-      await checkReplayCoach(page, room);
+      const event = await checkReplayCoach(page, room);
+      await checkOtherSeat(browser, identity, room, event);
     } else {
       await page.evaluate(() => window.Clerk.signOut());
       await page.getByRole('button', {name: 'Sign in', exact: true}).waitFor();
@@ -312,7 +345,7 @@ async function multiplayer(browser, identity) {
       await host.goto('/');
       await host.locator('.entry-create').click();
       await host.getByRole('button', {name: 'Create private game'}).click();
-      await guest.goto(await host.locator('#invite-link').inputValue());
+      await guest.goto(await readInviteLink(host));
       await host.getByRole('button', {name: 'Start game', exact: true}).click();
       for (const page of [host, guest]) {
         await page.locator('.game-table').waitFor();
@@ -321,7 +354,7 @@ async function multiplayer(browser, identity) {
       }
       // An invite to Labs and a seat still do not qualify a multiplayer room.
       await host.goto(new URL(host.url()).pathname + '?coach=1');
-      await host.getByText('Coaching is available in your own unlisted Classic solo games.').waitFor();
+      await assertIneligibleRoom(host);
       await host.getByRole('link', {name: 'Play without coaching'}).click();
       await host.locator('.game-table').waitFor();
       await assertNoCoaching(host);
@@ -329,6 +362,27 @@ async function multiplayer(browser, identity) {
     });
   });
   console.log('Both seats of a real multiplayer game had no coaching, including an invited host opening the private link.');
+}
+
+async function checkOtherSeat(browser, identity, room, event) {
+  await withPage(browser, enabled, async (other, context) => {
+    await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
+    assert.equal((await other.request.post('/api/session/guest', {data: {}})).status(), 201);
+    await other.goto('/room/' + room.slug + '?coach=1');
+    await assertIneligibleRoom(other);
+    await assertDraftsDenied(other, room, identity, 403);
+    const replay = await other.request.get('/api/labs/rooms/' + room.id + '/history/explain', {
+      headers: {Authorization: 'Bearer ' + identity.token}, params: {matchId: room.game.matchId, event: String(event)},
+    });
+    assert.equal(replay.status(), 403, 'signed-in account saw a different guest seat’s private replay explanation');
+    const saved = '/my-games/' + encodeURIComponent(room.game.matchId) + '/replay';
+    const recorded = other.waitForResponse(r => decodeURIComponent(new URL(r.url()).pathname) === decodeURIComponent('/api' + saved));
+    await other.goto(saved);
+    assert.equal((await recorded).status(), 404);
+    await other.getByText('This replay is unavailable in this browser.', {exact: true}).waitFor();
+    assert.equal(await other.locator('[data-history-board]').count(), 0);
+  });
+  console.log('An invited account with a different guest seat could neither open the game coach nor read the completed replay.');
 }
 
 async function listedBotRoom(browser, identity) {
@@ -345,12 +399,26 @@ async function listedBotRoom(browser, identity) {
       if (new URL(req.url()).pathname.startsWith('/api/labs/rooms/')) requests.push(req.url());
     });
     await page.goto('/room/' + room.slug + '?coach=1');
-    await page.getByText('Coaching is available in your own unlisted Classic solo games.').waitFor();
-    await assertNoCoaching(page);
+    await assertIneligibleRoom(page);
     await page.getByRole('link', {name: 'Play without coaching'}).click();
     assert.equal((await playDraft(page)).id, room.id);
     assert.deepEqual(requests, [], 'listed room requested private coaching');
   });
+}
+
+async function otherDifficulty(browser, identity) {
+  await withPage(browser, enabled, async (page, context) => {
+    await context.addInitScript(offlineBrowserClient, {origin: enabled, identity});
+    const created = await page.request.post('/api/solo-games', {data: {id: randomUUID(), level: 'competitive'}});
+    assert.equal(created.status(), 201);
+    const room = await created.json();
+    await page.goto('/room/' + room.slug + '?coach=1');
+    await assertIneligibleRoom(page);
+    await assertDraftsDenied(page, room, identity, 409);
+    await page.getByRole('link', {name: 'Play without coaching'}).click();
+    assert.equal((await playDraft(page)).id, room.id);
+  });
+  console.log('A seated invited player could play Competitive normally and both private draft endpoints rejected it.');
 }
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});
@@ -367,6 +435,7 @@ try {
     await staleAuthorization(browser, allowed);
     await multiplayer(browser, allowed);
     await listedBotRoom(browser, allowed);
+    await otherDifficulty(browser, allowed);
     await privateCoaching(browser, allowed, 320);
     await privateCoaching(browser, allowed, 375);
   }

@@ -27,7 +27,12 @@ func checkExplainStatus(t *testing.T, handler http.Handler, path string, cookie 
 func TestExplainReplayDraft(t *testing.T) {
 	pool := openTestDB(t, dbtest.IsolatedDSN(t))
 	handler := newCoachTestHandler(t, pool)
-	start := sendRequest(handler, "POST", "/api/solo-games", `{"id":"d2c19168-0151-4240-a19a-5251c939e350","level":"beginner"}`, nil)
+	browser := sendRequest(handler, "POST", "/api/my-games/browser", "{}", nil)
+	if browser.Code != http.StatusCreated {
+		t.Fatalf("creating browser history credential: %d", browser.Code)
+	}
+	historyCookie := browser.Result().Cookies()[0]
+	start := sendRequest(handler, "POST", "/api/solo-games", `{"id":"d2c19168-0151-4240-a19a-5251c939e350","level":"beginner"}`, historyCookie)
 	room := readGameRoom(t, start)
 	host := start.Result().Cookies()[0]
 	path := "/api/rooms/" + room.Slug
@@ -79,7 +84,7 @@ func TestExplainReplayDraft(t *testing.T) {
 		}
 	}
 	outsider := sendRequest(handler, "POST", "/api/session/guest", "{}", nil).Result().Cookies()[0]
-	for _, cookie := range []*http.Cookie{nil, outsider} {
+	for _, cookie := range []*http.Cookie{nil, outsider, historyCookie} {
 		checkExplainStatus(t, handler, query, cookie, http.StatusForbidden)
 	}
 	for _, i := range []int{0, bot, len(history.Events) - 1, len(history.Events)} {
@@ -110,6 +115,12 @@ func TestExplainReplayDraft(t *testing.T) {
 	finishBotGame(t, handler, path, host, fresh)
 	checkExplainStatus(t, handler, explainPath(path, fresh.MatchID, freshFirst), host, http.StatusOK)
 	checkExplainStatus(t, handler, explainPath(path, history.MatchID, freshFirst), host, http.StatusConflict)
+	// The original match remains readable in My Games after the rematch.
+	// Owning a saved replay grants neither a room seat nor a coaching endpoint.
+	archive := "/api/my-games/" + history.MatchID + "/replay"
+	checkExplainStatus(t, handler, archive, historyCookie, http.StatusOK)
+	checkExplainStatus(t, handler, archive+"/explain", historyCookie, http.StatusNotFound)
+	checkExplainStatus(t, handler, "/api/my-games/account/"+history.MatchID+"/replay/explain", host, http.StatusNotFound)
 }
 
 func TestExplainAndLiveCoachRequireClassicSolo(t *testing.T) {
@@ -160,7 +171,7 @@ func TestExplainAndLiveCoachRequireClassicSolo(t *testing.T) {
 func TestExplainRejectsInconsistentRoundScore(t *testing.T) {
 	pool := openTestDB(t, dbtest.IsolatedDSN(t))
 	handler := newCoachTestHandler(t, pool)
-	created := sendRequest(handler, "POST", "/api/solo-games", `{"id":"c26534cc-0fca-4339-a5d0-9e21d13ffd82"}`, nil)
+	created := sendRequest(handler, "POST", "/api/solo-games", `{"id":"c26534cc-0fca-4339-a5d0-9e21d13ffd82","level":"beginner"}`, nil)
 	room := readGameRoom(t, created)
 	host := created.Result().Cookies()[0]
 	path := "/api/rooms/" + room.Slug

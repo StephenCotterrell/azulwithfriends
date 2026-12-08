@@ -72,11 +72,12 @@ export function FullGameHandoff({ shortcut = false, coaching = false }: { shortc
 
   return <div className={shortcut ? "full-game-handoff handoff-shortcut" : "full-game-handoff"}>
     <button type="button" className={shortcut ? "text-button" : undefined} disabled={busy}
-      aria-busy={busy} aria-describedby={description} onClick={() => void play()}>
-      {busy ? "Starting game…" : coaching ? (error ? "Retry coaching game" : "Start coaching game") : error ? "Retry full game" : "Play a full game"}
+      aria-busy={busy} aria-describedby={shortcut ? undefined : description} onClick={() => void play()}>
+      {busy ? "Starting game…" : coaching ? (error ? "Retry coaching game" : "Start coaching game") :
+        error ? "Retry full game" : shortcut ? "Play against Beginner" : "Play a full game"}
     </button>
-    <small id={description}>{coaching ? "Play Beginner on the Classic board with one undo per round. Compare drafts during play and review your moves afterward." :
-      shortcut ? "Against Beginner" : "A full wall row ends the game after that round. Highest score wins."}</small>
+    {!shortcut && <small id={description}>{coaching ? "Play Beginner on the Classic board with one undo per round. Compare drafts during play and review your moves afterward." :
+      "A full wall row ends the game after that round. Highest score wins."}</small>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
 }

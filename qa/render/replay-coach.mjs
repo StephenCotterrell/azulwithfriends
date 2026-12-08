@@ -178,7 +178,16 @@ async function testMatch(page, match, width) {
   console.log(`${width}px: real room replay event ${index}; score ${data.actual.scoreBefore} → ${data.actual.scoreAfter}, two legal alternatives`);
 
   if (width === 320) {
-    for (const kind of ['bot', 'scoring', 'refill', 'final']) {
+    const jump = page.getByRole('combobox', {name: 'Jump to', exact: true});
+    await jump.focus();
+    await jump.selectOption({label: 'Final scores'});
+    await page.locator('[data-history-kind="final"]').waitFor();
+    await absent(page);
+    await jump.selectOption({label: 'Round 1 scoring'});
+    await page.locator('[data-history-kind="scoring"]').waitFor();
+    assert(await jump.evaluate(element => element === document.activeElement), 'changing replay jumps lost keyboard focus');
+    await absent(page);
+    for (const kind of ['bot', 'refill']) {
       const step = match.history.events.findIndex(e => kind === 'bot' ? e.kind === 'draft' && e.table.lastMove.seat === 2 : e.kind === kind);
       assert(step >= 0, `expected a ${kind} frame`);
       await seek(page, step);
@@ -270,5 +279,12 @@ export async function checkReplayCoach(page, room) {
   await seek(page, match.human[0]);
   await absent(page);
   assert.equal(await page.evaluate(() => !!window.Clerk), false);
+  const saved = '/my-games/' + encodeURIComponent(match.history.matchId) + '/replay';
+  await page.goto(saved + '?coach=1');
+  await page.getByRole('heading', {name: 'Match replay', exact: true}).waitFor();
+  await seek(page, match.human[0]);
+  await absent(page);
+  assert.equal(await page.evaluate(() => !!window.Clerk), false, 'a saved guest replay loaded Labs');
   await testIneligibleGames(page, match);
+  return match.human[0];
 }

@@ -2,6 +2,7 @@ package game
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -300,33 +301,61 @@ func encoded(t *testing.T, v any) string {
 }
 
 func TestAnticipatedScores(t *testing.T) {
-	s := State{Table: classicTable(5, 1, false)}
-	p, other := &s.Players[0], &s.Players[1]
-	p.Score, other.Score = 5, 4
-	for i := range 5 {
-		p.Wall[4][i] = true       // Full row.
-		p.Wall[i][4] = true       // Full column.
-		p.Wall[i][i] = true       // Full set of blue tiles.
-		other.Wall[i][0] = i != 4 // Incomplete column.
-	}
-	other.Lines[4] = Line{"yellow", 5} // Would fill the column during wall tiling.
-	other.Floor = []string{firstMarker, "red"}
-	before := encoded(t, s)
-	view := s.View()
-	if view.AnticipatedScores != [2]int{24, 4} || view.Players[0].Score != 5 || view.Players[0].Bonus != (Bonus{}) {
-		t.Fatalf("wrong preview or live score: %+v", view)
-	}
-	if encoded(t, s) != before {
-		t.Fatal("view changed the saved state")
-	}
-	var decoded View
-	if err := json.Unmarshal([]byte(encoded(t, view)), &decoded); err != nil || decoded.AnticipatedScores != view.AnticipatedScores {
-		t.Fatalf("invalid JSON preview: %+v, %v", decoded.AnticipatedScores, err)
-	}
-	s.finishRound(nil)
-	finished := s.View()
-	want := [2]int{s.Players[0].Score, s.Players[1].Score}
-	if !s.Finished || finished.AnticipatedScores != want {
-		t.Fatalf("finished preview must not double-count bonuses: got %v, want %v", finished.AnticipatedScores, want)
+	for _, size := range []int{4, ClassicSize, 6, 7} {
+		t.Run(fmt.Sprintf("%dx%d", size, size), func(t *testing.T) {
+			s := State{Table: newTable(size), FirstSeat: 2}
+			s.Round, s.Turn = size+1, 1
+			p, other := &s.Players[0], &s.Players[1]
+			p.Score, other.Score = 5, 4
+			last := size - 1
+			bonusColumn := size - 2
+			for row := range size {
+				colorColumn := (row + last) % size
+				p.Wall[row][bonusColumn], p.Wall[row][colorColumn] = true, true
+				other.Wall[row][bonusColumn], other.Wall[row][colorColumn] = row != last, row != last
+			}
+			for col := range last {
+				p.Wall[last][col] = true
+			}
+			// A final blue completes the first wall row. The other player's full line
+			// still has to move to the wall to complete a column and a color set.
+			p.Lines[last] = Line{"blue", last}
+			other.Lines[last] = Line{colors[last], size}
+			other.Floor = []string{firstMarker, "red"}
+			s.Factories[last] = []string{"blue"}
+
+			before := encoded(t, s)
+			view := s.View()
+			if want := [2]int{5 + 7 + 10, 4}; view.AnticipatedScores != want {
+				t.Fatalf("live view includes %v, want %v based on the current wall", view.AnticipatedScores, want)
+			}
+			if view.Players[0].Score != 5 || view.Players[1].Score != 4 || view.Players[0].Bonus != (Bonus{}) || view.Players[1].Bonus != (Bonus{}) {
+				t.Fatal("live view applied bonuses or pending scoring to the current score")
+			}
+			if encoded(t, s) != before {
+				t.Fatal("view changed the saved state")
+			}
+			var decoded View
+			if err := json.Unmarshal([]byte(encoded(t, view)), &decoded); err != nil || decoded.AnticipatedScores != view.AnticipatedScores {
+				t.Fatalf("invalid JSON preview: %+v, %v", decoded.AnticipatedScores, err)
+			}
+
+			events, err := s.ApplyRecorded(1, Move{Source: size, Color: "blue", Row: size})
+			if err != nil || len(events) != 3 || events[1].Kind != "scoring" || events[2].Kind != "final" || !s.Finished {
+				t.Fatalf("expected scoring and final events after the last draft: %v, %v", err, events)
+			}
+			if p.Bonus != (Bonus{Rows: 2, Columns: 7, Colors: 10}) || other.Bonus != (Bonus{Columns: 7, Colors: 10}) {
+				t.Fatalf("wrong awarded bonuses: %+v and %+v", p.Bonus, other.Bonus)
+			}
+			want := [2]int{5 + size + 2 + 7 + 10, 4 + size - 2 + 7 + 10}
+			scored := State{Table: events[1].Table}.View()
+			if scored.AnticipatedScores != want {
+				t.Fatalf("anticipating bonuses after wall tiling gives %v, want %v", scored.AnticipatedScores, want)
+			}
+			finished := s.View()
+			if got := [2]int{finished.Players[0].Score, finished.Players[1].Score}; finished.AnticipatedScores != want || got != want {
+				t.Fatalf("finished preview %v must match awarded scores %v, want %v", finished.AnticipatedScores, got, want)
+			}
+		})
 	}
 }

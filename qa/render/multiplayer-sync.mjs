@@ -1,6 +1,7 @@
 // Run against a disposable local Go server and database only.
 import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from 'playwright';
+import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname));
@@ -98,10 +99,12 @@ async function play(browser) {
   await host.goto(base.href);
   await host.locator('.entry-create').click();
   await host.getByRole('button', {name:'Create private game'}).click();
-  const invite = await host.locator('#invite-link').inputValue();
+  const invite = await readInviteLink(host);
   assert.equal(new URL(invite).origin, base.origin);
-  assert.equal(await host.locator('#player-type option[value="human"]').innerText(), 'Friend');
-  assert.equal(await host.locator('#player-type option[value="bot"]').innerText(), 'AI');
+  const emptySeat = host.locator('.seats .open-seat');
+  assert.equal(await emptySeat.getByRole('button', {name:'Copy invite link', exact:true}).count(), 1);
+  await emptySeat.getByText('Add a computer', {exact:true}).click();
+  assert.equal(await emptySeat.getByLabel('Computer difficulty', {exact:true}).inputValue(), 'noob');
   await guest.goto(invite);
   await renameGuest(host, guest, invite);
   await host.getByRole('button', {name:'Start game', exact:true}).click();

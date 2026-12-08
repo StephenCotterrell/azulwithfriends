@@ -38,10 +38,9 @@ func (a *app) lobby(w http.ResponseWriter, r *http.Request) {
 		slog.Error("resume game database request failed", "error", err)
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Rooms       []database.LobbyRoom `json:"rooms"`
-		ResumeGame  string               `json:"resumeGame,omitempty"`
-		LabsEnabled bool                 `json:"labsEnabled,omitempty"`
-	}{rooms, resumeGame.Slug, a.labs.enabledFor(r)})
+		Rooms      []database.LobbyRoom `json:"rooms"`
+		ResumeGame string               `json:"resumeGame,omitempty"`
+	}{rooms, resumeGame.Slug})
 }
 
 func preferredGame(r *http.Request) string {

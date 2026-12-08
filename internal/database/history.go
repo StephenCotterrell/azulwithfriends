@@ -18,7 +18,7 @@ type MatchHistory struct {
 	Events   []game.HistoryEvent `json:"events"`
 }
 
-var ErrExplanationUnavailable = errors.New("This move can only be explained from your complete, finished Classic solo replay.")
+var ErrExplanationUnavailable = errors.New("This move can only be explained from your complete, finished private Classic replay against Beginner.")
 
 type historyWrite struct {
 	before *game.Table // nil for a new game
@@ -141,7 +141,8 @@ func readHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHas
 	if s.state == nil {
 		return MatchHistory{}, ErrNotStarted
 	}
-	if explanationMatchID != "" && (s.matchID() != explanationMatchID || s.room.YourSeat != 1 || !s.isBotGame() || s.hasListing || s.room.ClockRules != nil ||
+	if explanationMatchID != "" && (s.matchID() != explanationMatchID || s.room.YourSeat != 1 || !s.isBotGame() || s.room.Seats[1].BotLevel != game.BotBeginner ||
+		s.hasListing || s.room.ClockRules != nil ||
 		s.room.Variant != game.ClassicSize || s.state.Variant != game.ClassicSize || !s.state.Finished || s.state.TimedOutSeat != 0) {
 		return MatchHistory{}, ErrExplanationUnavailable
 	}

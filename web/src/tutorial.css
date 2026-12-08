@@ -43,23 +43,23 @@
   font: 650 clamp(1.05rem, 2.6vw, 1.24rem)/1.25 system-ui, sans-serif;
   letter-spacing: -.018em;
 }
-.lesson-note p, .lesson-finish p, .lesson-score > span { margin: 4px 0 0; font-size: .94rem; line-height: 1.36; }
+.lesson-note p, .lesson-goal, .lesson-score > span { margin: 4px 0 0; font-size: .94rem; line-height: 1.36; }
 .lesson-score { text-align: start; gap: 0; font-weight: 400; background: var(--selected); }
 .lesson-score:hover { background: var(--selected-hover); }
 .lesson-score strong { display: flex; align-items: center; gap: 6px; color: var(--link); }
 .lesson-score .table-icon { width: 16px; height: 16px; }
 .lesson-finish { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 12px; }
-.lesson-finish .lesson-goal { margin-top: 12px; }
+.lesson-goal { margin: 12px 4px 0; }
 .full-game-handoff { display: grid; align-items: center; justify-items: start; gap: 5px; }
 .full-game-handoff button { min-height: 44px; }
 .full-game-handoff small { color: var(--text-muted); font-size: .88rem; line-height: 1.3; }
-.handoff-shortcut { position: relative; justify-items: end; gap: 0; padding: 3px 0; }
-.handoff-shortcut .text-button { min-height: 0; padding: 0; }
-.handoff-shortcut .text-button::after { content: ""; position: absolute; inset: 0; min-height: 44px; }
-.handoff-shortcut:has([role="alert"]) .text-button::after { inset: 0 0 auto auto; width: 100%; }
-.handoff-shortcut small { font-size: .8rem; }
+.handoff-shortcut { justify-items: end; gap: 0; }
+.handoff-shortcut .text-button { padding: 0; text-align: end; }
 .handoff-shortcut .error { text-align: end; max-width: 24ch; }
 .lesson-actions { flex-wrap: wrap; gap: 8px; justify-content: start; margin-top: 10px; }
+.lesson-round-result .lesson-actions { margin-top: 2px; }
+.lesson-round-result h2 { width: fit-content; }
+.lesson-round-result h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 640px) {
   .room-page.playing.lesson-page { width: calc(100% - 16px); padding-top: 8px; }
   .lesson-header { padding-inline: 4px; }

@@ -67,7 +67,8 @@
 .pane-content .settings-room-title { font: normal 19px/1.25 Georgia, serif; margin: 4px 0 8px; }
 .pane-content .invite { margin: 4px 0 8px; padding: 0; }
 .match-settings .table-switch { border-block: 1px solid var(--border-subtle); margin-top: 8px; }
-.match-settings .table-switch kbd, .play-guide kbd { font-weight: 650; }
+.keyboard-guide p { margin: 0 0 10px; }
+.keyboard-guide kbd, .play-guide kbd { font-weight: 650; }
 .match-layout .supply {
   --factory-key-font: .67rem;
   --factory-key-height: calc(1.25 * var(--factory-key-font) + 2px);
@@ -186,10 +187,8 @@
   color: var(--text); background: var(--surface); white-space: normal; text-align: center; font-size: .73rem;
   font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums;
 }
-.overflow-note > span { white-space: nowrap; }
 @container (max-width: 5.25rem) {
-  .line-label .overflow-note { display: inline-grid; justify-items: center; padding: 1px 2px; }
-  .overflow-to { display: none; }
+  .line-label .overflow-note { padding: 1px 2px; }
 }
 .own .pattern-row[data-legal="yes"] { border: 1px solid var(--cue-line); background: var(--selected); }
 .own .pattern-row[data-legal="yes"]:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }

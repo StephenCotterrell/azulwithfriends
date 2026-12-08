@@ -51,7 +51,8 @@ func NewLabs(c LabsConfig) (*Labs, error) {
 	issuer, _ := url.Parse(c.Issuer)
 	issuerHost := strings.ToLower(strings.TrimSuffix(issuer.Hostname(), "."))
 	productionIssuer := strings.HasSuffix(issuerHost, "."+productionGameHost)
-	if strings.HasPrefix(c.PublishableKey, "pk_live_") {
+	live := strings.HasPrefix(c.PublishableKey, "pk_live_")
+	if live {
 		if c.Origin != "https://"+productionGameHost || len(issuer.Host) > 253 || !productionClerkHost.MatchString(issuer.Host) {
 			return nil, errors.New("production Labs requires https://azulwithfriends.com and its exact HTTPS Clerk Frontend API subdomain")
 		}
@@ -76,6 +77,9 @@ func NewLabs(c LabsConfig) (*Labs, error) {
 			}
 			allowed[id] = true
 		}
+	}
+	if live && len(allowed) > 1 {
+		return nil, errors.New("production Labs supports only one pilot user")
 	}
 	return &Labs{auth: auth, host: origin.Host, allowedUsers: allowed}, nil
 }

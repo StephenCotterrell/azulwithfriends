@@ -30,7 +30,6 @@ type app struct {
 	clockChanges  chan<- struct{}
 	db            *pgxpool.Pool
 	secureCookies bool
-	labs          *Labs
 	cookieName    string
 	origins       *http.CrossOriginProtection
 	creations     creationWindow
@@ -55,7 +54,7 @@ func WithWorkersAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push 
 }
 
 func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs) http.Handler {
-	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk, labs: labs}
+	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}

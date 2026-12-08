@@ -57,6 +57,12 @@ func TestLabsProductionConfiguration(t *testing.T) {
 		})
 	}
 	config.Issuer, config.Origin = labsLiveFixtureIssuer, labsLiveFixtureOrigin
+	config.PublishableKey = labsKeyForIssuer("pk_live_", config.Issuer)
+	config.AllowedUserIDs = "user_TestOwner,user_SecondUser"
+	if labs, err := NewLabs(config); err == nil || labs != nil {
+		t.Fatal("production Labs accepted more than one pilot identity")
+	}
+	config.AllowedUserIDs = labsTestUser
 	config.PublishableKey = labsKeyForIssuer("pk_live_", "https://different.azulwithfriends.com")
 	if labs, err := NewLabs(config); err == nil || labs != nil {
 		t.Fatal("accepted a live publishable key for a different issuer")

@@ -181,13 +181,18 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
 }) {
   const tied = game.winners.length === 2;
   const winner = game.winners[0];
-  const equalPoints = game.players[0].score === game.players[1].score;
-  const outcome = tied ? "Shared victory" : winner === yourSeat ? "You win" : `${name(winner)} wins`;
+  const [first, second] = game.players;
+  const [winnerScore, otherScore] = winner === 2 ? [second.score, first.score] : [first.score, second.score];
+  const equalPoints = winnerScore === otherScore;
+  const outcome = tied ? "You tied" : winner === yourSeat ? "You won" : `${name(winner)} won`;
   return <section className="results" aria-label="Game result">
-    <h2>{outcome}{game.timedOutSeat ? " on time" : winner === yourSeat && !tied ? "!" : ""}</h2>
-    {game.timedOutSeat ? <p>{game.timedOutSeat === yourSeat ? "You" : name(game.timedOutSeat)} ran out of time.</p> :
+    <h2>{outcome}{game.timedOutSeat ? " on time" : <> <span className="result-totals">{winnerScore}–{otherScore}</span></>}</h2>
+    {game.timedOutSeat ? <p>{game.timedOutSeat === yourSeat ? "You" : name(game.timedOutSeat)} ran out of time. Score at timeout was {winnerScore}–{otherScore}.</p> :
       equalPoints && <p>{tied ? "Both players tied on points and completed rows." : "Completed horizontal rows decided the tie."}</p>}
-    {children}
+    {rematchControls}
+    {rematch && <div className="result-rematch">
+      <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>
+    </div>}
     <table><caption className="sr-only">Scoring breakdown</caption><thead><tr><th scope="col">Points</th>
       {[1,2].map(seat => <th key={seat} scope="col"><span title={name(seat)}>{name(seat)}</span></th>)}</tr></thead>
       <tbody>{game.timedOutSeat ? <tr><th scope="row">At timeout</th>{game.players.map((p, i) => <td key={i}>{p.score}</td>)}</tr> :
@@ -198,9 +203,8 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
         })}</tr>
       )}</tbody>
     </table>
-    {rematchControls}
+    {children}
     <div className="actions">
-      {rematch && <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>}
       <a href={isExperimentalVariant(game.variant) ? "/experimental" : "/"}>Create another room</a>
       <a href="/my-games">My Games</a>
     </div>
@@ -428,7 +432,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
             dialogBlocked={reviewOpen || humanRematch.dialogBlocked} />}>
           {resultHistory && <ScoreHistory history={resultHistory} names={names} yourSeat={room.yourSeat} />}
           {game.matchId && <HistoryStatus pending={!resultHistory} error={error} retry={retry} />}
-          {resultHistory && <button type="button" className="open-replay" aria-haspopup="dialog"
+          {resultHistory && <button type="button" className="secondary open-replay" aria-haspopup="dialog"
             onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
         </Results> :
           <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} showFactoryKeys={keyboardShortcuts} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
@@ -459,7 +463,7 @@ export function PlayGuide({ variant = 5 }: { variant?: number }) {
         <li>Choose one pattern line or the floor. A line holds one color and its wall row must still have room for that color. Extra tiles go to the floor.</li>
         <li>When the displays empty, each full line adds one tile to your wall. An isolated tile scores one point. Otherwise, score the length of each connected horizontal and vertical run through it. Floor spaces deduct the printed points.</li>
         <li>A complete wall row ends the game after scoring that round. Each full row earns 2 bonus points, each full column 7, and {variant === 5 ? "five" : variant} tiles of one color 10. Tied scores go to the player with more complete rows, then to a shared win.</li>
-        <li>The score in brackets includes end-game bonuses from tiles already on your wall, but not pending placements or floor penalties.</li>
+        <li>When you already have a wall bonus, the total in parentheses adds it to your current score. It counts completed wall rows, columns and colors. Pending placements and floor penalties are applied at the end of the round.</li>
       </ol>
       <p>Enable keyboard shortcuts in More → Room settings. <KeyboardShortcutGuide size={variant} /></p>
       <a href="https://cdn.svc.asmodee.net/production-nextmove/uploads/sites/4/2024/06/EN-Azul-Rules-Next-Move-web.pdf" target="_blank" rel="noreferrer">Publisher’s rulebook</a>

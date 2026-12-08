@@ -214,6 +214,12 @@ func TestLabsLeavesGuestGameIndependent(t *testing.T) {
 	if got := getLabs(t, enabled, "/api/me", signLabsTestToken(t, key, nil), nil); got.Code != http.StatusOK || strings.TrimSpace(got.Body.String()) != `{"player":null}` {
 		t.Fatalf("Clerk sign-in alone changed gameplay identity: %d %s", got.Code, got.Body)
 	}
+	for _, client := range []http.Handler{disabled, enabled} {
+		lobby := sendRequest(client, "GET", "/api/lobby", "", nil)
+		if lobby.Code != http.StatusOK || strings.Contains(lobby.Body.String(), "labs") {
+			t.Fatalf("unexpected public lobby response: %d %s", lobby.Code, lobby.Body)
+		}
+	}
 	path := "/api/rooms/" + room.Slug
 	g := readGameRoom(t, sendRequest(enabled, "GET", path, "", guest))
 	if g.YourSeat != 1 || g.Game == nil || g.Game.MatchID != room.Game.MatchID {

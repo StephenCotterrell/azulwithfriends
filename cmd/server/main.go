@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +27,14 @@ func main() {
 		slog.Error("server command failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// Keep the development preview switch independent of a production invitation.
+func privateCoachEnabled(publishableKey string) bool {
+	if strings.HasPrefix(publishableKey, "pk_live_") {
+		return os.Getenv("AZUL_PRIVATE_COACH_ENABLED") == "true"
+	}
+	return os.Getenv("AZUL_LABS_ENABLED") == "true"
 }
 
 func run(ctx context.Context, args []string) error {
@@ -73,9 +82,10 @@ func run(ctx context.Context, args []string) error {
 	if port == "" {
 		port = "8080"
 	}
+	publishableKey := os.Getenv("CLERK_PUBLISHABLE_KEY")
 	clerk, err := httpapp.NewClerkAuth(httpapp.ClerkAuthConfig{
 		Enabled:        os.Getenv("AZUL_MY_GAMES_ACCOUNTS_ENABLED") == "true",
-		PublishableKey: os.Getenv("CLERK_PUBLISHABLE_KEY"),
+		PublishableKey: publishableKey,
 		Issuer:         os.Getenv("CLERK_ISSUER"),
 		Origin:         os.Getenv("AZUL_MY_GAMES_ORIGIN"),
 		JWTKey:         os.Getenv("CLERK_JWT_KEY"),
@@ -85,8 +95,8 @@ func run(ctx context.Context, args []string) error {
 	}
 	secureCookies := os.Getenv("ALLOW_INSECURE_COOKIES") != "true"
 	labs, err := httpapp.NewLabs(httpapp.LabsConfig{
-		Enabled:              os.Getenv("AZUL_LABS_ENABLED") == "true",
-		PublishableKey:       os.Getenv("CLERK_PUBLISHABLE_KEY"),
+		Enabled:              privateCoachEnabled(publishableKey),
+		PublishableKey:       publishableKey,
 		Issuer:               os.Getenv("CLERK_ISSUER"),
 		Origin:               os.Getenv("AZUL_LABS_ORIGIN"),
 		JWTKey:               os.Getenv("CLERK_JWT_KEY"),

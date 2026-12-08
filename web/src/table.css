@@ -52,6 +52,7 @@
 .board-header small { font: 600 .72rem system-ui,sans-serif; letter-spacing: 0; margin-left: 1px; color: var(--text-accent); }
 .points { white-space: nowrap; margin: 0; color: var(--text-muted); font-size: .85rem; }
 .points strong { font: 500 clamp(22px,2.2vw,32px) Georgia,serif; color: var(--text-heading); }
+.score-bonus-key { display: block; font-size: .72rem; line-height: 1.2; text-align: end; }
 .board-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: clamp(5px,1vw,17px); row-gap: 1px; }
 .board-heading { margin: 3px 0; }
 .board-row { display: contents; }
@@ -76,6 +77,9 @@
 .round-score span { font-weight: 400; }
 .results { max-width: 640px; border: 1px solid var(--border); background: var(--surface); padding: 17px 20px; border-radius: 7px; margin-bottom: 15px; }
 .results p { margin: 7px 0; }
+.result-totals { white-space: nowrap; }
+.result-rematch { margin-block-start: 10px; }
+.result-rematch button { min-height: 44px; }
 .results table { width: 100%; border-collapse: collapse; text-align: right; margin-top: 14px; font-size: .88rem; }
 .results th,.results td { padding: 4px 8px; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
 .results th:first-child { text-align: left; padding-left: 0; }
@@ -177,7 +181,6 @@
   .results th, .results td { padding: 2px 3px; line-height: 1.15; }
   .results th span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .results .actions { gap: 4px 8px; margin-top: 4px; font-size: .78rem; }
-  .results .actions button { min-height: 36px; padding: 4px 8px; }
   .finished-table .compact-recap { font-size: .75rem; line-height: 1.25; }
 
   .match-layout .factory-rack { display: contents; }
@@ -442,7 +445,6 @@
   .results table { font-size: .7rem; }
   .results th:first-child { width: 45%; }
   .results .actions { gap: 4px; font-size: .72rem; }
-  .results .actions button { min-height: 32px; padding-inline: 6px; }
 }
 
 /* On a portrait tablet, share the upper row so the playable wall can use the full width. */
