@@ -91,14 +91,40 @@ async function finishBotGame(page) {
 }
 
 async function playBotMatches(page, history) {
+  await page.setViewportSize({width: 320, height: 568});
   await page.goto(base.href);
   await page.getByRole('button', {name: /Play the computer/}).click();
+  assert(await page.getByRole('radio', {name: /Beginner/}).isChecked());
+  const undo = page.getByRole('combobox', {name: 'Undo', exact: true});
+  assert.equal(await undo.inputValue(), 'off');
+  await page.getByRole('radio').last().scrollIntoViewIfNeeded();
+  for (const control of [undo, page.getByRole('button', {name: 'Start against Beginner'})]) {
+    const bounds = await control.boundingBox();
+    assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 568,
+      'undo and start must stay visible while scrolling the opponent choices');
+  }
   await page.getByRole('radio', {name: /First-timer/}).check();
   await page.getByRole('button', {name: 'Start against First-timer'}).click();
   await page.waitForURL(url => matchPath.test(url.pathname));
+  await page.setViewportSize({width: 1280, height: 900});
   const firstRoom = page.url();
   const first = await finishBotGame(page);
-  console.log('Completed the Classic First-timer game');
+  const completed = await roomGame(page);
+  const scores = completed.players.map(player => player.score);
+  const winner = completed.winners[0] - 1;
+  assert.equal(await result(page).locator('.result-totals').innerText(), `${scores[winner]}–${scores[1 - winner]}`);
+  const rematchButton = result(page).getByRole('button', {name: 'Rematch', exact: true});
+  const breakdown = result(page).getByRole('table', {name: 'Scoring breakdown'});
+  assert(await rematchButton.evaluate((button, table) => Boolean(button.compareDocumentPosition(table) &
+    Node.DOCUMENT_POSITION_FOLLOWING), await breakdown.elementHandle()), 'Rematch precedes the score breakdown');
+  await result(page).getByRole('button', {name: 'Replay match', exact: true}).click();
+  const jump = page.getByRole('combobox', {name: 'Jump to', exact: true});
+  for (const [label, kind] of [['Round 1 scoring', 'scoring'], ['Final scores', 'final'], ['Round 1 start', 'opening']]) {
+    await jump.selectOption({label});
+    await page.locator(`[data-history-kind="${kind}"]`).waitFor();
+  }
+  await page.getByRole('button', {name: 'Final scores', exact: true}).click();
+  console.log('Completed the Classic First-timer game; checked mobile setup, score totals, rematch order and replay jumps');
   await openMyGames(history);
   assert((await readMyGames(history)).some(match => match.matchId === first));
 
@@ -191,6 +217,7 @@ async function checkReplay(owner, other, unseated, matchId) {
     await visitor.goto(path);
     await visitor.getByText('This replay is unavailable in this browser.', {exact: true}).waitFor();
     assert.equal(await visitor.getByRole('slider').count(), 0);
+    assert.equal(await visitor.locator('[data-live-coach], [data-explain-move]').count(), 0);
   }
 }
 

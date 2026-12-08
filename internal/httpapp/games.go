@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
@@ -25,6 +27,29 @@ func (a *app) getHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, history)
+}
+
+func (a *app) explainHistoryDraft(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !validRoomKey(id) {
+		roomError(w, pgx.ErrNoRows)
+		return
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	matchID := query.Get("matchId")
+	index, parseErr := strconv.ParseUint(query.Get("event"), 10, strconv.IntSize-1)
+	if err != nil || len(query["matchId"]) != 1 || matchID == "" || len(query["event"]) != 1 || parseErr != nil {
+		problem(w, http.StatusBadRequest, "Choose a replay match and a whole-number event index.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	analysis, err := database.ExplainHistoryDraft(ctx, a.db, id, a.sessionHash(r), matchID, int(index))
+	if err != nil {
+		roomError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, analysis)
 }
 
 func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {

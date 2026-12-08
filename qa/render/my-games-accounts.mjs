@@ -65,10 +65,9 @@ function offlineClerk({origin, sessions, initial, signInAs, signUpAs, standalone
 async function openContext(browser, origin, {initial = null, signInAs = null, signUpAs = signInAs, standalone = false} = {}) {
   const context = await browser.newContext({baseURL: origin, viewport: {width: 390, height: 844}, serviceWorkers: 'block'});
   const offOrigin = [];
-  await context.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.origin === origin) return route.continue();
-    offOrigin.push(url.origin);
+  // Leave the loopback requests to the page's transfer/retry handlers.
+  await context.route(url => url.origin !== origin, route => {
+    offOrigin.push(new URL(route.request().url()).origin);
     return route.abort('blockedbyclient');
   });
   if (origin === enabled) await context.addInitScript(offlineClerk, {origin, sessions, initial, signInAs, signUpAs, standalone});
@@ -97,6 +96,7 @@ async function startSolo(page) {
   await page.getByRole('button', {name: /Play the computer/}).click();
   await page.getByRole('button', {name: 'Start against Beginner', exact: true}).click();
   await page.locator('.game-table').waitFor();
+  assert.equal(await page.locator('[data-live-coach]').count(), 0, 'ordinary Classic Beginner matches keep guest play free of coaching controls');
   return roomGame(page);
 }
 
@@ -473,7 +473,17 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
         await assertAccountGames(page, identity, matches);
         await page.getByRole('link', {name: 'Replay match'}).and(page.locator(`[href="${replayPath}"]`)).click();
         await page.getByRole('heading', {name: 'Opening deal', exact: true}).waitFor();
-        await page.getByRole('slider', {name: 'Choose a recorded step'}).press('End');
+        const replay = await page.request.get(replayAPI, {headers: bearer(identity)});
+        assert.equal(replay.status(), 200);
+        const {history} = await replay.json();
+        const humanEvent = history.events.findIndex(event => event.kind === 'draft' && event.table.lastMove?.seat === 1);
+        assert(humanEvent > 0);
+        const slider = page.getByRole('slider', {name: 'Choose a recorded step'});
+        for (let step = 0; step < humanEvent; step++) await slider.press('ArrowRight');
+        await page.locator(`[data-history-kind="draft"][data-history-index="${humanEvent}"]`).waitFor();
+        assert.equal(await page.locator('[data-live-coach], [data-explain-move]').count(), 0,
+          'a saved account replay in another browser does not grant private coaching');
+        await slider.press('End');
         await page.locator('[data-history-kind="final"]').waitFor();
         await screenshot(page, 'account-replay-second-browser');
       } else {
@@ -486,6 +496,7 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
         if (identity === 'other') await page.getByText('This replay is unavailable for this account.', {exact: true}).waitFor();
         else await page.getByRole('alert').filter({hasText: /Couldn’t load the replay\. Sign in with a verified session/}).waitFor();
         assert.equal(await page.getByRole('slider').count(), 0);
+        assert.equal(await page.locator('[data-live-coach], [data-explain-move]').count(), 0);
         const confirmation = {count: 1, confirmation: otherConfirmation};
         const headers = {...bearer(identity), Origin: enabled};
         await context.addCookies([consumedCookie]);

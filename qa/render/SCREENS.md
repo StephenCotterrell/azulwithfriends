@@ -7,6 +7,7 @@ The lobby includes the open player menu and its display-name editor. The runner 
 | Player entry | Screens and actions |
 | --- | --- |
 | `/` | Empty and populated public lobby, resume link, lobby read error, friend invite setup with and without a clock, all seven computer difficulties, the last choice selected, display name editing and validation. Starting a game, claiming an open public seat and opening a public room use the homepage controls. |
+| `/labs` | The default configuration displays the disabled state and a link back to the game. |
 | `/learn` | Enter from the Classic lobby. The `learn-` cases cover the opening factory pick, the floor and wall scores for both patterns, a guided exchange with Beginner, and the independent draft and score. Full-game cases start Classic Beginner both from the opening shortcut and after practice, including a lost response and retry after double activation. |
 | `/experimental` | Size picker, selected 7 × 7 rules, unfinished 7 × 7 game, and the difficulty-specific retry after an interrupted 6 × 6 Intermediate start. Each board size has a private-create and solo-start case. |
 | `/my-games` and `/my-games/:matchId/replay` | Open populated guest history from the Classic homepage. The replay case filters for 7 × 7 and opens a recorded match through its replay link. |
@@ -25,6 +26,8 @@ The following 12 suffixes each have a `classic-`, `4x4-`, `6x6-`, and `7x7-` cas
 | `pattern-move`, `floor-move` | Submit the same source and color to a pattern line or the floor. The fixture returns the actual successor for that branch. Each case waits for the new revision before capture. |
 | `history`, `snapshot` | Open the live history sheet. Inspect an earlier draft and choose the other player's recorded board. |
 | `final`, `replay` | View final scores and the round chart. In the replay case, open the match, seek to the end and step back to the final round's scoring event. |
+
+The `guest-solo-turn` case selects a legal tile group during an ordinary Classic game against Beginner. The `guest-solo-replay` case opens a completed game and inspects the host's recorded draft. Both check that private coaching controls are absent. The mock API reports unexpected coaching requests as failures.
 
 Other screens exercise the table menu, help, editable room settings, solo leave confirmation, interrupted reads with moves paused, and dark mode. Review cases include empty history, partial history from a genuine baseline, failed history reads with a retry button, the opening replay with factory supply expanded, and the score chart's accessible data table. Finished-game cases include a solo result, a human sending an offer, the recipient's incoming dialog, and the declined state.
 

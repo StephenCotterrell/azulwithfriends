@@ -254,13 +254,26 @@ const learning = /^\/learn\/?$/.test(window.location.pathname);
 const myGames = /^\/my-games\/?$/.test(window.location.pathname);
 const replay = /^\/my-games\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
 const accountReplay = /^\/my-games\/account\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
-const openingHandoff = takeOpeningHandoff();
+const labs = /^\/labs\/?$/.test(window.location.pathname);
+const coachRoom = route && window.location.pathname.startsWith("/room/") && new URLSearchParams(location.search).get("coach") === "1" ? route[1] : undefined;
+const openingHandoff = coachRoom ? null : takeOpeningHandoff();
+const root = createRoot(document.getElementById("root")!);
 if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
 else if (learning) document.title = "Learn to play · Azul with friends";
 else if (myGames) document.title = "My Games · Azul with friends";
 else if (replay || accountReplay) document.title = "Match replay · Azul with friends";
-createRoot(document.getElementById("root")!).render(route ? <RoomPage id={route[1]} experimentalPath={experimental} openingHandoff={openingHandoff} /> :
-  learning ? <Tutorial /> : myGames ? <MyGamesPage /> : replay ? <MyGamesReplayPage matchId={replay[1]} /> :
-    accountReplay ? <MyGamesReplayPage matchId={accountReplay[1]} account /> :
-    <Welcome experimental={experimental} />);
+if (labs || coachRoom) {
+  const title = coachRoom ? "Private coaching" : "Labs";
+  const exit = coachRoom ? <a href={roomPath(coachRoom)}>Play without coaching</a> : <a href="/">Back to game</a>;
+  document.title = `${title} · Azul with friends`;
+  root.render(<main className="room-page"><p role="status">Opening Labs…</p>{exit}</main>);
+  void import("./Labs").then(({ Labs }) => root.render(<Labs roomId={coachRoom} />)).catch(() => {
+    root.render(<main className="room-page"><h1>{title}</h1><p role="alert">Labs could not be loaded.</p>
+      <a href={coachRoom ? roomPath(coachRoom) + "?coach=1" : "/labs"}>Retry</a> · {exit}</main>);
+  });
+} else {
+  root.render(route ? <RoomPage id={route[1]} experimentalPath={experimental} openingHandoff={openingHandoff} /> :
+    learning ? <Tutorial /> : myGames ? <MyGamesPage /> : replay ? <MyGamesReplayPage matchId={replay[1]} /> :
+    accountReplay ? <MyGamesReplayPage matchId={accountReplay[1]} account /> : <Welcome experimental={experimental} />);
+}

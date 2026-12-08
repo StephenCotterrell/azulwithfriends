@@ -46,6 +46,14 @@ func WithWorkers(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpu
 }
 
 func WithMyGamesAccounts(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth) http.Handler {
+	return WithAccountsAndLabs(db, dist, secureCookies, push, clockChanges, clerk, nil)
+}
+
+func WithWorkersAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, labs *Labs) http.Handler {
+	return WithAccountsAndLabs(db, dist, secureCookies, push, clockChanges, nil, labs)
+}
+
+func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs) http.Handler {
 	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
@@ -106,7 +114,7 @@ func WithMyGamesAccounts(db *pgxpool.Pool, dist string, secureCookies bool, push
 	mux.Handle("GET /my-games/account/{match}/replay", files)
 	mux.Handle("GET /my-games/account/{match}/replay/{$}", files)
 	mux.Handle("GET /", files)
-	return mux
+	return labs.routes(mux, a)
 }
 
 func (a *app) wakeClockWorker(room database.Room) {
@@ -122,11 +130,12 @@ func staticFiles(dir http.Dir) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Path
 		isInvitation := r.PathValue("id") != ""
+		isLabs := name == "/labs" || name == "/labs/"
 		isMyGames := name == "/my-games" || name == "/my-games/" || r.PathValue("match") != ""
-		if isInvitation || isMyGames {
+		if isInvitation || isMyGames || isLabs {
 			privatePage(w)
 		}
-		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation || isMyGames {
+		if name == "/" || name == "/learn" || name == "/learn/" || name == "/experimental" || name == "/experimental/" || isInvitation || isMyGames || isLabs {
 			name = "/index.html"
 		}
 		file, err := dir.Open(name)

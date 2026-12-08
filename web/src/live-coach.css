@@ -1,0 +1,39 @@
+.live-coach {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-block: .4rem .75rem;
+  color: var(--text);
+}
+.live-coach-toggle { min-height: 44px; padding-inline: .25rem; font-size: .9rem; }
+.live-coach-body {
+  max-width: 38rem;
+  padding: clamp(.7rem, 2vw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: .6rem;
+  background: var(--surface-muted);
+  overflow-wrap: anywhere;
+}
+.live-coach-intro, .live-coach-status, .live-coach .coach-model, .live-coach .coach-match {
+  margin: 0 0 .6rem;
+  font-size: .9rem;
+  line-height: 1.45;
+}
+.live-coach-fields { display: flex; gap: .55rem; flex-wrap: wrap; }
+.live-coach-fields label { flex: 1 1 11rem; min-width: 0; font-size: .85rem; font-weight: 650; }
+.live-coach-fields select {
+  display: block; width: 100%; min-width: 0; min-height: 44px; margin-top: .2rem;
+  padding: .4rem .5rem; font: inherit; font-size: 1rem; font-weight: 400;
+  color: var(--text); background: var(--control); border: 1px solid var(--border-control); border-radius: .4rem;
+}
+.live-coach-reveal { margin-top: .65rem; min-height: 44px; }
+.live-bot-toggle { min-height: 44px; padding-inline: .15rem; font-size: .88rem; }
+.live-bot-result { padding: .6rem .7rem; border-inline-start: 3px solid var(--border-selected); background: var(--surface); }
+.live-bot-result p { margin: 0; font-size: .87rem; line-height: 1.45; }
+.live-bot-result p + p { margin-top: .35rem; font-weight: 650; }
+.live-coach-status { display: block; margin-top: .55rem; margin-bottom: 0; }
+.live-coach [data-live-coach-report] { margin-top: .8rem; }
+.live-coach .coach-branch .coach-reply { margin-top: .45rem; color: var(--text); }
+.live-coach .coach-match { margin-top: .55rem; font-weight: 650; }
+@media (max-width: 40rem) {
+  .live-coach :is(select, button) { scroll-margin-top: calc(var(--opponent-height, 0px) + .75rem); }
+}

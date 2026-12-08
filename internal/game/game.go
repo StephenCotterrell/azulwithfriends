@@ -230,7 +230,18 @@ func (p *Player) canPlace(color, row int) bool {
 	return line.Count < row && (line.Count == 0 || line.Color == colors[color]) && !p.Wall[row-1][wallColumn(row-1, color, len(p.Wall))]
 }
 
-func wallColumn(row, color, size int) int { return (row + color) % size }
+func wallColumn(row, color, size int) int      { return (row + color) % size }
+func wallColorIndex(row, column, size int) int { return (column - row + size) % size }
+
+// WallColor returns the color at zero-based wall coordinates, or an empty
+// string for an unsupported board size or coordinates outside the wall.
+func (t Table) WallColor(row, column int) string {
+	size := t.Variant
+	if !ValidVariant(size) || row < 0 || row >= size || column < 0 || column >= size {
+		return ""
+	}
+	return colors[wallColorIndex(row, column, size)]
+}
 
 // Apply validates the entire draft before changing any part of the state.
 func (s *State) Apply(seat int, m Move) error {

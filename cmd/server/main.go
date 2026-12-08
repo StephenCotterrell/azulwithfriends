@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +27,14 @@ func main() {
 		slog.Error("server command failed", "error", err)
 		os.Exit(1)
 	}
+}
+
+// Keep the development preview switch independent of a production invitation.
+func privateCoachEnabled(publishableKey string) bool {
+	if strings.HasPrefix(publishableKey, "pk_live_") {
+		return os.Getenv("AZUL_PRIVATE_COACH_ENABLED") == "true"
+	}
+	return os.Getenv("AZUL_LABS_ENABLED") == "true"
 }
 
 func run(ctx context.Context, args []string) error {
@@ -73,15 +82,29 @@ func run(ctx context.Context, args []string) error {
 	if port == "" {
 		port = "8080"
 	}
+	publishableKey := os.Getenv("CLERK_PUBLISHABLE_KEY")
 	clerk, err := httpapp.NewClerkAuth(httpapp.ClerkAuthConfig{
 		Enabled:        os.Getenv("AZUL_MY_GAMES_ACCOUNTS_ENABLED") == "true",
-		PublishableKey: os.Getenv("CLERK_PUBLISHABLE_KEY"),
+		PublishableKey: publishableKey,
 		Issuer:         os.Getenv("CLERK_ISSUER"),
 		Origin:         os.Getenv("AZUL_MY_GAMES_ORIGIN"),
 		JWTKey:         os.Getenv("CLERK_JWT_KEY"),
 	})
 	if err != nil {
 		slog.Warn("My Games accounts disabled", "reason", err)
+	}
+	secureCookies := os.Getenv("ALLOW_INSECURE_COOKIES") != "true"
+	labs, err := httpapp.NewLabs(httpapp.LabsConfig{
+		Enabled:              privateCoachEnabled(publishableKey),
+		PublishableKey:       publishableKey,
+		Issuer:               os.Getenv("CLERK_ISSUER"),
+		Origin:               os.Getenv("AZUL_LABS_ORIGIN"),
+		JWTKey:               os.Getenv("CLERK_JWT_KEY"),
+		AllowedUserIDs:       os.Getenv("AZUL_LABS_USER_IDS"),
+		AllowInsecureCookies: !secureCookies,
+	})
+	if err != nil {
+		slog.Warn("private Labs disabled", "reason", err)
 	}
 	var push *turnpush.Service
 	if os.Getenv("WEB_PUSH_ENABLED") == "true" {
@@ -109,7 +132,7 @@ func run(ctx context.Context, args []string) error {
 	}()
 	defer func() { stopClock(); <-clockDone }()
 	server := &http.Server{
-		Handler:           httpapp.WithMyGamesAccounts(pool, dist, os.Getenv("ALLOW_INSECURE_COOKIES") != "true", push, clockChanges, clerk),
+		Handler:           httpapp.WithAccountsAndLabs(pool, dist, secureCookies, push, clockChanges, clerk, labs),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

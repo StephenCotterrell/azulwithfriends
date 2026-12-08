@@ -62,6 +62,51 @@ ALLOW_INSECURE_COOKIES=true go run ./cmd/server
 
 Open `http://localhost:8080`. For frontend development, leave Go running and run `npm --prefix web run dev` in a second terminal. Vite forwards `/api` requests to Go. Set `ALLOW_INSECURE_COOKIES=true` only for local HTTP development.
 
+The Classic lobby and room links support guest play with the default settings.
+
+## Play with private coaching
+
+**Play offline in a terminal.** From the repository root with Go 1.26 or later installed, run:
+
+```sh
+go run ./cmd/coach play
+```
+
+You play Classic against Beginner on your own computer. Enter a tentative draft, type `reveal` to see the coach’s pick, then `commit` when you want to play your selection. You can also reveal before picking. The terminal game runs without a database, account or API key. Each launch starts a new match.
+
+**Play in the browser.** Set up private Labs with the existing Clerk development application, sign in at `http://localhost:8080/labs` and choose **Start coaching game** for a game against Beginner with one undo per round. Bookmark the resulting room URL to resume practice in the same browser. [Local setup and access checks](docs/private-labs.md)
+
+On your turn in the private Classic room, open **Practice with coach**. Pick a tile group and destination as a prediction, or leave the prediction empty. Choose **Reveal coach’s pick** to compare moves while the board stays in place. Use the normal table controls when you're ready to play.
+
+The coach uses the Competitive bot's search on the visible board. It considers your draft and up to one opponent reply, even when you're playing against Beginner. Its score breakdown covers your draft alone. If the draft empties the table, round scoring follows immediately. If tiles remain, “if scored now” shows what the filled lines and current floor would be worth. Later choices can change the result.
+
+Choose **What would this bot play?** to see what your current opponent’s difficulty would choose **from your seat**. You can reveal either suggestion first. Revealing both lets you see whether the two policies chose the same move.
+
+At the end of the private Beginner game, choose **Replay match** on the final scores. Step forward to one of your drafts, then choose **Explain this move** to compare it with up to two legal alternatives from that position. Explanations use the same local Go game engine and require a complete replay.
+
+## Analyze a saved draft
+
+With Go 1.26 or later, review a recorded draft by the human in seat 1. The command works offline.
+
+```sh
+go run ./cmd/coach
+go run ./cmd/coach cmd/coach/testdata/earlier-turn.json
+go run ./cmd/coach cmd/coach/testdata/final-scoring.json
+```
+
+The default example starts at 9 points. Putting five white tiles on line 4 earns 14 wall points and costs 2 on the floor, finishing the round at 21. Line 5 fits all five, earns the same wall points and costs 1 on the floor, finishing at 22. Sending the tiles straight to the floor finishes at 10. All three example boards come from reproducible synthetic games played from the initial deal against Beginner.
+
+The coach compares the played move with up to two other legal moves. Its horizon is **one human draft, including any round scoring or final bonuses it triggers**. An earlier draft can change the board while awarding zero points. For that case the report also scores a copy of the current board as if the round closed immediately. The next player's choice, the eventual round total and the match outcome can still change. Row, column and color bonus projections become awarded points only when a round actually ends the match.
+
+For your own position, pass a JSON file with the public pre-draft `table` and the move in `actual`, using [the default fixture](cmd/coach/testdata/round-end.json) as an example. Source 0 means center and row 0 means floor. To use a Classic solo room's saved history JSON, select the zero-based event index of a seat-one `draft`. A replay stores the board **after** each event, so use the table from the preceding event and the move from the selected event. For example, with `jq` installed and `i` set to the desired draft index:
+
+```sh
+jq -e --argjson i "$i" '
+  select($i > 0 and .events[$i].kind == "draft" and .events[$i].table.lastMove.seat == 1)
+  | {table: .events[$i - 1].table, actual: .events[$i].table.lastMove}
+' history.json | go run ./cmd/coach -
+```
+
 ## Styling new components
 
 Use the CSS variables in [the shared palette](web/src/theme.css) for surfaces, text, borders and interactive states. Components inherit the active color scheme, so a panel uses the same rule in either theme.

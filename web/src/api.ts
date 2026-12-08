@@ -31,9 +31,9 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}): P
 export function postJSON<T>(path: string, body: object = {}, signal?: AbortSignal): Promise<T> {
   return requestJSON<T>(path, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal,
   });
 }
 
@@ -157,6 +157,14 @@ export type Board = {
   bonus: { rows: number; columns: number; colors: number };
 };
 export type RoundScore = { wall: number; penalty: number };
+export type DraftBranch = {
+  move: Move; taken: number; placed: number; toFloor: number; discarded: number;
+  tookMarker: boolean; markerToFloor: boolean; completedLine: boolean; roundEnded: boolean; gameEnded: boolean;
+  scoreBefore: number; scoreAfter: number; awarded: RoundScore; awardedBonus: Board["bonus"];
+  ifScoredNow: RoundScore; bonusOnProjectedWall: Board["bonus"];
+};
+export type DraftAnalysis = { round: number; seat: number; actual: DraftBranch; alternatives: DraftBranch[] };
+
 export type HistoricalTable = {
   variant?: Variant;
   round: number;
@@ -173,6 +181,7 @@ export type HistoricalTable = {
 };
 
 export type Game = HistoricalTable & {
+  privateSolo?: boolean;
   matchId?: string;
   revision: number;
   anticipatedScores: [number, number];

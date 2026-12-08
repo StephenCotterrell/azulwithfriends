@@ -149,3 +149,23 @@ func TestVariantReadsLegacyAndRejectsMalformedBoards(t *testing.T) {
 		}
 	}
 }
+
+func TestWallColorMatchesPlacements(t *testing.T) {
+	for size := 4; size <= 7; size++ {
+		board := newTable(size)
+		for row := range size {
+			for i, color := range colors[:size] {
+				column := wallColumn(row, i, size)
+				if got := board.WallColor(row, column); got != color {
+					t.Errorf("size %d row %d column %d: got %q, want %q", size, row, column, got, color)
+				}
+			}
+		}
+		if board.WallColor(-1, 0) != "" || board.WallColor(0, size) != "" {
+			t.Error("out-of-bounds wall coordinate returned a color")
+		}
+	}
+	if (Table{}).WallColor(0, 0) != "" {
+		t.Error("unsupported board size returned a color")
+	}
+}

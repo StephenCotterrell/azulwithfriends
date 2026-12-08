@@ -317,7 +317,7 @@ func roomError(w http.ResponseWriter, err error) {
 		errors.Is(err, database.ErrStaleMove), errors.Is(err, database.ErrIllegalMove), errors.Is(err, database.ErrGameStarted),
 		errors.Is(err, database.ErrNeedBotGame), errors.Is(err, database.ErrRematchUnavailable), errors.Is(err, database.ErrStaleRematch),
 		errors.Is(err, database.ErrSoloStartConflict), errors.Is(err, database.ErrHumanRematchUnavailable),
-		errors.Is(err, database.ErrUndoUnavailable), errors.Is(err, database.ErrStaleUndo):
+		errors.Is(err, database.ErrUndoUnavailable), errors.Is(err, database.ErrStaleUndo), errors.Is(err, database.ErrExplanationUnavailable), errors.Is(err, database.ErrCoachUnavailable):
 		problem(w, http.StatusConflict, err.Error())
 	default:
 		slog.Error("room database request failed", "error", err)
