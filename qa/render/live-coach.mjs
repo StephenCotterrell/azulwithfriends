@@ -32,6 +32,37 @@ async function selectPrediction(page, move) {
   await rows.selectOption(String(move.row));
 }
 
+export async function checkIPhonePreview(page, room) {
+  assert.equal(page.viewportSize().width, 390);
+  assert(await page.evaluate(() => navigator.maxTouchPoints > 0));
+  const path = '/api/rooms/' + room.id;
+  const before = await snapshot(page, path);
+  await practice(page).tap();
+  const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/labs/rooms/' + room.id + '/coach'
+    && r.request().method() === 'POST');
+  await dialog(page).getByRole('button', {name: 'Reveal coach’s pick'}).tap();
+  const advice = await json(await response);
+  assert.equal(advice.matchId, before.room.game.matchId);
+  assert.equal(advice.revision, before.room.game.revision);
+  const choice = report(page).getByRole('combobox', {name: 'Preview move'});
+  const alt = advice.alternatives[0];
+  assert(alt && !sameMove(advice.pick.move, alt.move), 'expected a second legal choice in the opening position');
+  for (const [label, branch] of [['Coach’s pick', advice.pick], ['Alternative 1', alt]]) {
+    if (branch === alt) {
+      await choice.tap();
+      await choice.selectOption({label});
+    }
+    await report(page).getByRole('heading', {name: label, exact: true}).waitFor();
+    const preview = advice.previews.find(p => sameMove(p.move, branch.move));
+    assert(preview, 'selected move had no engine preview');
+    await checkPreviewBoard(report(page), before.room.game.players[0], branch, preview);
+  }
+  await dialog(page).getByRole('button', {name: 'Back to game', exact: true}).tap();
+  await dialog(page).waitFor({state: 'hidden'});
+  assert.deepEqual(await snapshot(page, path), before, 'touch preview changed the game or its replay');
+  console.log('WebKit iPhone 13: signed 390px touch entry, reveal and alternate board preserved the room and replay.');
+}
+
 async function revealConfiguredBot(page, game, level) {
   const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/bot-pick') && r.request().method() === 'POST');
   await page.getByRole('button', {name: 'What would this bot play?', exact: true}).click();
