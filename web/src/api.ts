@@ -223,4 +223,11 @@ export type CompletedMatch = {
 };
 
 export type MyGamesHistory = { matches: CompletedMatch[] };
+export type MyGameResults = {
+  completedAt: string;
+  names: [string, string];
+  yourSeat: number;
+  winner: number;
+  history?: MatchHistory;
+};
 export type MyGamesReplay = { history: MatchHistory; names: [string, string] };

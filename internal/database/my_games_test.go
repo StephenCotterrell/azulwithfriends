@@ -111,10 +111,18 @@ func TestMyGamesArchiveSurvivesBotRematchCloseAndSeatSessionChange(t *testing.T)
 	if err != nil || !reflect.DeepEqual(archived.History, liveReplay) || archived.Names != [2]string{"Player 1", "Azul Bot"} {
 		t.Fatalf("archive differs from live replay: %v", err)
 	}
+	saved, err := database.GetMyGameResults(ctx, pool, host.HistoryHash, matchID)
+	if err != nil || saved.YourSeat != 1 || saved.Winner != 1 || saved.History == nil ||
+		!reflect.DeepEqual(*saved.History, archived.History) || saved.Names != archived.Names || !saved.CompletedAt.Equal(old.CompletedAt) {
+		t.Fatalf("wrong stored result: %+v, %v", saved, err)
+	}
 	for _, hash := range [][]byte{nil, stranger.HistoryHash, host.NewHash} {
 		assertMyGameIDs(t, pool, hash)
 		if _, err := database.GetMyGameReplay(ctx, pool, hash, matchID); !errors.Is(err, pgx.ErrNoRows) {
 			t.Fatalf("unauthorized replay lookup returned %v", err)
+		}
+		if _, err := database.GetMyGameResults(ctx, pool, hash, matchID); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatalf("unauthorized results lookup returned %v", err)
 		}
 	}
 
@@ -142,6 +150,21 @@ func TestMyGamesArchiveSurvivesBotRematchCloseAndSeatSessionChange(t *testing.T)
 	retained, err := database.GetMyGameReplay(ctx, pool, host.HistoryHash, matchID)
 	if err != nil || !reflect.DeepEqual(retained, archived) {
 		t.Fatalf("bot rematch or room closure changed archived replay: %v", err)
+	}
+
+	savedAfterClose, err := database.GetMyGameResults(ctx, pool, host.HistoryHash, matchID)
+	if err != nil || !reflect.DeepEqual(savedAfterClose, saved) {
+		t.Fatalf("the replacement or closed room changed the archived result: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE my_games SET replay = NULL WHERE match_id = $1", matchID); err != nil {
+		t.Fatal(err)
+	}
+	withoutReplay, err := database.GetMyGameResults(ctx, pool, host.HistoryHash, matchID)
+	if err != nil || withoutReplay.History != nil || withoutReplay.Winner != saved.Winner || withoutReplay.Names != saved.Names {
+		t.Fatalf("older match should still return an outcome with no replay: %+v, %v", withoutReplay, err)
+	}
+	if _, err := database.GetMyGameReplay(ctx, pool, host.HistoryHash, matchID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("old result unexpectedly permitted replay: %v", err)
 	}
 
 	newSeatSession := guestSession()
@@ -207,7 +230,12 @@ func TestMyGamesArchivesBothHumanSeatsThroughClockAndRematch(t *testing.T) {
 	if loss.Result != "loss" || win.Result != "win" || loss.OpponentType != "human" || win.OpponentType != "human" || loss.OpponentName != names[winner] || win.OpponentName != names[loser] {
 		t.Fatalf("wrong timeout records: loser %+v, winner %+v", loss, win)
 	}
-	for _, seat := range seats {
+	for i, seat := range seats {
+		saved, err := database.GetMyGameResults(ctx, pool, seat.HistoryHash, room.Game.MatchID)
+		if err != nil || saved.YourSeat != i+1 || saved.Winner != winner+1 || saved.History == nil ||
+			saved.History.Events[len(saved.History.Events)-1].Table.TimedOutSeat != loser+1 {
+			t.Fatalf("timeout outcome used the wrong viewer or loser: %+v, %v", saved, err)
+		}
 		replay, err := database.GetMyGameReplay(ctx, pool, seat.HistoryHash, room.Game.MatchID)
 		if err != nil || replay.Names != names || len(replay.History.Events) != 2 || replay.History.Events[1].Kind != "timeout" {
 			t.Fatalf("owner did not receive the timeout replay: %v", err)
@@ -277,6 +305,14 @@ func TestMyGamesUsesRecordedTiebreakAndDoesNotAttachAnExistingSeat(t *testing.T)
 			}
 			if got := assertMyGameIDs(t, pool, host.HistoryHash, room.Game.MatchID)[0]; got.Result != fixture.want {
 				t.Fatalf("recorded outcome = %s, want %s", got.Result, fixture.want)
+			}
+			saved, err := database.GetMyGameResults(ctx, pool, host.HistoryHash, room.Game.MatchID)
+			expectedWinner := 1
+			if fixture.want == "tie" {
+				expectedWinner = 0
+			}
+			if err != nil || saved.Winner != expectedWinner || saved.History == nil {
+				t.Fatalf("recorded results lost the row tiebreak: %+v, %v", saved, err)
 			}
 			assertMyGameIDs(t, pool, guest.HistoryHash)
 			if _, err := database.GetMyGameReplay(ctx, pool, guest.HistoryHash, room.Game.MatchID); !errors.Is(err, pgx.ErrNoRows) {

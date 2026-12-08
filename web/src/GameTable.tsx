@@ -7,6 +7,7 @@ import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview
 import { LiveCoach } from "./LiveCoach";
 import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { ScoreHistory } from "./ScoreHistory";
+import { FinalScoreCard } from "./FinalScoreCard";
 import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
 import { OpponentDraftMotion } from "./OpponentDraftMotion";
 import "./table.css";
@@ -186,36 +187,18 @@ type Rematch = { pending: boolean; onStart: () => void };
 function Results({ game, name, yourSeat, busy, rematch, rematchControls, children }: {
   game: Game; name: (seat: number) => string; yourSeat: number; busy: boolean; rematch?: Rematch; rematchControls?: ReactNode; children: ReactNode;
 }) {
-  const tied = game.winners.length === 2;
-  const winner = game.winners[0];
-  const [first, second] = game.players;
-  const [winnerScore, otherScore] = winner === 2 ? [second.score, first.score] : [first.score, second.score];
-  const equalPoints = winnerScore === otherScore;
-  const outcome = tied ? "You tied" : winner === yourSeat ? "You won" : `${name(winner)} won`;
-  return <section className="results" aria-label="Game result">
-    <h2>{outcome}{game.timedOutSeat ? " on time" : <> <span className="result-totals">{winnerScore}–{otherScore}</span></>}</h2>
-    {game.timedOutSeat ? <p>{game.timedOutSeat === yourSeat ? "You" : name(game.timedOutSeat)} ran out of time. Score at timeout was {winnerScore}–{otherScore}.</p> :
-      equalPoints && <p>{tied ? "Both players tied on points and completed rows." : "Completed horizontal rows decided the tie."}</p>}
+  return <FinalScoreCard table={game} name={name} yourSeat={yourSeat} beforeBreakdown={<>
     {rematchControls}
     {rematch && <div className="result-rematch">
       <button type="button" disabled={busy} onClick={rematch.onStart}>{rematch.pending ? "Starting rematch…" : "Rematch"}</button>
     </div>}
-    <table><caption className="sr-only">Scoring breakdown</caption><thead><tr><th scope="col">Points</th>
-      {[1,2].map(seat => <th key={seat} scope="col"><span title={name(seat)}>{name(seat)}</span></th>)}</tr></thead>
-      <tbody>{game.timedOutSeat ? <tr><th scope="row">At timeout</th>{game.players.map((p, i) => <td key={i}>{p.score}</td>)}</tr> :
-      (["Wall & floor", "Row bonuses", "Column bonuses", "Color bonuses", "Total"] as const).map((label, index) =>
-        <tr key={label}><th scope="row">{label}</th>{game.players.map((p, seat) => {
-          const { rows, columns, colors } = p.bonus;
-          return <td key={seat}>{[p.score - rows - columns - colors, rows, columns, colors, p.score][index]}</td>;
-        })}</tr>
-      )}</tbody>
-    </table>
+  </>}>
     {children}
     <div className="actions">
       <a href={isExperimentalVariant(game.variant) ? "/experimental" : "/"}>Create another room</a>
       <a href="/my-games">My Games</a>
     </div>
-  </section>;
+  </FinalScoreCard>;
 }
 
 export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, tileAnimations, liveRoomUpdate, draftMotion, openingMotion, onMove, onUndo, onRefresh, rematch, humanRematch }: {

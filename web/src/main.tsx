@@ -9,7 +9,7 @@ import { GuestPanel } from "./GuestPanel";
 import { PlayerMenu } from "./PlayerMenu";
 import { HomeScreenApp } from "./HomeScreenApp";
 import { Lobby, type ResumeGame } from "./Lobby";
-import { MyGamesPage, MyGamesReplayPage } from "./MyGames";
+import { MyGameResultsPage, MyGamesPage, MyGamesReplayPage } from "./MyGames";
 import { RecentGamesMenu } from "./RecentGamesMenu";
 import { Tutorial } from "./Tutorial";
 import { RoomPage } from "./RoomPage";
@@ -257,6 +257,7 @@ const learning = /^\/learn\/?$/.test(window.location.pathname);
 const myGames = /^\/my-games\/?$/.test(window.location.pathname);
 const replay = /^\/my-games\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
 const accountReplay = /^\/my-games\/account\/([^/]+)\/replay\/?$/.exec(window.location.pathname);
+const savedResults = /^\/my-games\/(account\/)?([^/]+)\/results\/?$/.exec(window.location.pathname);
 const labs = /^\/labs\/?$/.test(window.location.pathname);
 const coachRoom = route && window.location.pathname.startsWith("/room/") && new URLSearchParams(location.search).get("coach") === "1" ? route[1] : undefined;
 const openingHandoff = coachRoom ? null : takeOpeningHandoff();
@@ -265,6 +266,7 @@ if (route) document.title = "Room · Azul with friends";
 else if (experimental) document.title = "Experimental boards · Azul with friends";
 else if (learning) document.title = "Learn to play · Azul with friends";
 else if (myGames) document.title = "My Games · Azul with friends";
+else if (savedResults) document.title = "Final scores · Azul with friends";
 else if (replay || accountReplay) document.title = "Match replay · Azul with friends";
 if (labs || coachRoom) {
   const title = coachRoom ? "Private coaching" : "Labs";
@@ -277,6 +279,7 @@ if (labs || coachRoom) {
   });
 } else {
   root.render(route ? <RoomPage id={route[1]} experimentalPath={experimental} openingHandoff={openingHandoff} /> :
-    learning ? <Tutorial /> : myGames ? <MyGamesPage /> : replay ? <MyGamesReplayPage matchId={replay[1]} /> :
+    learning ? <Tutorial /> : myGames ? <MyGamesPage /> :
+    savedResults ? <MyGameResultsPage matchId={savedResults[2]} account={Boolean(savedResults[1])} /> : replay ? <MyGamesReplayPage matchId={replay[1]} /> :
     accountReplay ? <MyGamesReplayPage matchId={accountReplay[1]} account /> : <Welcome experimental={experimental} />);
 }

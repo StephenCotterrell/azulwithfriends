@@ -20,6 +20,13 @@ func ListAccountMyGames(ctx context.Context, pool *pgxpool.Pool, identity Verifi
 	return listMyGames(ctx, pool, accountMyGames, identity.Issuer, identity.Subject)
 }
 
+func GetAccountMyGameResults(ctx context.Context, pool *pgxpool.Pool, identity VerifiedHistoryIdentity, matchID string) (MyGameResults, error) {
+	if !identity.present() {
+		return MyGameResults{}, ErrHistoryIdentity
+	}
+	return getMyGameResults(ctx, pool, accountMyGames+" AND m.match_id = $3", identity.Issuer, identity.Subject, matchID)
+}
+
 func GetAccountMyGameReplay(ctx context.Context, pool *pgxpool.Pool, identity VerifiedHistoryIdentity, matchID string) (MyGameReplay, error) {
 	if !identity.present() {
 		return MyGameReplay{}, ErrHistoryIdentity
