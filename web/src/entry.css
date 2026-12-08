@@ -42,18 +42,15 @@
 .entry-resume:hover { background: var(--selected-hover); }
 .entry-option-card { min-height: 77px; padding: 13px 15px; border: 1px solid var(--border); background: var(--surface); }
 .entry-option-card:hover { background: var(--hover); }
-.entry-learn { text-decoration: none; }
-.entry-choices .entry-learn .entry-bot-mark .table-icon { width: 23px; height: 23px; margin: 0; }
 .entry-choice-text { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .entry-choice-text strong { font-size: 1.03rem; line-height: 1.25; }
 .entry-choice-text small { color: var(--text-muted); font-weight: 450; font-size: .85rem; line-height: 1.4; }
 .entry-resume .table-icon, .entry-option-card .table-icon { width: 20px; height: 20px; flex: none; color: var(--text-accent); }
-.entry-choices .table-icon:last-child { width: 16px; margin-left: auto; }
+:is(.entry-friend, .entry-solo, .entry-resume) > .table-icon:last-child { width: 16px; margin-left: auto; }
 .entry-bot-mark { display: grid; place-items: center; flex: none; width: 41px; height: 41px; border-radius: 7px; color: var(--text-accent); background: var(--surface-muted); }
 .entry-community { display: flow-root; min-width: 0; }
 .entry-community > .name-editor { margin-top: 23px; }
-.experimental-entry { margin-top: 18px; border-top: 1px solid var(--border-subtle); padding-top: 8px; }
-.experimental-entry a, .classic-home-link, .entry-my-games { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
+.classic-home-link, .entry-my-games { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
 .classic-home-link { gap: 9px; }
 .entry-my-games { gap: 6px; font-weight: 600; white-space: nowrap; }
 .entry-my-games[aria-disabled="true"] { opacity: .65; }
@@ -84,7 +81,6 @@
 .bot-undo-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: .9rem; font-weight: 650; }
 .bot-undo-picker select { width: auto; max-width: 100%; font-weight: 500; }
 .bot-undo-picker small { color: var(--text-muted); font-size: .8rem; font-weight: 450; }
-.entry-sheet .bot-undo-picker { flex: none; margin-top: 12px; }
 .roster-start .bot-undo-picker { margin-bottom: 12px; }
 .board-size-options input { width: 1em; height: 1em; margin: 0; accent-color: var(--text-accent); }
 .board-size-options label:has(:checked) { background: var(--selected); border-color: var(--border-selected); }
@@ -120,29 +116,6 @@
 .entry-close:hover { color: var(--text-heading); background: var(--hover); }
 #entry-sheet-intro { margin: 3px 0 12px; color: var(--text-muted); font-size: .95rem; }
 .entry-options-scroll { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.entry-options { min-width: 0; margin: 0; padding: 0; border: 0; }
-.entry-option {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 13px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--control);
-  cursor: pointer;
-}
-.entry-option + .entry-option { margin-top: 8px; }
-.entry-option input { flex: none; width: 17px; height: 17px; margin: 0; padding: 0; accent-color: var(--text-accent); }
-.entry-option:has(:checked) { background: var(--selected); border-color: var(--border-selected); }
-.entry-option:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
-.entry-option-text { min-width: 0; display: grid; gap: 2px; }
-.entry-option-text strong { font-size: 1rem; line-height: 1.2; color: var(--text-heading); }
-.entry-option-text small { color: var(--text-muted); font-size: .84rem; line-height: 1.35; }
-.opponents .entry-option { --tile-size: 27px; border-radius: 0; border-width: 0 0 1px; padding: 8px 5px; background: transparent; }
-.opponents .entry-option + .entry-option { margin-top: 0; }
-.opponents .entry-option:has(:checked) { background: var(--selected); border-radius: 7px; }
-.opponents .entry-option input { margin-left: auto; }
 .entry-submit { flex: none; width: 100%; min-height: 48px; margin-top: 13px; }
 @media (min-width: 650px) {
   .entry-sheet { margin: auto; border: 1px solid var(--border); border-radius: 14px; }
@@ -177,29 +150,3 @@
 .home-screen-app summary { cursor: pointer; padding: 12px 0; min-height: 44px; color: var(--link); }
 .home-screen-app form { display: grid; gap: 8px; margin: 12px 0; }
 .home-screen-app form button { justify-self: start; }
-
-@media (min-width: 1024px) {
-  .entry-home:not(.experimental-home) {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 28px clamp(24px, 4vw, 56px);
-    align-items: start;
-    width: min(100% - 80px, 1040px);
-    padding-top: clamp(24px, 5vh, 48px);
-  }
-  .entry-home:not(.experimental-home) > header { grid-column: 1 / -1; }
-  .entry-home:not(.experimental-home) h1 { font-size: clamp(72px, 8vw, 96px); }
-  .entry-home:not(.experimental-home) .entry-choices {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    min-width: 0;
-    margin: 0;
-  }
-  .entry-home:not(.experimental-home) :is(.entry-resume, .entry-create) { grid-column: 1 / -1; }
-  .entry-home:not(.experimental-home) .lobby {
-    padding: 16px 18px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-  }
-  .entry-home:not(.experimental-home) .lobby-list { max-height: clamp(8rem, 30vh, 18rem); }
-}

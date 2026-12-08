@@ -94,8 +94,7 @@ async function openMyGames(page) {
 
 async function startSolo(page) {
   await page.goto('/');
-  await page.getByRole('button', {name: /Play the computer/}).click();
-  await page.getByRole('button', {name: 'Start against Beginner', exact: true}).click();
+  await page.getByRole('button', {name: 'Start game', exact: true}).click();
   await page.locator('.game-table').waitFor();
   assert.equal(await page.locator('[data-live-coach]').count(), 0, 'ordinary Classic Beginner matches keep guest play free of coaching controls');
   return roomGame(page);
@@ -194,7 +193,7 @@ async function verifyEmptyGuest(page, showAccount) {
   }
   await play.click();
   await page.waitForURL(url => url.pathname === '/');
-  await page.getByRole('button', {name: /Play the computer/}).waitFor();
+  await page.getByRole('button', {name: 'Start game', exact: true}).waitFor();
 }
 
 async function verifyHistoryFirst(page, matchId) {

@@ -1,0 +1,105 @@
+.bot-play-card {
+  min-width: 0;
+  padding: clamp(12px, 3.5vw, 23px) clamp(12px, 3.5vw, 23px) 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.bot-play-card > h2 {
+  margin: 0 0 14px;
+  color: var(--text-heading);
+  font: 400 clamp(1.85rem, 7.5vw, 2.5rem)/1.06 Georgia, serif;
+  letter-spacing: -.045em;
+}
+.bot-play-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.bot-opponent, .bot-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 11px;
+  min-height: 44px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.bot-opponent { background: var(--selected); color: var(--text-heading); font-size: .94rem; }
+.bot-opponent:hover { background: var(--selected-hover); }
+.opponent-chevron {
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px 1px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.bot-opponent[aria-expanded="true"] .opponent-chevron { transform: translateY(3px) rotate(225deg); }
+.bot-start .table-icon, .bot-rules-label .table-icon { width: 14px; height: 14px; }
+@media (max-width: 360px) {
+  .bot-play-actions { column-gap: 7px; }
+  .bot-opponent, .bot-start { padding-inline: 8px; }
+  .bot-start .table-icon { display: none; }
+}
+.bot-board-details {
+  margin-top: 13px;
+  border-top: 1px solid var(--border-subtle);
+}
+.bot-board-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 44px;
+  padding-block: 6px;
+  list-style: none;
+  cursor: pointer;
+  font-size: .88rem;
+}
+.bot-board-details summary::-webkit-details-marker { display: none; }
+.bot-board-details summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bot-board-name { color: var(--text-muted); }
+.bot-rules-label { display: inline-flex; align-items: center; gap: 4px; color: var(--link); font-weight: 600; }
+.bot-board-details[open] .bot-rules-label .table-icon { transform: rotate(90deg); }
+.bot-board-details summary:hover .bot-rules-label { text-decoration: underline; text-underline-offset: .2em; }
+.bot-board-details .play-guide { margin: 0 0 12px; font-size: .9rem; }
+.bot-board-details .play-guide a { overflow-wrap: anywhere; min-height: 44px; padding-block: 12px; }
+
+.bot-picker-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 20px);
+  padding: 11px 16px max(16px, env(safe-area-inset-bottom, 0px));
+}
+.bot-picker-content .entry-sheet-head { flex: none; }
+.bot-picker-content .entry-options-scroll { margin-inline: -3px; padding-inline: 3px; }
+.bot-picker-content .bot-undo-picker { margin: 10px 1px 0; }
+.bot-picker-list { list-style: none; margin: 3px 0 0; padding: 0; }
+.bot-picker-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+}
+.bot-picker-choice:hover { background: var(--hover); }
+.bot-picker-choice[aria-pressed="true"] { border-radius: 5px; background: var(--selected); }
+.bot-picker-choice:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.bot-picker-label { display: grid; gap: 3px; padding-inline-end: 18px; }
+.bot-picker-label strong { color: var(--text-heading); font-size: .94rem; line-height: 1.2; }
+.bot-picker-label small { color: var(--text-muted); font-size: .82rem; line-height: 1.3; font-weight: 400; }
+.bot-current { position: absolute; inset-inline-end: 10px; color: var(--text-accent); }
+
+@media (pointer: coarse) and (max-width: 960px) and (max-height: 500px) {
+  .entry-sheet.bot-picker { margin: auto auto 0; border-bottom: 0; border-radius: 20px 20px 0 0; }
+  .bot-picker-content {
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+}

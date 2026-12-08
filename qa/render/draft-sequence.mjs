@@ -116,10 +116,14 @@ async function draft(page, source) {
 
 async function startBeginner(page, undo = false) {
   await page.goto(origin.href);
-  await page.getByRole('button', { name: /Play the computer/ }).click();
-  assert.equal(await page.locator('input[value=beginner]').isChecked(), true);
-  if (undo) await page.getByLabel('Undo', { exact: true }).selectOption('unlimited');
-  await page.getByRole('button', { name: 'Start against Beginner' }).click();
+  const opponent = page.getByRole('button', { name: 'Beginner, computer opponent', exact: true });
+  await opponent.waitFor();
+  if (undo) {
+    await opponent.click();
+    await page.getByLabel('Undo', { exact: true }).selectOption('unlimited');
+    await page.getByRole('button', { name: 'Close computer difficulty', exact: true }).click();
+  }
+  await page.getByRole('button', { name: 'Start game', exact: true }).click();
   await page.locator(table).waitFor();
   await watch(page);
 }

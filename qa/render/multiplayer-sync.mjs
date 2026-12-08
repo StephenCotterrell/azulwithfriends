@@ -97,7 +97,7 @@ async function play(browser) {
   const host = await browser.newPage({reducedMotion:'no-preference'});
   const guest = await browser.newPage({reducedMotion:'no-preference'}); // independent cookie jar
   await host.goto(base.href);
-  await host.locator('.entry-create').click();
+  await host.getByRole('button', {name:/^Invite a friend/}).click();
   await host.getByRole('button', {name:'Create private game'}).click();
   const invite = await readInviteLink(host);
   assert.equal(new URL(invite).origin, base.origin);

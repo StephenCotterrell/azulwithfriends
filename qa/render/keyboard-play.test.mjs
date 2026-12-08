@@ -7,6 +7,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { fixtureSlug, installMockApi } from './mock-api.mjs';
+import { recentGamesDialog, recentGamesTrigger } from './recent-games.mjs';
 import { serveDist } from './static-server.mjs';
 
 const repository = fileURLToPath(new URL('../../', import.meta.url));
@@ -101,9 +102,14 @@ async function inRoom(browser, { size, stage = 'active', viewport = { width: 128
     page.on('request', request => { if (isMove(request)) posts.push(request.postDataJSON()); });
     const slug = fixtureSlug(size);
     if (resume) {
-      await page.route(server.baseURL + '/api/lobby', route => route.fulfill({ json: { rooms: [], resumeGame: slug } }));
+      await page.route(server.baseURL + '/api/my-games/recent-rooms', route => route.fulfill({json: {rooms: [{
+        slug, variant: size, state: 'active', opponentName: 'Morgan Lee', activityAt: '2025-01-16T10:00:00Z',
+      }]}}));
       await page.goto(server.baseURL);
-      const link = page.getByRole('link', { name: /^Resume game/ });
+      await tabTo(page, recentGamesTrigger(page));
+      await page.keyboard.press('Enter');
+      const link = recentGamesDialog(page).getByRole('link', {name: 'Resume', exact: true});
+      await link.waitFor();
       await tabTo(page, link);
       await page.keyboard.press('Enter');
       await page.waitForURL(server.baseURL + '/room/' + slug);

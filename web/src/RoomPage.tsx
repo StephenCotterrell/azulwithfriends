@@ -1,5 +1,6 @@
 import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { APIError, botPersonalities, botUndoModes, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type Move, type RematchResponse, type Room } from "./api";
+import { rememberStartedBot } from "./botPreference";
 import { BotUndoPicker } from "./BotUndoPicker";
 import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { TurnAlerts } from "./TurnAlerts";
@@ -60,6 +61,11 @@ function roomReflectsAction(room: Room, action: RoomAction) {
     }
     case "close": return false; // A closed room returns 404.
   }
+}
+
+function rememberStartedRoomBot(room: Room, action: RoomAction) {
+  if (action.name === "start") rememberStartedBot(room);
+  else if (action.name === "rematch") rememberStartedBot(room, action.body.revision + 1);
 }
 
 function roomPageVisible() {
@@ -371,6 +377,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
         setReadError("");
         if (uncertain) {
           const confirmed = roomReflectsAction(snapshot, uncertain);
+          if (confirmed && !privateCoaching) rememberStartedRoomBot(snapshot, uncertain);
           if (uncertain.name === "join") {
             setRetryJoin(!confirmed);
             setActionError(confirmed ? "" : "Couldn’t join the room. Try again.");
@@ -481,6 +488,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       if (action.name === "join" || action.name === "rematch" || (action.name === "rematch-offer" &&
         (action.body.response === "offer" || action.body.response === "accept"))) await prepareHistoryBrowser();
       const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
+      if (!privateCoaching) rememberStartedRoomBot(updated, action);
       // A concurrent room action may have taken its snapshot before the rename.
       const renamed = lastRename.current;
       setRoomSnapshot({
