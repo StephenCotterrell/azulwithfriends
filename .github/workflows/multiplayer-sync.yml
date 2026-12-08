@@ -6,6 +6,10 @@ on:
       - web/src/RoomPage.tsx
       - web/src/GameTable.tsx
       - web/src/LiveCoach.tsx
+      - web/src/LiveCoachComparison.tsx
+      - web/src/CoachBoardPreview.tsx
+      - web/src/coach-board-preview.css
+      - web/src/Ceramic.tsx
       - web/src/live-coach.css
       - web/src/TableBoard.tsx
       - web/src/main.tsx
@@ -20,10 +24,12 @@ on:
       - web/src/EntrySheet.tsx
       - web/src/HumanRematch.tsx
       - internal/httpapp/**
+      - internal/game/coach_live.go
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
       - qa/render/labs.mjs
       - qa/render/live-coach.mjs
+      - qa/render/coach-board-preview.mjs
       - qa/render/replay-coach.mjs
       - qa/render/draft-frames.mjs
       - qa/render/chess-clock.mjs

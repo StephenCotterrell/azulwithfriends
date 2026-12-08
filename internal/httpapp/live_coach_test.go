@@ -42,14 +42,15 @@ type liveCoachReply struct {
 }
 
 type liveCoachResponse struct {
-	MatchID           string             `json:"matchId"`
-	Revision          int                `json:"revision"`
-	Round             int                `json:"round"`
-	Pick              game.DraftBranch   `json:"pick"`
-	Prediction        *game.DraftBranch  `json:"prediction"`
-	Alternatives      []game.DraftBranch `json:"alternatives"`
-	ReplyToPick       *liveCoachReply    `json:"replyToPick"`
-	ReplyToPrediction *liveCoachReply    `json:"replyToPrediction"`
+	MatchID           string              `json:"matchId"`
+	Revision          int                 `json:"revision"`
+	Round             int                 `json:"round"`
+	Pick              game.DraftBranch    `json:"pick"`
+	Prediction        *game.DraftBranch   `json:"prediction"`
+	Alternatives      []game.DraftBranch  `json:"alternatives"`
+	Previews          []game.DraftPreview `json:"previews"`
+	ReplyToPick       *liveCoachReply     `json:"replyToPick"`
+	ReplyToPrediction *liveCoachReply     `json:"replyToPrediction"`
 }
 
 func getLiveCoach(t *testing.T, handler http.Handler, path string, cookie *http.Cookie, body string) liveCoachResponse {

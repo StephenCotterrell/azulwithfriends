@@ -49,6 +49,63 @@ export function SupplyTiles({ table, palette, selected, canPick, onPick, guideId
   </>;
 }
 
+type PatternLine = Board["lines"][number];
+
+function PatternTiles({ row, line, added = 0, projected = 0, pick }: {
+  row: number; line: PatternLine; added?: number; projected?: number; pick?: Color;
+}) {
+  const firstFilled = row - line.count;
+  return Array.from({ length: row }, (_, col) => {
+    const filled = col >= firstFilled;
+    const preview = !filled && col >= firstFilled - projected;
+    return <Ceramic key={col} color={filled ? line.color || undefined : preview ? pick : undefined}
+      preview={preview} arrival={filled && col < firstFilled + added} />;
+  });
+}
+
+export function ReadOnlyPatternRow({ row, line, added, compact = false }: {
+  row: number; line: PatternLine; added?: number; compact?: boolean;
+}) {
+  const description = `Pattern line ${row}, ${line.count} of ${row}${line.color ? " " + line.color : ""}`;
+  return <div className="pattern-row" data-draft-pattern={compact ? row : undefined} data-preview-line={added !== undefined ? row : undefined}
+    role="img" aria-label={added ? `${description}, ${added} newly placed` : description}>
+    <span className="row-note">{row}</span><PatternTiles row={row} line={line} added={added} />
+  </div>;
+}
+
+export function BoardWallRow({ row, wall, line, palette, scored, preview }: {
+  row: number; wall: boolean[]; line: PatternLine; palette: readonly Color[]; scored?: boolean; preview?: boolean;
+}) {
+  return <div className="wall-row" role="group" aria-label={`Wall row ${row}`} data-preview-wall-row={preview ? row : undefined}>
+    {wall.map((filled, col) => {
+      const color = palette[(col - (row - 1) + palette.length) % palette.length];
+      const pending = !filled && line.count === row && line.color === color;
+      return <span key={col} data-scored={filled && scored || undefined} role="img"
+        aria-label={`${color}, ${filled ? "filled" : pending ? "pending until end of round" : "empty"}`}
+        title={pending ? "Completed pattern line: this tile will move here at the end of the round." : undefined}>
+        <Ceramic color={color} ghost={!filled} pending={pending} />
+      </span>;
+    })}
+  </div>;
+}
+
+export function FloorPenalties({ floor, previewMarker = false, added }: {
+  floor: Board["floor"]; previewMarker?: boolean; added?: number;
+}) {
+  return <ol className="floor" aria-label="Floor penalties" data-preview-floor={added !== undefined || undefined}>
+    {floorCosts.map((cost, index) => {
+      const preview = previewMarker && index === floor.length;
+      const tile = preview ? "first" : floor[index];
+      const label = tile === "first" ? "first-player marker" : tile ?? "empty";
+      const arrival = added !== undefined && index >= floor.length - added && index < floor.length;
+      return <li key={index} data-draft-floor={added === undefined ? index : undefined}>
+        <span className="sr-only">Floor space {index + 1}, {preview && "preview of "}{label}{arrival && ", newly placed"}, minus {cost}</span>
+        <Ceramic color={tile} preview={preview} arrival={arrival} /><span className="floor-cost" aria-hidden="true">{`−${cost}`}</span>
+      </li>;
+    })}
+  </ol>;
+}
+
 export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorOnlyFocus, guideId, scoredRows }: {
   player: Board; palette: readonly Color[]; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: TileGroup | null; legalMoves: Move[];
   previewMarker: boolean; busy: boolean;
@@ -61,15 +118,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
   const savingSelection = !!selected && saving;
   const floorHeading = <h3 className="board-heading" data-floor-only={floorOnlyFocus || undefined}
     tabIndex={floorOnlyFocus ? -1 : undefined} aria-describedby={floorOnlyFocus ? "draft-selection" : undefined}>Floor</h3>;
-  const floor = <ol className="floor" aria-label="Floor penalties">{floorCosts.map((cost, index) => {
-      const preview = previewMarker && index === player.floor.length;
-      const tile = preview ? "first" : player.floor[index];
-      const label = tile === "first" ? "first-player marker" : tile ?? "empty";
-      return <li key={index} data-draft-floor={index}>
-        <span className="sr-only">Floor space {index + 1}, {preview && "preview of "}{label}, minus {cost}</span>
-        <Ceramic color={tile} preview={preview} /><span className="floor-cost" aria-hidden="true">{`−${cost}`}</span>
-      </li>;
-    })}</ol>;
+  const floor = <FloorPenalties floor={player.floor} previewMarker={previewMarker} />;
   return <section className={`player-board${own ? " own" : ""}${compact ? " compact" : ""}`} data-draft-seat={seat}
     aria-label={`${name}, seat ${seat}${compact ? ", opponent board" : ""}`}>
     <header className="board-header">
@@ -103,12 +152,6 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
         const blocked = !selected || enabled || guideId ? "" : line.count >= row ? "line full" :
           line.count && line.color !== selected.color ? `line already holds ${line.color}` : `${selected.color} already on this wall row`;
         const description = `Pattern line ${row}, ${line.count} of ${row}${line.color ? " " + line.color : ""}`;
-        const slots = Array.from({ length: row }, (_, col) => {
-          const filled = col >= capacity;
-          const preview = !filled && col >= capacity - projected;
-          return <Ceramic key={col} color={filled ? line.color || undefined : preview ? selected!.color : undefined} preview={preview} />;
-        });
-        const wall = player.wall[index];
         return <div key={row} className="board-row">
           {own ? <button type="button" className="pattern-row" data-row={row} data-draft-pattern={row} data-legal={enabled ? "yes" : undefined}
             data-tutorial-target={guideId && enabled ? true : undefined} disabled={!enabled || busy}
@@ -118,19 +161,9 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
               <span className="line-number">{row}</span>
               {overflow > 0 && <span className="overflow-note" title={floorLabel}>{overflow} to floor</span>}
             </span>
-            <span className="pattern-tiles">{slots}</span>
-          </button> : <div className="pattern-row" data-draft-pattern={compact ? row : undefined}
-            role="img" aria-label={description}><span className="row-note">{row}</span>{slots}</div>}
-          <div className="wall-row" role="group" aria-label={`Wall row ${row}`}>
-            {wall.map((filled, col) => {
-              const color = palette[(col - index + palette.length) % palette.length];
-              const pending = !filled && line.count === row && line.color === color;
-              return <span key={col} data-scored={filled && scoredRows?.includes(row) || undefined} role="img" aria-label={`${color}, ${filled ? "filled" : pending ? "pending until end of round" : "empty"}`}
-                title={pending ? "Completed pattern line: this tile will move here at the end of the round." : undefined}>
-                <Ceramic color={color} ghost={!filled} pending={pending} />
-              </span>;
-            })}
-          </div>
+            <span className="pattern-tiles"><PatternTiles row={row} line={line} projected={projected} pick={selected?.color} /></span>
+          </button> : <ReadOnlyPatternRow row={row} line={line} compact={compact} />}
+          <BoardWallRow row={row} wall={player.wall[index]} line={line} palette={palette} scored={scoredRows?.includes(row)} />
         </div>;
       })}
       {alignedFloor && <>

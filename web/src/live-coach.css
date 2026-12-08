@@ -30,7 +30,7 @@
   min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
   padding: .8rem .8rem max(.8rem, env(safe-area-inset-bottom));
 }
-.live-coach-intro, .live-coach-status, .live-coach .coach-model, .live-coach .coach-match {
+.live-coach-intro, .live-coach-status, .live-coach .coach-match {
   margin: 0 0 .6rem;
   font-size: .9rem;
   line-height: 1.45;
@@ -48,8 +48,6 @@
 .live-bot-result p { margin: 0; font-size: .87rem; line-height: 1.45; }
 .live-bot-result p + p { margin-top: .35rem; font-weight: 650; }
 .live-coach-status { display: block; margin-top: .55rem; margin-bottom: 0; }
-.live-coach [data-live-coach-report] { margin-top: .8rem; }
-.live-coach .coach-branch .coach-reply { margin-top: .45rem; color: var(--text); }
 .live-coach .coach-match { margin-top: .55rem; font-weight: 650; }
 @media (min-width: 540px) and (orientation: landscape) {
   .live-coach-sheet {
@@ -73,3 +71,31 @@
   .playing .game-heading:has(.live-coach) h1 { grid-row: 1; }
   .playing .game-heading:has(.live-coach) .turn { grid-row: 2; }
 }
+
+.live-coach [data-live-coach-report] { margin-top: 0; }
+.live-preview-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+  color: var(--text-muted); font-size: .83rem; font-weight: 650;
+}
+.live-preview-choice select {
+  min-width: 0; min-height: 44px; padding: .25rem .5rem; border-radius: .4rem;
+  border: 1px solid var(--border-control); color: var(--text); background: var(--control);
+  font-family: inherit; font-size: 1rem; font-weight: 600;
+}
+.live-preview-branch { min-width: 0; }
+.live-preview-branch .coach-move { margin: .45rem 0; font-size: 1rem; line-height: 1.35; }
+.live-preview-scoring {
+  margin: .6rem 0 0; padding: .55rem .65rem; background: var(--surface-muted);
+  border: 1px solid var(--border-subtle); border-radius: .45rem; font-variant-numeric: tabular-nums;
+}
+.live-preview-totals { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; margin: 0; }
+.live-preview-totals > div + div { border-inline-start: 1px solid var(--border); padding-inline-start: .65rem; }
+.live-preview-totals dt { font-size: .78rem; color: var(--text-muted); }
+.live-preview-totals dd { margin: .1rem 0 0; font: 600 1.35rem/1.1 Georgia, serif; color: var(--text-heading); }
+.live-preview-scoring p, .live-preview-method p, .live-preview-branch .coach-reply {
+  margin: .35rem 0 0; font-size: .82rem; line-height: 1.35;
+}
+.live-preview-comparison { color: var(--text-muted); }
+.live-preview-branch .coach-reply { margin: .55rem 0 0; }
+.live-preview-method { margin-top: .25rem; font-size: .82rem; }
+.live-preview-method summary { width: fit-content; padding-block: .7rem; color: var(--link); cursor: pointer; }

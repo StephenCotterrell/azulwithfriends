@@ -272,7 +272,7 @@ async function assertIneligibleRoom(page) {
 }
 
 async function assertNoCoaching(page) {
-  assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move]').count(), 0);
+  assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move], [data-coach-board-preview]').count(), 0);
 }
 
 async function startCoachingGame(page) {
