@@ -7,6 +7,7 @@ import { chromium, devices, webkit } from 'playwright';
 import { checkIPhonePreview, checkLiveCoach } from './live-coach.mjs';
 import { checkReplayCoach } from './replay-coach.mjs';
 import { readInviteLink } from './invite-link.mjs';
+import { openRecentGames } from './recent-games.mjs';
 
 const disabled = localOrigin(process.env.AZUL_LABS_TEST_DISABLED_ORIGIN || 'http://127.0.0.1:8080');
 const guestOnly = process.argv.includes('--guest-only');
@@ -60,12 +61,9 @@ async function guestPlay(browser) {
       if (pathname.startsWith('/api/labs')) authCalls.push(pathname);
     });
     await page.goto('/');
-    await page.locator('.entry-solo').waitFor();
+    await page.getByRole('button', {name: 'Beginner, computer opponent', exact: true}).waitFor();
     assert.equal(await page.getByRole('link', {name: 'Labs', exact: true}).count(), 0);
-    await page.locator('.entry-solo').click();
-    const setup = page.getByRole('dialog', {name: 'Computer difficulty'});
-    assert(await setup.getByRole('radio', {name: /^Beginner/}).isChecked());
-    await setup.getByRole('button', {name: 'Start against Beginner', exact: true}).click();
+    await page.getByRole('button', {name: 'Start game', exact: true}).click();
     const board = page.locator('.game-table[data-turn="1"]');
     await board.waitFor();
     await assertNoCoaching(page);
@@ -199,7 +197,8 @@ async function checkIdentity(browser, identity, allow) {
       await page.getByRole('heading', {name: 'Invite required', exact: true}).waitFor();
       assert.equal(await shell.count(), 0);
       await page.getByRole('link', {name: 'Back to game'}).click();
-      await page.getByRole('link', {name: /Resume game/}).click();
+      const recent = await openRecentGames(page);
+      await recent.getByRole('link', {name: 'Resume', exact: true}).and(recent.locator(`a[href="/room/${solo.slug}"]`)).click();
       const resumed = await playDraft(page);
       assert.equal(resumed.id, solo.id, 'Labs denial lost the original guest room');
       assert(resumed.game.revision > solo.game.revision);
@@ -345,7 +344,7 @@ async function multiplayer(browser, identity) {
         if (new URL(req.url()).pathname.startsWith('/api/labs/rooms/')) privateReads.push(req.url());
       });
       await host.goto('/');
-      await host.locator('.entry-create').click();
+      await host.getByRole('button', {name:/^Invite a friend/}).click();
       await host.getByRole('button', {name: 'Create private game'}).click();
       await guest.goto(await readInviteLink(host));
       await host.getByRole('button', {name: 'Start game', exact: true}).click();

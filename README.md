@@ -1,6 +1,6 @@
 # Azul with Friends
 
-A two-player browser adaptation of Azul built with Go, React, TypeScript and PostgreSQL. Select **Invite a friend** to create a private game, or use **Open a public game** in the lobby to list an open seat. Opening an invitation claims the open seat. Guests can also join directly from the lobby. Once both players are seated, the host selects **Start game**. For solo play, choose **Play the computer**, pick a difficulty and start the private game. **Beginner** is preselected. You can play as a guest without signing in or choosing a display name. [Play Azul with Friends](https://azulwithfriends.com)
+A two-player browser adaptation of Azul built with Go, React, TypeScript and PostgreSQL. Under **Play the computer**, select **Start game** to start a fresh private game. **Beginner** is selected on your first visit. Select the bot name to change difficulty. Your browser remembers the bot from your last successful start for each board size. Select **Invite a friend** for a private game, or use **Open a public game** in the lobby to list an open seat. Opening an invitation claims the open seat. Guests can also join directly from the lobby. Once both players are seated, the host selects **Start game**. You can play as a guest without signing in or choosing a display name. [Play Azul with Friends](https://azulwithfriends.com)
 
 Private games between friends start untimed by default. To play on time, select **Use a chess clock** when creating the room. Each player starts with 10 minutes and earns 5 seconds per accepted draft. The host can choose 1–120 minutes and an increment of 0–60 seconds. Both players see these rules before starting. Running out of time loses the game even if you lead on points. A rematch starts both clocks afresh with the same rules.
 
@@ -8,7 +8,7 @@ The game uses the standard colored wall. The server randomly selects the first p
 
 Choose **Learn to play** in the Classic lobby, or open `/learn` directly. Compare two places for the same yellow tiles, then choose **Practice with Beginner** to see how a computer opponent can take the tiles you leave in the center. Both lessons run in the browser. Choose **Play against Beginner** in the opening lesson or **Play a full game** after practice to start a fresh private Classic game against Beginner as a guest. The local setup below supports the entire path through the first computer reply.
 
-After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. Open **My Games** from the homepage for recent games, then choose **View all games** for the full history.
+After a bot match ends, choose **Rematch** on the final scores to start a fresh game in the same room with the same bot personality. Open **My Games** from the homepage to resume a recent game, or choose **View all games** for the full history.
 
 Before starting a bot game, choose **Off** (the default), **Once per round**, or **Unlimited** under **Undo**. The setting applies to every round and carries into bot rematches. **Undo** restores the board to before your latest draft, including any bot reply. It can only rewind moves made in the current unscored round.
 

@@ -1,4 +1,5 @@
 import { roomPath, type RecordedPosition, type Room } from "./api";
+import { rememberStartedBot } from "./botPreference";
 import { planOpponentDraft } from "./opponentDraft";
 
 // The lobby and room are separate documents. Carry the public deal across
@@ -6,6 +7,7 @@ import { planOpponentDraft } from "./opponentDraft";
 const key = "azul.solo-opening.v1";
 
 export function enterSoloRoom(room: Room, coaching = false) {
+  if (!coaching) rememberStartedBot(room);
   try {
     sessionStorage.removeItem(key);
     if (room.openingMotion && !document.hidden) {

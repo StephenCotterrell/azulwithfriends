@@ -13,6 +13,10 @@ const visible = (p, selector) => p.locator(selector).first().waitFor({state: 'vi
 const textVisible = (p, string) => p.getByText(string, {exact: true}).first().waitFor({state: 'visible'});
 const button = (p, name) => p.getByRole('button', {name, exact: true});
 const heading = (p, name) => p.getByRole('heading', {name, exact: true}).waitFor();
+const botChip = (p, name) => button(p, `${name}, computer opponent`);
+const botPicker = p => p.getByRole('dialog', {name:'Choose a bot', exact:true});
+const openPublicLobby = p => p.locator('.public-lobby > summary').click();
+const inviteFriend = p => p.getByRole('button', {name:/^Invite a friend/}).click();
 const active = {stage: 'active'};
 const final = {stage: 'final'};
 function add(id, title, family, variant, path, fixture, prepare, extra = {}) {
@@ -71,15 +75,28 @@ async function showRematch(p) {
 }
 const offerFromGuest = {stage:'final', rematch:{attempt:1, offeredBy:2, status:'offered'}};
 
-onHome('home', 'Classic entry with empty lobby', 5, {}, p => textVisible(p, 'No open games right now.'));
+onHome('home', 'Classic entry with empty lobby and Beginner selected', 5, {}, async p => {
+  await botChip(p, 'Beginner').waitFor();
+  await button(p, 'Start game').waitFor();
+  const rules = p.locator('summary[aria-label="Game rules"]');
+  await rules.click();
+  await p.getByRole('link', {name:'Publisher’s rulebook', exact:true}).waitFor();
+  await rules.click();
+  await p.getByRole('link', {name:'Publisher’s rulebook', exact:true}).waitFor({state:'hidden'});
+});
 add('labs-disabled', 'Private Labs disabled', 'Entry', 5, '/labs', {}, async p => {
   await textVisible(p, 'Labs is turned off.');
   await p.getByRole('link', {name: 'Back to game', exact: true}).waitFor();
 });
-onHome('lobby', 'Open public seats and resumable match', 5, {lobby:'populated', resume:true}, async p => {
-  await visible(p, '.lobby-list'); await visible(p, '.entry-resume');
+onHome('lobby', 'Open Classic public seats', 5, {lobby:'populated', resume:true}, async p => {
+  await openPublicLobby(p);
+  await visible(p, '.lobby-list');
+  await p.locator('.entry-resume').waitFor({state:'detached'});
 });
-onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, p => textVisible(p, 'Couldn’t update the lobby. Refresh to try again.'));
+onHome('lobby-error', 'Lobby refresh unavailable', 5, {lobby:'error'}, async p => {
+  await openPublicLobby(p);
+  await textVisible(p, 'Couldn’t update the lobby. Refresh to try again.');
+});
 onHome('recent-games-empty', 'Recent games for a new browser', 5, {yourSeat:0}, async page => {
   const release = Promise.withResolvers();
   const recentURL = new URL('/api/my-games/recent-rooms', page.url()).href;
@@ -166,22 +183,75 @@ onHome('learn-quick-start', 'Start a fresh Beginner game directly from the openi
   await showSoloOpening(page, data, 5, 'Beginner');
 });
 onHome('create-private', 'Create a link-only game', 5, {}, async p => {
-  await p.locator('.entry-create').click(); await button(p,'Create private game').waitFor();
+  await inviteFriend(p); await button(p,'Create private game').waitFor();
 });
 onHome('create-timed', 'Set a clock for a link-only game', 5, {}, async p => {
-  await p.locator('.entry-create').click();
+  await inviteFriend(p);
   await p.getByRole('checkbox',{name:'Use a chess clock'}).check();
   await p.getByLabel('Minutes per player').waitFor();
   await button(p,'Create private game').waitFor();
 });
 onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
-  await p.locator('.entry-solo').click(); await heading(p, 'Computer difficulty');
-  const levels = await p.getByRole('dialog').getByRole('radio').evaluateAll(inputs => inputs.map(input => input.value));
-  if (levels.join(',') !== 'noob,beginner,intermediate,competitive,tactical,advanced,master') throw Error('Wrong Classic bot choices');
+  await botChip(p, 'Beginner').press('Enter');
+  const picker = botPicker(p);
+  await picker.getByRole('heading', {name:'Choose a bot', exact:true}).and(p.locator(':focus')).waitFor();
+  const opponents = picker.getByRole('list', {name:'Computer opponents', exact:true}).getByRole('button');
+  assert.deepEqual(await opponents.evaluateAll(items => items.map(item => item.getAttribute('aria-label'))),
+    ['First-timer', 'Beginner', 'Intermediate', 'Competitive', 'Tactical', 'Advanced', 'Master']);
+  assert.equal(await button(picker, 'Beginner').getAttribute('aria-pressed'), 'true');
+  await p.keyboard.press('Tab');
+  await button(picker, 'Close computer difficulty').and(p.locator(':focus')).waitFor();
+  await p.keyboard.press('Escape');
+  await picker.waitFor({state:'hidden'});
+  await botChip(p, 'Beginner').and(p.locator(':focus')).waitFor();
+  await botChip(p, 'Beginner').click();
 });
 onHome('bot-picker-master', 'Last of seven computer opponents', 5, {}, async p => {
-  await p.locator('.entry-solo').click(); await p.locator('label:has(input[value="master"])').click();
-  await button(p, 'Start against Master').waitFor();
+  await botChip(p, 'Beginner').click();
+  await button(botPicker(p), 'Master').press('Enter');
+  await botPicker(p).waitFor({state:'hidden'});
+  await botChip(p, 'Master').and(p.locator(':focus')).waitFor();
+  await botChip(p, 'Master').click();
+  assert.equal(await button(botPicker(p), 'Master').getAttribute('aria-pressed'), 'true');
+});
+onHome('classic-bot-preference', 'Classic bot choice, failed start, and confirmed retry', 5, {}, async (p, data) => {
+  const entry = p.url();
+  const writes = [];
+  p.on('request', request => {
+    if (request.method() !== 'GET') writes.push({path: new URL(request.url()).pathname, body: request.postDataJSON()});
+  });
+  async function choose(current, next) {
+    await botChip(p, current).click();
+    await button(botPicker(p), next).click();
+    await botPicker(p).waitFor({state:'hidden'});
+    await botChip(p, next).waitFor();
+  }
+  await choose('Beginner', 'Tactical');
+  await p.reload();
+  await botChip(p, 'Beginner').waitFor();
+  assert.deepEqual(writes, [], 'Choosing a bot must not start or remember a game');
+  await choose('Beginner', 'Tactical');
+  await button(p, 'Start game').click();
+  await showSoloOpening(p, data, 5, 'Tactical');
+  await p.goto(entry);
+  await botChip(p, 'Tactical').waitFor();
+
+  await choose('Tactical', 'Master');
+  await p.route(new URL('/api/solo-games', entry).href, route =>
+    route.fulfill({status:503, json:{error:'The start was interrupted.'}}), {times:1});
+  await button(p, 'Start game').click();
+  await p.getByRole('alert').filter({hasText:'The start was interrupted.'}).waitFor();
+  await p.reload();
+  await botChip(p, 'Tactical').waitFor();
+  await button(p, 'Retry against Master').click();
+  await showSoloOpening(p, data, 5, 'Master');
+  const starts = writes.filter(write => write.path === '/api/solo-games').map(write => write.body);
+  assert.deepEqual(starts.map(start => start.level), ['tactical', 'master', 'master']);
+  assert.deepEqual(starts[2], starts[1], 'Retry must preserve the interrupted start');
+  assert.notEqual(starts[0].id, starts[1].id);
+  await p.goto(entry);
+  await botChip(p, 'Master').waitFor();
+  await button(p, 'Retry against Master').waitFor({state:'detached'});
 });
 onHome('player-menu', 'Open player menu', 5, {}, async p => {
   await button(p, 'Player menu').click(); await visible(p, '.appearance-toggle');
@@ -208,6 +278,30 @@ onHome('experimental-solo-retry', 'Interrupted 6 × 6 start against Intermediate
   await chooseSize(p,6); await chooseIntermediate(p); await p.locator('.entry-solo').click();
   await textVisible(p,'Retry 6 × 6 against Intermediate'); await visible(p, '[role=alert]');
 });
+onHome('experimental-bot-preference', 'Separate experimental bot choices and unsupported-level fallback', 6, {}, async (p, data) => {
+  const entry = p.url();
+  await chooseSize(p, 6);
+  await chooseIntermediate(p);
+  await p.reload();
+  await chooseSize(p, 6);
+  await chooseIntermediate(p);
+  await p.locator('.entry-solo').click();
+  await showSoloOpening(p, data, 6, 'Intermediate');
+  await p.goto(entry);
+  await chooseSize(p, 6);
+  await difficultyPicker(p).getByRole('radio', {name:'Intermediate', checked:true}).waitFor();
+  await chooseSize(p, 7);
+  await difficultyPicker(p).getByRole('radio', {name:'Beginner', checked:true}).waitFor();
+  await p.evaluate(() => {
+    localStorage.setItem('azul.bot-preference.v1.4', 'intermediate');
+    localStorage.setItem('azul.bot-preference.v1.6', 'master');
+  });
+  await p.reload();
+  await chooseSize(p, 4);
+  await p.locator('.entry-solo').getByText('Against Beginner on a 4 × 4 board.', {exact:true}).waitFor();
+  await chooseSize(p, 6);
+  await difficultyPicker(p).getByRole('radio', {name:'Beginner', checked:true}).waitFor();
+});
 
 for (const n of [5, 4, 6, 7]) {
   const tag = n === 5 ? 'classic' : n + 'x' + n;
@@ -215,7 +309,7 @@ for (const n of [5, 4, 6, 7]) {
   const atBoard = (suffix, title, family, fixture, fn, extra) =>
     inRoom(tag + '-' + suffix, label + ' · ' + title, family, n, fixture, fn, extra);
   onHome(tag + '-private-room', label + ' · create private room and invite', n, {}, async p => {
-    await chooseSize(p,n); await p.locator('.entry-create').click();
+    await chooseSize(p,n); await inviteFriend(p);
     if (n === 5) await button(p, 'Create private game').click();
     await visible(p, '.seats .open-seat'); await p.waitForURL(url => url.pathname === roomPath(n));
     if (n === 4) {
@@ -245,10 +339,18 @@ for (const n of [5, 4, 6, 7]) {
       await p.goto(entry,{waitUntil:'domcontentloaded'}); await chooseSize(p,n);
       await chooseIntermediate(p);
     }
-    await p.locator('.entry-solo').click();
     if (n === 5) {
-      await p.locator('label:has(input[value="beginner"])').click(); await button(p,'Start against Beginner').click();
-    }
+      const resumable = 'sable-round-mosaic-table';
+      const path = new URL('/api/my-games/recent-rooms', p.url()).href;
+      await p.route(path, route => route.fulfill({json:{rooms:[{
+        slug:resumable, variant:5, state:'active', opponentName:'Morgan Lee', activityAt:'2025-01-15T10:00:00Z',
+      }]}}));
+      const recent = await openRecentGames(p);
+      assert.equal(await recent.getByRole('link', {name:'Resume', exact:true}).getAttribute('href'), `/room/${resumable}`);
+      await button(recent, 'Close My Games').click();
+      await recent.waitFor({state:'hidden'});
+      await button(p, 'Start game').press('Enter');
+    } else await p.locator('.entry-solo').click();
     await showSoloOpening(p,d,n,large ? 'Intermediate' : 'Beginner');
   });
   atBoard('your-turn', 'two friends, your turn', 'Match', active, async (p,d) => {
@@ -332,9 +434,11 @@ inRoom('room-unavailable','Room read and retry','Room',7,{roomError:true},p=>tex
 inRoom('room-full','Both seats taken','Room',6,{seats:'full',yourSeat:0},p=>textVisible(p,'Both seats are taken.'));
 inRoom('guest-invite','Guest follows invitation and claims second seat','Room',7,{yourSeat:0},p=>textVisible(p,'Waiting for the host to start.'));
 onHome('public-guest','Guest joins an open Classic seat',5,{lobby:'populated',yourSeat:0},async p=>{
+  await openPublicLobby(p);
   await p.getByRole('button',{name:/^Join Amber/}).click(); await textVisible(p,'Waiting for the host to start.');
 });
 onHome('public-host','Host opens a listed Classic game',5,{},async p=>{
+  await openPublicLobby(p);
   await button(p,'Open a public game').click(); await visible(p,'.listing-control input:checked');
 });
 inRoom('room-bot-settings','Select difficulty before seating a Classic computer','Room',5,{},async p=>{

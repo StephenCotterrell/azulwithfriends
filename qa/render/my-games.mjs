@@ -93,18 +93,17 @@ async function finishBotGame(page) {
 async function playBotMatches(page, history) {
   await page.setViewportSize({width: 320, height: 568});
   await page.goto(base.href);
-  await page.getByRole('button', {name: /Play the computer/}).click();
-  assert(await page.getByRole('radio', {name: /Beginner/}).isChecked());
+  await page.getByRole('button', {name: 'Beginner, computer opponent', exact: true}).click();
+  assert.equal(await page.getByRole('button', {name: 'Beginner', exact: true}).getAttribute('aria-pressed'), 'true');
   const undo = page.getByRole('combobox', {name: 'Undo', exact: true});
   assert.equal(await undo.inputValue(), 'off');
-  await page.getByRole('radio').last().scrollIntoViewIfNeeded();
-  for (const control of [undo, page.getByRole('button', {name: 'Start against Beginner'})]) {
-    const bounds = await control.boundingBox();
-    assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 568,
-      'undo and start must stay visible while scrolling the opponent choices');
-  }
-  await page.getByRole('radio', {name: /First-timer/}).check();
-  await page.getByRole('button', {name: 'Start against First-timer'}).click();
+  await page.getByRole('button', {name: 'Master', exact: true}).scrollIntoViewIfNeeded();
+  const close = page.getByRole('button', {name: 'Close computer difficulty', exact: true});
+  const bounds = await close.boundingBox();
+  assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 568, 'Close stays visible while scrolling the opponent choices');
+  await page.getByRole('button', {name: 'First-timer', exact: true}).click();
+  await page.getByRole('button', {name: 'First-timer, computer opponent', exact: true}).waitFor();
+  await page.getByRole('button', {name: 'Start game', exact: true}).click();
   await page.waitForURL(url => matchPath.test(url.pathname));
   await page.setViewportSize({width: 1280, height: 900});
   const firstRoom = page.url();

@@ -14,7 +14,7 @@ const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE
 async function createRoom(host, experimental = false) {
   await host.goto(base.origin);
   if (experimental) await host.getByRole('link', { name: 'Experimental boards' }).click();
-  await host.locator('.entry-create').click();
+  await host.getByRole('button', {name:/^Invite a friend/}).click();
   if (!experimental) await host.getByRole('button', { name: 'Create private game' }).click();
   const invite = new URL(await readInviteLink(host));
   assert.equal(invite.origin, base.origin);
