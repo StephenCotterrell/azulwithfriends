@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"testing/cryptotest"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
@@ -100,7 +101,21 @@ func TestOnceBotUndoResetsAtRoundBoundaryAndKeepsPolicyForRematch(t *testing.T) 
 	if _, err := database.SetRoomBot(ctx, pool, waiting.Slug, host.NewHash, true, game.BotBeginner); err != nil {
 		t.Fatal(err)
 	}
+	// Deal a bot-first Classic game, so the very first undo must preserve
+	// the bot's opening draft as well as the board after it.
+	cryptotest.SetGlobalRandom(t, 2)
 	room, err := database.StartGame(ctx, pool, waiting.Slug, host.NewHash, database.UndoOnce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening := room.Game.View
+	if opening.LastMove == nil || opening.LastMove.Seat != 2 || room.Game.CanUndo || room.Game.UndoUsedThisRound {
+		t.Fatal("a bot opener alone must leave the human's allowance unused and unavailable")
+	}
+	if _, err := database.UndoMove(ctx, pool, waiting.Slug, host.NewHash, room.Game.Revision); !errors.Is(err, database.ErrUndoUnavailable) {
+		t.Fatalf("undo of the bot opener: %v", err)
+	}
+	openingHistory, err := database.GetHistory(ctx, pool, waiting.Slug, host.NewHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,23 +131,46 @@ func TestOnceBotUndoResetsAtRoundBoundaryAndKeepsPolicyForRematch(t *testing.T) 
 		}
 	}
 	draft()
+	if !room.Game.CanUndo || room.Game.UndoUsedThisRound || room.Game.LastMove == nil || room.Game.LastMove.Seat != 2 {
+		t.Fatal("the first human draft and bot reply must enable the unused allowance")
+	}
 	room, err = database.UndoMove(ctx, pool, waiting.Slug, host.NewHash, room.Game.Revision)
-	if err != nil || room.Game.CanUndo || room.DraftMotion != nil {
+	if err != nil || room.Game.CanUndo || !room.Game.UndoUsedThisRound || room.DraftMotion != nil || !reflect.DeepEqual(room.Game.View, opening) {
 		t.Fatalf("first undo should consume the round's allowance: %v", err)
 	}
+	restoredHistory, err := database.GetHistory(ctx, pool, waiting.Slug, host.NewHash)
+	if err != nil || !reflect.DeepEqual(restoredHistory.Events, openingHistory.Events) {
+		t.Fatalf("first undo changed the bot's opening history: %v", err)
+	}
 	draft()
+	if !room.Game.UndoUsedThisRound {
+		t.Fatal("the round's spent allowance was lost after another draft")
+	}
 	if _, err := database.UndoMove(ctx, pool, waiting.Slug, host.NewHash, room.Game.Revision); !errors.Is(err, database.ErrUndoUnavailable) {
 		t.Fatalf("new draft in the same round restored the spent allowance: %v", err)
 	}
-	for range 20 {
-		if room.Game.Round != 1 {
-			break
+	finishRound := func() {
+		t.Helper()
+		round := room.Game.Round
+		for range 20 {
+			if room.Game.Round != round {
+				break
+			}
+			draft()
 		}
-		draft()
+		if room.Game.Round != round+1 || room.Game.CanUndo || room.Game.UndoUsedThisRound {
+			t.Fatal("scoring should clear every checkpoint and refresh the allowance")
+		}
+		if _, err := database.UndoMove(ctx, pool, waiting.Slug, host.NewHash, room.Game.Revision); !errors.Is(err, database.ErrUndoUnavailable) {
+			t.Fatalf("undo crossed a scoring boundary: %v", err)
+		}
 	}
-	if room.Game.Round != 2 || room.Game.CanUndo {
-		t.Fatal("scoring should clear every checkpoint from the previous round")
+	finishRound() // This round's undo was used.
+	draft()
+	if !room.Game.CanUndo {
+		t.Fatal("expected a fresh allowance on the first human draft of round two")
 	}
+	finishRound() // An unused undo also cannot cross scoring.
 	before := room.Game.View
 	draft()
 	if !room.Game.CanUndo {

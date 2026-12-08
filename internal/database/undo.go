@@ -29,8 +29,9 @@ func (m UndoMode) Valid() bool {
 
 // BotUndo is the public undo projection, separate from the private game states.
 type BotUndo struct {
-	UndoMode UndoMode `json:"undoMode"`
-	CanUndo  bool     `json:"canUndo"`
+	UndoMode          UndoMode `json:"undoMode"`
+	CanUndo           bool     `json:"canUndo"`
+	UndoUsedThisRound bool     `json:"undoUsedThisRound,omitempty"`
 }
 
 // Each checkpoint precedes a human draft and includes the private bag,

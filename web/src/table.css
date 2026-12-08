@@ -11,6 +11,11 @@
 .confirm-close:hover { background: var(--action-danger-hover); }
 .game-heading { display: flex; flex-wrap: wrap; gap: 5px 20px; align-items: center; justify-content: space-between; padding: 19px 0 17px; }
 .game-heading h1 { font-size: clamp(41px, 4.4vw, 64px); letter-spacing: -.055em; line-height: 1.05; margin: 0; }
+/* History's touch target reaches into the row above its label. */
+#coaching-undo-note { grid-column: 1 / -1; margin: 0 5.5rem .15rem 0; line-height: 1.35; }
+@media (max-width: 640px) {
+  #coaching-undo-note { margin-inline-end: 3.25rem; }
+}
 .turn { display: inline-flex; max-width: 100%; gap: 9px; align-items: center; overflow-wrap: anywhere; font-size: 1rem; font-weight: 650; margin: 0; }
 .turn i { width: 10px; height: 10px; border-radius: 50%; background: var(--turn-waiting); flex-shrink: 0; }
 .turn .active { background: var(--turn-active); box-shadow: 0 0 0 4px var(--selected); }
