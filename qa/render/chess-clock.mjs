@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, webkit } from 'playwright';
+import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname));
@@ -29,7 +30,7 @@ async function phone(browser, width, height) {
 
 async function create(host, timed) {
   await host.goto(base.href);
-  await host.getByRole('button', {name: /Create a game/}).click();
+  await host.getByRole('button', {name: /^Invite a friend/}).click();
   const enable = host.getByRole('checkbox', {name: 'Use a chess clock'});
   assert.equal(await enable.isChecked(), false, 'new games must default to untimed');
   if (timed) {
@@ -42,7 +43,7 @@ async function create(host, timed) {
     await increment.fill('3');
   }
   await host.getByRole('button', {name: 'Create private game'}).click();
-  const invite = await host.locator('#invite-link').inputValue();
+  const invite = await readInviteLink(host);
   assert.equal(new URL(invite).origin, base.origin);
   return invite;
 }
@@ -147,8 +148,8 @@ async function timedGame(browser) {
     // Wait the real one-minute deadline without another move from either player.
     const result = page => page.getByRole('region', {name: 'Game result'});
     await Promise.all(pages.map(page => result(page).waitFor({timeout: 80000})));
-    await result(actor).getByRole('heading', {name: /you win on time/i}).waitFor();
-    await result(opponent).getByRole('heading', {name: /wins on time/i}).waitFor();
+    await result(actor).getByRole('heading', {name: 'You won on time', exact: true}).waitFor();
+    await result(opponent).getByRole('heading', {name: /won on time$/i}).waitFor();
     assert.match(await actor.locator('.turn[role="status"]').ariaSnapshot(), /You won on time\./);
     assert.match(await opponent.locator('.turn[role="status"]').ariaSnapshot(), /You lost on time\./);
     for (const page of pages) assert.match(await result(page).innerText(), /ran out of time/i);

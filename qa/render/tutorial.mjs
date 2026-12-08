@@ -42,6 +42,8 @@ async function openLesson(page, stage) {
   await page.getByRole('link', {name: /Learn to play/i}).click();
   await page.waitForURL(url => url.pathname === '/learn');
   await ready('factory');
+  assert.equal(await page.getByRole('link', {name: 'Back to lobby', exact: true}).getAttribute('href'), '/');
+  await button(page, 'Play against Beginner').waitFor();
   if (stage !== 'factory') {
     await button(page, 'Take 3 blue from Factory 1').first().click();
     await ready('blues');
@@ -58,15 +60,23 @@ async function openLesson(page, stage) {
     await page.locator('.floor').getByText('Floor space 2, yellow, minus 1').waitFor({state: 'attached'});
   }
   if (stage === 'scored') {
-    const score = async expected => {
-      await button(page, 'Score the round').click();
+    const score = async (expected, alternateLine) => {
+      await button(page, 'Score the round').press('Enter');
       await ready('scored');
-      if (await page.locator('.points strong').innerText() !== String(expected)) throw Error('Incorrect tutorial score');
+      const summary = page.getByRole('region', {name: `You earned ${expected} points.`, exact: true});
+      const heading = summary.getByRole('heading');
+      assert(await heading.evaluate(node => node === document.activeElement), 'Keyboard scoring focuses the result');
+      assert.equal(await page.getByRole('region', {name: 'Drafting area'}).count(), 0);
+      assert.equal(await page.locator('.points strong').innerText(), String(expected));
+      await summary.getByRole('button', {name: `Try line ${alternateLine}`, exact: true}).waitFor();
+      await summary.getByRole('button', {name: 'Practice with Beginner', exact: true}).waitFor();
     };
-    await score(0);
-    await button(page, 'Try line 2').click();
+    await score(0, 2);
+    await button(page, 'Try line 2').press('Enter');
+    await ready('choose');
+    assert(await page.locator('button[data-row="2"]:enabled').evaluate(node => node === document.activeElement), 'Comparing by keyboard focuses the new line');
     await place(2);
-    await score(2);
+    await score(2, 1);
     await button(page, 'Replay lesson').waitFor();
   }
 }

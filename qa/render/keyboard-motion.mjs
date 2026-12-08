@@ -1,6 +1,7 @@
 // Run against a disposable local Go server and database only.
 import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from 'playwright';
+import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname));
@@ -22,9 +23,9 @@ async function placeWithPointer(page) {
 
 async function openPrivateRoom(host, guest) {
   await host.goto(base.href);
-  await host.getByRole('button', { name: /Create a game/ }).click();
+  await host.getByRole('button', { name: /^Invite a friend/ }).click();
   await host.getByRole('button', { name: 'Create private game' }).click();
-  const invite = await host.locator('#invite-link').inputValue();
+  const invite = await readInviteLink(host);
   assert.equal(new URL(invite).origin, base.origin);
   await guest.goto(invite);
   await host.getByRole('button', { name: 'Start game', exact: true }).click();

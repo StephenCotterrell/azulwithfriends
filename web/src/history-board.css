@@ -6,8 +6,7 @@
   background: var(--surface); color: var(--text); text-align: start;
 }
 .history-board-nav, .history-board-title, .history-draft-caption, .history-partial { margin-inline: 1rem; }
-.history-board-nav { display: flex; align-items: center; justify-content: space-between; flex: none; gap: .5rem; }
-.history-board-nav > span { color: var(--text-muted); font-weight: 600; font-size: .82rem; }
+.history-board-nav { display: flex; align-items: center; flex: none; }
 .history-board-back { display: inline-flex; gap: .25rem; align-items: center; min-height: 44px; padding: 0 .25rem; background: transparent; color: var(--text-accent); font-size: .9rem; }
 .history-board-back[href] { text-decoration: none; }
 .history-board-back[href]:hover { text-decoration: underline; }
@@ -72,17 +71,23 @@
 .history-center { --tile-size: 1rem; display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; padding: .45rem 0; border-top: 1px solid var(--border); font-size: .75rem; }
 .history-center > span { display: inline-flex; align-items: center; gap: .13rem; }
 .history-transport { flex: none; padding: .6rem 1rem .75rem; border-top: 1px solid var(--border); background: var(--surface-muted); }
-.history-transport label { display: block; font: 400 1.35rem/1.15 Georgia,serif; color: var(--text-heading); }
+.history-navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: end; margin-bottom: .4rem; }
+.history-scrubber, .history-jump { display: block; min-width: 0; color: var(--text-heading); }
+.history-scrubber { font: 400 1.35rem/1.15 Georgia,serif; }
+.history-scrubber:only-child { grid-column: 1 / -1; }
+.history-jump { font-size: .86rem; font-weight: 650; }
+.history-jump select { display: block; width: 100%; min-height: 44px; margin-top: .2rem; font-size: .86rem; font-weight: 450; }
 .history-transport input { display: block; width: 100%; min-height: 36px; padding: 0; margin: 0; background: transparent; border: 0; accent-color: var(--text-accent); cursor: pointer; }
-.history-transport > div { display: flex; gap: .5rem; }
+.history-step-buttons { display: flex; gap: .5rem; }
 .history-transport button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: .3rem; font-size: .86rem; padding: .4rem .7rem; }
 .history-transport :disabled { cursor: default; }
 @container (max-width: 340px) {
   .history-position, .history-supply { margin-inline: .5rem; }
   .history-position { padding: .55rem; }
   .history-board-nav, .history-draft-caption, .history-board-title, .history-partial { margin-inline: .7rem; }
+  .history-navigation { grid-template-columns: minmax(0, .85fr) minmax(0, 1fr); gap: .5rem; }
 }
 @media (max-height: 600px) {
   .history-transport { padding-block: .32rem .45rem; }
-  .history-transport label { font-size: 1.15rem; }
+  .history-scrubber { font-size: 1.15rem; }
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname));
@@ -38,11 +39,11 @@ async function expectMatches(page, count) {
 
 async function startTimedHuman(host, friend) {
   await host.goto(base.href);
-  await host.getByRole('button', {name: /Create a game/}).click();
+  await host.getByRole('button', {name: /^Invite a friend/}).click();
   await host.getByRole('checkbox', {name: 'Use a chess clock'}).check();
   await host.getByLabel('Minutes per player').fill('1');
   await host.getByRole('button', {name: 'Create private game'}).click();
-  await friend.goto(await host.locator('#invite-link').inputValue());
+  await friend.goto(await readInviteLink(host));
   const started = host.waitForResponse(response => response.url().endsWith('/start') && response.request().method() === 'POST');
   await host.getByRole('button', {name: 'Start game', exact: true}).click();
   const response = await started;
@@ -152,6 +153,9 @@ async function checkFilters(page) {
 
 async function checkTotals(page, saved) {
   const stats = page.locator('dl[aria-label="Stats for the selected filters"]');
+  const list = page.getByRole('list', {name: 'Completed matches'});
+  assert.ok(await stats.evaluate((totals, games) => Boolean(games.compareDocumentPosition(totals) & Node.DOCUMENT_POSITION_FOLLOWING),
+    await list.elementHandle()), 'Show replay rows before their summary stats');
   assert.deepEqual(await stats.locator('dd').allTextContents(), [
     String(saved.length),
     String(saved.filter(match => match.result === 'win').length),

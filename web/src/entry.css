@@ -19,18 +19,6 @@
   min-height: 134px;
   padding: 16px 92px 16px 20px;
 }
-.entry-plus {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-bottom: 3px;
-  border: 1px solid currentColor;
-  border-radius: 5px;
-  font-size: 21px;
-  font-weight: 400;
-  line-height: 1;
-}
 .entry-create-title { font: 400 clamp(27px, 7.3vw, 33px)/1.06 Georgia, serif; letter-spacing: -.045em; }
 .entry-create-copy { max-width: 26ch; font-size: .9rem; font-weight: 500; line-height: 1.4; }
 .entry-mosaic {
@@ -72,6 +60,16 @@
 .experimental-home .masthead { column-gap: 8px; }
 .experimental-home h1 { font-size: min(4.5rem, 14vw, 84px); overflow-wrap: anywhere; }
 .experimental-home h1 em { font-size: .7em; }
+.experimental-setup {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.experimental-setup .clock-setup, .experimental-setup .computer-difficulty { margin: 0; }
+.experimental-setup .clock-setup { border-top: 0; }
 .board-size-picker, .computer-difficulty { margin: 0 0 8px; padding: 0; border: 0; min-width: 0; }
 .board-size-picker legend, .computer-difficulty legend { font-weight: 650; margin: 0 0 9px; padding: 0; }
 .board-size-picker p { color: var(--text-muted); margin: 8px 0 0; font-size: .89rem; }
@@ -115,16 +113,6 @@
   max-height: calc(100dvh - 20px);
   padding: 10px 20px max(20px, env(safe-area-inset-bottom));
 }
-.entry-sheet form::before {
-  content: "";
-  width: 34px;
-  height: 4px;
-  border-radius: 4px;
-  flex: none;
-  align-self: center;
-  background: var(--border);
-  margin-bottom: 9px;
-}
 .entry-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .entry-sheet h2 { margin: 0; color: var(--text-heading); font: 400 1.95rem/1.1 Georgia, serif; letter-spacing: -.043em; }
 .entry-sheet h2:focus { outline: none; }
@@ -159,7 +147,6 @@
 @media (min-width: 650px) {
   .entry-sheet { margin: auto; border: 1px solid var(--border); border-radius: 14px; }
   .entry-sheet form { padding-top: 17px; }
-  .entry-sheet form::before { display: none; }
 }
 
 .player-menu { position: relative; }

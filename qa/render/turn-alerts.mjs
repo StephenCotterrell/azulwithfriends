@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 import { chromium, devices } from 'playwright';
+import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname));
@@ -15,7 +16,7 @@ async function createRoom(host, experimental = false) {
   if (experimental) await host.getByRole('link', { name: 'Experimental boards' }).click();
   await host.locator('.entry-create').click();
   if (!experimental) await host.getByRole('button', { name: 'Create private game' }).click();
-  const invite = new URL(await host.locator('#invite-link').inputValue());
+  const invite = new URL(await readInviteLink(host));
   assert.equal(invite.origin, base.origin);
   return invite;
 }

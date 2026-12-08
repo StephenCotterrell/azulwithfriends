@@ -92,6 +92,7 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 .my-games-totals > :last-child dd { color: var(--text-accent); }
+.my-games-history { margin-top: 18px; }
 .my-games-history h2 {
   margin: 0 0 9px;
   color: var(--text-heading);
