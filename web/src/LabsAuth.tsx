@@ -83,7 +83,7 @@ function PrivateLabs({ getToken, roomId }: { getToken: () => Promise<string | nu
     {access.status === "expired" && <><h2>Sign in again</h2><p>Your session could not be verified.</p></>}
     {access.status === "disabled" && <p>Labs is turned off.</p>}
     {access.status === "error" && <p role="alert">Couldn’t check your access.</p>}
-    {access.status === "allowed" && <><h2>{access.title}</h2><FullGameHandoff coaching /></>}
+    {access.status === "allowed" && <><h2>{access.title}</h2><FullGameHandoff coaching={getToken} /></>}
     {signOutError && <p role="alert">Couldn’t sign out. Please try again.</p>}
     <div className="labs-actions">
       {access.status === "error" && <button type="button" className="secondary" onClick={() => setAttempt(n => n + 1)}>Retry</button>}

@@ -89,6 +89,12 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	a.startSolo(w, r, func(ctx context.Context, session database.RoomSession) (database.Room, bool, error) {
+		return database.CreateSoloGame(ctx, a.db, input.ID, level, session, variant, undoMode)
+	})
+}
+
+func (a *app) startSolo(w http.ResponseWriter, r *http.Request, create func(context.Context, database.RoomSession) (database.Room, bool, error)) {
 	if !a.allowRoomWrite(w) {
 		return
 	}
@@ -96,7 +102,7 @@ func (a *app) createSoloGame(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	cookie, hash := a.newGuestCookie()
 	session := database.RoomSession{ExistingHash: a.sessionHash(r), NewHash: hash, ExpiresAt: cookie.Expires, HistoryHash: a.historyHash(r)}
-	room, newSession, err := database.CreateSoloGame(ctx, a.db, input.ID, level, session, variant, undoMode)
+	room, newSession, err := create(ctx, session)
 	if err != nil {
 		roomError(w, err)
 		return

@@ -7,6 +7,7 @@ import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview
 import { LiveCoach } from "./LiveCoach";
 import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { ScoreHistory } from "./ScoreHistory";
+import { FinalScoreTip } from "./FinalScoreTip";
 import { FinalScoreCard } from "./FinalScoreCard";
 import { HumanRematchControls, type HumanRematchActions } from "./HumanRematch";
 import { OpponentDraftMotion } from "./OpponentDraftMotion";
@@ -431,6 +432,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           {game.matchId && <HistoryStatus pending={!resultHistory} error={error} retry={retry} />}
           {resultHistory && <button type="button" className="secondary open-replay" aria-haspopup="dialog"
             onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
+          {coaching && resultHistory && <FinalScoreTip history={resultHistory} names={names} yourSeat={room.yourSeat} />}
         </Results> :
           <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} showFactoryKeys={keyboardShortcuts} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
             sourceButton.current = button;

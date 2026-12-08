@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { APIError, postJSON, prepareHistoryBrowser, type Room } from "./api";
 import { enterSoloRoom } from "./soloOpening";
 import { newSoloId } from "./soloAttempt";
+import { requestLabs, type TokenGetter } from "./privateCoach";
 
 // A lost reply can follow a committed game. Keep this request independent of
 // any pending game the player already has in the regular lobby.
@@ -21,16 +22,16 @@ function forgetHandoff(key: string) {
   try { sessionStorage.removeItem(key); } catch { /* No saved copy. */ }
 }
 
-export function FullGameHandoff({ shortcut = false, coaching = false }: { shortcut?: boolean; coaching?: boolean }) {
-  const attemptKey = coaching ? "azul.labs.beginner-attempt.v1" : "azul.learn.beginner-attempt.v1";
+export function FullGameHandoff({ shortcut = false, coaching }: { shortcut?: boolean; coaching?: TokenGetter }) {
+  const attemptKey = coaching ? "azul.labs.beginner-attempt.v2" : "azul.learn.beginner-attempt.v1";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const request = useRef<symbol | null>(null);
+  const request = useRef<AbortController | null>(null);
   const description = useId();
 
   useEffect(() => {
     // A player may skip, replay, or navigate back during a slow response.
-    const leave = () => { request.current = null; };
+    const leave = () => { request.current?.abort(); request.current = null; };
     const resume = (event: PageTransitionEvent) => {
       if (event.persisted) setBusy(false);
     };
@@ -45,7 +46,7 @@ export function FullGameHandoff({ shortcut = false, coaching = false }: { shortc
 
   async function play() {
     if (request.current) return;
-    const token = Symbol();
+    const token = new AbortController();
     request.current = token;
     setError("");
     setBusy(true);
@@ -57,9 +58,11 @@ export function FullGameHandoff({ shortcut = false, coaching = false }: { shortc
       if (request.current !== token) return;
       const id = handoffId(attemptKey);
       submitted = true;
-      const room = await postJSON<Room>("/api/solo-games", { id, level: "beginner", undoMode: coaching ? "once" : undefined });
+      const room = coaching ? await requestLabs<Room>(coaching, "/api/labs/solo-games", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }), signal: token.signal,
+      }) : await postJSON<Room>("/api/solo-games", { id, level: "beginner" }, token.signal);
       if (request.current !== token) return;
-      enterSoloRoom(room, coaching);
+      enterSoloRoom(room, !!coaching);
       forgetHandoff(attemptKey);
     } catch (cause) {
       if (request.current !== token) return;

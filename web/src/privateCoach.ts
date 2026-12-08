@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import { APIError, requestJSON, type Move, type Room } from "./api";
 
-type TokenGetter = () => Promise<string | null>;
+export type TokenGetter = () => Promise<string | null>;
 export const CoachSession = createContext<TokenGetter | null>(null);
 
 export function sameMove(a: Move, b: Move) {
@@ -16,15 +16,17 @@ export function isCoachingRoom(room: Room) {
 
 type CoachRead = { action: "coach" | "bot-pick"; body: object } | { action: "history/explain"; params: URLSearchParams };
 
-export async function requestCoaching<T>(getToken: TokenGetter | null, roomId: string, read: CoachRead, signal: AbortSignal) {
+export async function requestLabs<T>(getToken: TokenGetter | null, path: string, options: RequestInit = {}) {
   const token = await getToken?.();
-  if (signal.aborted) throw new DOMException("Request cancelled", "AbortError");
+  if (options.signal?.aborted) throw new DOMException("Request cancelled", "AbortError");
   if (!token) throw new APIError(401, "Sign in again to use coaching.");
+  const headers = new Headers(options.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  return requestJSON<T>(path, { ...options, headers, credentials: "same-origin", redirect: "error" });
+}
+
+export function requestCoaching<T>(getToken: TokenGetter | null, roomId: string, read: CoachRead, signal: AbortSignal) {
   const path = `/api/labs/rooms/${encodeURIComponent(roomId)}/${read.action}`;
-  const headers = new Headers({ Authorization: `Bearer ${token}` });
-  // The bearer grants Labs access. The existing same-origin cookie identifies the seat.
-  const options = { headers, credentials: "same-origin", redirect: "error", signal } as const;
-  if (read.action === "history/explain") return requestJSON<T>(`${path}?${read.params}`, options);
-  headers.set("Content-Type", "application/json");
-  return requestJSON<T>(path, { ...options, method: "POST", body: JSON.stringify(read.body) });
+  if (read.action === "history/explain") return requestLabs<T>(getToken, `${path}?${read.params}`, { signal });
+  return requestLabs<T>(getToken, path, { signal, headers: { "Content-Type": "application/json" }, method: "POST", body: JSON.stringify(read.body) });
 }

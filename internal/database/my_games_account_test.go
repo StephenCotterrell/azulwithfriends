@@ -46,6 +46,7 @@ func TestAccountMyGamesRequiresExplicitClaimAndVerifiedOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	assertArchivedBotLevel(t, guestResults, game.BotBeginner)
 
 	const issuer, subject = "https://issuer.example", "owner"
 	owner := database.VerifiedHistoryIdentity{Issuer: issuer, Subject: subject}
@@ -87,6 +88,7 @@ func TestAccountMyGamesRequiresExplicitClaimAndVerifiedOwner(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(accountResults, guestResults) {
 		t.Fatalf("account and guest results differ: %v", err)
 	}
+	assertArchivedBotLevel(t, accountResults, game.BotBeginner)
 	if _, err := database.GetAccountMyGameResults(ctx, elsewhere, ownerElsewhere, secondID); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("unclaimed browser results lookup returned %v", err)
 	}

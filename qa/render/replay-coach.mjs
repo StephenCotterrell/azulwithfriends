@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { checkFinalScoreTip } from './final-score-tip.mjs';
 
 if (import.meta.main) {
   throw new Error("Run this private scenario via AZUL_LABS_BROWSER_TEST=1 go test -v ./internal/httpapp -run '^TestPrivateLabsInBrowser$' -count=1");
@@ -20,17 +21,29 @@ async function readJSON(response, status = 200) {
 // Follow a fixed legal policy on the server's actual shuffle: prefer the shortest
 // available pattern line. Select review steps from the recorded match, so this
 // check remains reproducible across deals without adding a test seed to the API.
-async function finishGame(page, room, roomURL) {
+async function finishGame(page, room, roomURL, includePlacementLesson = false) {
   const path = '/api/rooms/' + room.id;
   room = await readJSON(await page.request.get(path));
+  let savedLesson = false;
   for (let turn = 0; !room.game.finished; turn++) {
     assert(turn < 200, 'the test game failed to finish in 200 human drafts');
     assert.equal(room.game.turn, 1);
     const moves = room.game.legalMoves;
-    const move = moves.reduce((best, candidate) =>
+    let move = moves.reduce((best, candidate) =>
       candidate.row > 0 && (best.row === 0 || candidate.row < best.row) ? candidate : best);
+    // Real deals are shuffled. Record one legal placement with a demonstrably
+    // better destination, so the optional tip has a reason to exist on any deal.
+    if (includePlacementLesson && !savedLesson && room.game.factories.filter(factory => factory.length).length >= 2) {
+      const placement = moves.find(candidate => candidate.row > 0);
+      const floor = placement && moves.find(candidate => !candidate.row && candidate.source === placement.source && candidate.color === placement.color);
+      if (floor) {
+        move = floor;
+        savedLesson = true;
+      }
+    }
     room = await readJSON(await page.request.post(`${path}/moves`, {data: {...move, revision: room.game.revision}}));
   }
+  assert(!includePlacementLesson || savedLesson, 'finished without recording a comparison for the requested lesson');
   const history = await readJSON(await page.request.get(`${path}/history`));
   assert.equal(history.complete, true);
   assert.equal(history.events.at(-1).kind, 'final');
@@ -266,15 +279,20 @@ async function checkFigures(page, data) {
   }
 }
 
-export async function checkReplayCoach(page, room) {
+export async function checkReplayCoach(page, room, identities) {
   const privateURL = '/room/' + room.slug + '?coach=1';
-  const match = await finishGame(page, room, privateURL);
+  const match = await finishGame(page, room, privateURL, true);
   await page.setViewportSize({width: 320, height: 640});
   await testMatch(page, match, 320);
   await page.setViewportSize({width: 375, height: 812});
   await testMatch(page, match, 375);
 
   // The same seated player and complete replay must have no coach on the guest URL.
+  const guestTipReads = [];
+  const recordTip = request => {
+    if (new URL(request.url()).pathname.endsWith('/final-score-tip')) guestTipReads.push(request.url());
+  };
+  page.on('request', recordTip);
   await openReplay(page, {...match, roomURL: '/room/' + room.slug});
   await seek(page, match.human[0]);
   await absent(page);
@@ -285,6 +303,10 @@ export async function checkReplayCoach(page, room) {
   await seek(page, match.human[0]);
   await absent(page);
   assert.equal(await page.evaluate(() => !!window.Clerk), false, 'a saved guest replay loaded Labs');
+  assert.equal(await page.getByRole('region', {name: 'Coach tip'}).count(), 0);
+  assert.deepEqual(guestTipReads, [], 'ordinary guest room or saved replay probed for private coaching');
+  page.off('request', recordTip);
   await testIneligibleGames(page, match);
+  await checkFinalScoreTip(page, room, match, identities);
   return match.human[0];
 }

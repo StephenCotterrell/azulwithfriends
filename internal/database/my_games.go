@@ -29,11 +29,13 @@ type MyGameReplay struct {
 
 // MyGameResults is an owner-scoped archived outcome. Older records can have no replay.
 type MyGameResults struct {
-	CompletedAt time.Time     `json:"completedAt"`
-	Names       [2]string     `json:"names"`
-	YourSeat    int           `json:"yourSeat"`
-	Winner      int           `json:"winner"`
-	History     *MatchHistory `json:"history,omitempty"`
+	CompletedAt          time.Time     `json:"completedAt"`
+	Names                [2]string     `json:"names"`
+	YourSeat             int           `json:"yourSeat"`
+	Winner               int           `json:"winner"`
+	BotLevel             game.BotLevel `json:"botLevel,omitempty"`
+	History              *MatchHistory `json:"history,omitempty"`
+	PrivateCoachEligible bool          `json:"-"`
 }
 
 func GetMyGameResults(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte, matchID string) (MyGameResults, error) {
@@ -45,8 +47,8 @@ func GetMyGameResults(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte,
 
 func getMyGameResults(ctx context.Context, pool *pgxpool.Pool, ownedMatchQuery string, args ...any) (MyGameResults, error) {
 	var result MyGameResults
-	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, m.replay`+ownedMatchQuery, args...).
-		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.History)
+	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, COALESCE(m.bot_level, ''), m.replay`+ownedMatchQuery, args...).
+		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.BotLevel, &result.History)
 	return result, err
 }
 
@@ -128,16 +130,18 @@ func (s roomSnapshot) saveCompletedMatch(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	var variant int
+	var privateUntimed bool
 	var firstName, secondName string
 	var botLevel game.BotLevel
 	err = tx.QueryRow(ctx, `
-		SELECT r.variant, COALESCE(p1.display_name, ''), COALESCE(p2.display_name, ''),
+		SELECT r.variant, r.listed_at IS NULL AND r.clock_initial_minutes IS NULL AND NOT first.is_bot,
+		       COALESCE(p1.display_name, ''), COALESCE(p2.display_name, ''),
 		       CASE WHEN second.is_bot THEN COALESCE(second.bot_level, $2) ELSE '' END
 		FROM rooms r JOIN room_seats first ON first.room_id = r.id AND first.number = 1
 		JOIN room_seats second ON second.room_id = r.id AND second.number = 2
 		LEFT JOIN players p1 ON p1.id = first.player_id
 		LEFT JOIN players p2 ON p2.id = second.player_id
-		WHERE r.id = $1`, s.room.ID, game.BotCompetitive).Scan(&variant, &firstName, &secondName, &botLevel)
+		WHERE r.id = $1`, s.room.ID, game.BotCompetitive).Scan(&variant, &privateUntimed, &firstName, &secondName, &botLevel)
 	if err != nil {
 		return err
 	}
@@ -146,7 +150,20 @@ func (s roomSnapshot) saveCompletedMatch(ctx context.Context, tx pgx.Tx) error {
 	if err != nil {
 		return err
 	}
-	encoded, err := json.Marshal(history)
+	stored := struct {
+		MatchHistory
+		CoachOwner string `json:"privateCoachOwnerV1,omitempty"`
+	}{MatchHistory: history}
+	if privateUntimed && variant == game.ClassicSize && botLevel == game.BotBeginner &&
+		s.state.Variant == game.ClassicSize && s.state.Finished && s.state.TimedOutSeat == 0 && history.Complete &&
+		len(history.Events) >= 4 && len(history.Events) <= game.MaxFinalScoreTipEvents &&
+		history.Events[0].Kind == "opening" && history.Events[len(history.Events)-1].Kind == "final" {
+		stored.CoachOwner, err = openingCoachProof(ctx, tx, s.room.ID, firstRevision)
+		if err != nil {
+			return err
+		}
+	}
+	encoded, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}

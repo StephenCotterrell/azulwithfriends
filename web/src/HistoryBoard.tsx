@@ -10,6 +10,7 @@ type ViewerProps = {
   history: MatchHistory;
   names: [string, string];
   initialIndex: number;
+  initialSeat?: 1 | 2;
   coachRoomId?: string;
   full: boolean;
   notice?: ReactNode;
@@ -137,9 +138,9 @@ function BoardNote({ event, seat, previous }: { event: HistoryEvent; seat: numbe
   </div> : null;
 }
 
-function RecordedPosition({ history, names, initialIndex, full, coachRoomId, onBack, backLink, notice }: ViewerProps) {
+function RecordedPosition({ history, names, initialIndex, initialSeat, full, coachRoomId, onBack, backLink, notice }: ViewerProps) {
   const [position, setPosition] = useState(initialIndex);
-  const [chosenSeat, setChosenSeat] = useState<number | null>(null);
+  const [chosenSeat, setChosenSeat] = useState<number | null>(initialSeat ?? null);
   const viewport = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const list = history.events;
@@ -204,7 +205,8 @@ function RecordedPosition({ history, names, initialIndex, full, coachRoomId, onB
         <RecordedBoard board={table.players[seat - 1]} palette={palette} previous={comparedBoard} />
         <BoardNote event={event} seat={seat} previous={comparedBoard} />
       </section>
-      <RecordedSupply key={index} table={table} expanded={!full || event.kind === "opening" || event.kind === "refill"} />
+      <RecordedSupply key={index} table={table}
+        expanded={!full || event.kind === "opening" || event.kind === "refill" || (initialSeat !== undefined && index === initialIndex)} />
     </div>
     {full && <div className="history-transport" role="group" aria-label="Replay controls">
       <div className="history-navigation">

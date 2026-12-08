@@ -1,12 +1,14 @@
 package httpapp
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 const productionGameHost = "azulwithfriends.com"
@@ -28,7 +30,10 @@ type Labs struct {
 	auth         *ClerkAuth
 	host         string
 	allowedUsers map[string]bool
+	tipBusy      atomic.Bool
 }
+
+type labsIdentityKey struct{}
 
 // NewLabs pins coaching to one Clerk instance and one browser origin at startup.
 // A nil Labs value leaves the anonymous game independent.
@@ -107,7 +112,7 @@ func (l *Labs) requireAccess(next http.Handler) http.Handler {
 			problem(w, http.StatusForbidden, "This account does not have access to Labs.")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), labsIdentityKey{}, identity)))
 	})
 }
 
@@ -118,6 +123,8 @@ func (l *Labs) routes(site http.Handler, a *app) http.Handler {
 	private.HandleFunc("GET /api/labs", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"title": "Private Labs"})
 	})
+	private.HandleFunc("POST /api/labs/solo-games", a.createPrivateCoachGame)
+	private.HandleFunc("GET /api/labs/matches/{match}/final-score-tip", a.finalScoreTip)
 	private.HandleFunc("POST /api/labs/rooms/{id}/coach", a.liveCoach)
 	private.HandleFunc("POST /api/labs/rooms/{id}/bot-pick", a.botPick)
 	private.HandleFunc("GET /api/labs/rooms/{id}/history/explain", a.explainHistoryDraft)

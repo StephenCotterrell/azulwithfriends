@@ -97,6 +97,18 @@ func (a *app) accountMyGameResults(w http.ResponseWriter, r *http.Request) {
 		historyError(w, err)
 		return
 	}
+	// Account history and Labs can use different verifiers. An exact owner
+	// of a pilot archive receives this hint only with a valid Labs session.
+	if result.PrivateCoachEligible && a.labs.enabledFor(r) {
+		coachIdentity, allowed := a.labs.auth.Verify(r)
+		if allowed && a.labs.allowedUsers[coachIdentity.Subject] && coachIdentity.Issuer == identity.Issuer && coachIdentity.Subject == identity.Subject {
+			writeJSON(w, http.StatusOK, struct {
+				database.MyGameResults
+				CoachTipEligible bool `json:"coachTipEligible"`
+			}{result, true})
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
