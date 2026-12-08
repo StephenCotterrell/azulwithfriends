@@ -96,7 +96,7 @@ export function BotPlayCard({
               </li>;
             })}
           </ul>
-          <BotUndoPicker value={undoMode} disabled={disabled} onChange={onUndoChange} />
+          <BotUndoPicker chip value={undoMode} disabled={disabled} onChange={onUndoChange} />
         </div>
       </div>
     </dialog>}
