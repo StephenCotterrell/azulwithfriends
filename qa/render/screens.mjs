@@ -198,7 +198,12 @@ onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
   const opponents = picker.getByRole('list', {name:'Computer opponents', exact:true}).getByRole('button');
   assert.deepEqual(await opponents.evaluateAll(items => items.map(item => item.getAttribute('aria-label'))),
     ['First-timer', 'Beginner', 'Intermediate', 'Competitive', 'Tactical', 'Advanced', 'Master']);
-  assert.equal(await button(picker, 'Beginner').getAttribute('aria-pressed'), 'true');
+  const current = button(picker, 'Beginner');
+  assert.equal(await current.getAttribute('aria-pressed'), 'true');
+  assert.equal(await current.evaluate(node => getComputedStyle(node).borderTopLeftRadius), '0px');
+  const undo = picker.getByRole('combobox', {name:'Undo', exact:true});
+  assert.equal(await undo.inputValue(), 'off');
+  assert.deepEqual(await undo.locator('option').allTextContents(), ['Undo off', 'Undo once per round', 'Unlimited undo']);
   await p.keyboard.press('Tab');
   await button(picker, 'Close computer difficulty').and(p.locator(':focus')).waitFor();
   await p.keyboard.press('Escape');
