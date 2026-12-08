@@ -26,7 +26,7 @@ func GetAccountMyGameResults(ctx context.Context, pool *pgxpool.Pool, identity V
 		return MyGameResults{}, ErrHistoryIdentity
 	}
 	var result MyGameResults
-	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, m.replay,
+	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, COALESCE(m.bot_level, ''), m.replay,
 		CASE WHEN link.seat = 1 AND m.replay ? 'privateCoachOwnerV1'
 		     THEN COALESCE((`+eligibleCoachArchive+`), false) ELSE false END
 		FROM history_accounts a JOIN my_game_account_links link ON link.account_id = a.id
@@ -34,7 +34,7 @@ func GetAccountMyGameResults(ctx context.Context, pool *pgxpool.Pool, identity V
 		WHERE m.match_id = $1 AND a.issuer = $5 AND a.subject = $6`,
 		matchID, privateCoachProof(matchID, identity), game.MaxFinalScoreTipEvents, maxCoachArchiveBytes,
 		identity.Issuer, identity.Subject).
-		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.History, &result.PrivateCoachEligible)
+		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.BotLevel, &result.History, &result.PrivateCoachEligible)
 	return result, err
 }
 

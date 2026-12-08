@@ -33,6 +33,7 @@ type MyGameResults struct {
 	Names                [2]string     `json:"names"`
 	YourSeat             int           `json:"yourSeat"`
 	Winner               int           `json:"winner"`
+	BotLevel             game.BotLevel `json:"botLevel,omitempty"`
 	History              *MatchHistory `json:"history,omitempty"`
 	PrivateCoachEligible bool          `json:"-"`
 }
@@ -46,8 +47,8 @@ func GetMyGameResults(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte,
 
 func getMyGameResults(ctx context.Context, pool *pgxpool.Pool, ownedMatchQuery string, args ...any) (MyGameResults, error) {
 	var result MyGameResults
-	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, m.replay`+ownedMatchQuery, args...).
-		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.History)
+	err := pool.QueryRow(ctx, `SELECT m.completed_at, m.names, link.seat, m.winner, COALESCE(m.bot_level, ''), m.replay`+ownedMatchQuery, args...).
+		Scan(&result.CompletedAt, &result.Names, &result.YourSeat, &result.Winner, &result.BotLevel, &result.History)
 	return result, err
 }
 

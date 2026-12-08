@@ -233,6 +233,16 @@ func tipPlacementReason(s *State, a, b DraftBranch) string {
 	spaces := row - prior.Count
 	line := fmt.Sprintf("Line %d had %s for the %s group.", row, tipCount(spaces, "empty space"), b.Move.Color)
 	if b.Placed > a.Placed {
+		if b.Taken == 1 {
+			benefit := "keep the tile off the floor"
+			if a.Discarded == 1 {
+				benefit = "save the tile from being discarded"
+			}
+			if b.CompletedLine {
+				return fmt.Sprintf("Line %d needed one %s tile. Placing it there would finish the line and %s.", row, b.Move.Color, benefit)
+			}
+			return fmt.Sprintf("Line %d had room for the %s tile. Placing it there would %s and leave %s open.", row, b.Move.Color, benefit, tipCount(spaces-1, "space"))
+		}
 		return fmt.Sprintf("Count the empty spaces before placing a group. %s It would fit %d of %d tiles, compared with %d in your draft.", line, b.Placed, b.Taken, a.Placed)
 	}
 	if !a.CompletedLine {

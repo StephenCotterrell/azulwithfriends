@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { APIError, postJSON, prepareHistoryBrowser, type Room } from "./api";
 import { enterSoloRoom } from "./soloOpening";
 import { newSoloId } from "./soloAttempt";
-import { rememberPracticeMatch, requestLabs, type TokenGetter } from "./privateCoach";
+import { requestLabs, type TokenGetter } from "./privateCoach";
 
 // A lost reply can follow a committed game. Keep this request independent of
 // any pending game the player already has in the regular lobby.
@@ -62,7 +62,6 @@ export function FullGameHandoff({ shortcut = false, coaching }: { shortcut?: boo
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }), signal: token.signal,
       }) : await postJSON<Room>("/api/solo-games", { id, level: "beginner" }, token.signal);
       if (request.current !== token) return;
-      if (coaching && room.game?.matchId) rememberPracticeMatch(room.game.matchId);
       enterSoloRoom(room, !!coaching);
       forgetHandoff(attemptKey);
     } catch (cause) {

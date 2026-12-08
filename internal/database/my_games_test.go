@@ -15,6 +15,22 @@ import (
 
 var myGamesFinalDraft = game.Move{Source: 1, Color: "blue", Row: 1}
 
+func assertArchivedBotLevel(t *testing.T, result database.MyGameResults, want game.BotLevel) {
+	t.Helper()
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatal(err)
+	}
+	_, present := fields["botLevel"]
+	if result.BotLevel != want || present != (want != "") {
+		t.Fatalf("archived botLevel = %q (JSON field present: %t), want %q", result.BotLevel, present, want)
+	}
+}
+
 func historySession(t *testing.T, db *pgxpool.Pool) database.RoomSession {
 	t.Helper()
 	session := guestSession()
@@ -236,6 +252,7 @@ func TestMyGamesArchivesBothHumanSeatsThroughClockAndRematch(t *testing.T) {
 			saved.History.Events[len(saved.History.Events)-1].Table.TimedOutSeat != loser+1 {
 			t.Fatalf("timeout outcome used the wrong viewer or loser: %+v, %v", saved, err)
 		}
+		assertArchivedBotLevel(t, saved, "")
 		replay, err := database.GetMyGameReplay(ctx, pool, seat.HistoryHash, room.Game.MatchID)
 		if err != nil || replay.Names != names || len(replay.History.Events) != 2 || replay.History.Events[1].Kind != "timeout" {
 			t.Fatalf("owner did not receive the timeout replay: %v", err)
@@ -262,6 +279,15 @@ func TestMyGamesArchivesBothHumanSeatsThroughClockAndRematch(t *testing.T) {
 	if old := assertMyGameIDs(t, pool, seats[loser].HistoryHash, rematch.Game.MatchID, room.Game.MatchID)[1]; old.OpponentName != names[winner] {
 		t.Fatalf("renaming a player changed an archived opponent name: %+v", old)
 	}
+	owner := database.VerifiedHistoryIdentity{Issuer: "https://issuer.example", Subject: "human-owner"}
+	if _, err := database.ClaimGuestHistory(ctx, pool, owner, seats[loser].HistoryHash, 2); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := database.GetAccountMyGameResults(ctx, pool, owner, room.Game.MatchID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertArchivedBotLevel(t, saved, "")
 }
 
 func TestMyGamesUsesRecordedTiebreakAndDoesNotAttachAnExistingSeat(t *testing.T) {

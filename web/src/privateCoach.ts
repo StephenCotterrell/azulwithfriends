@@ -30,19 +30,3 @@ export function requestCoaching<T>(getToken: TokenGetter | null, roomId: string,
   if (read.action === "history/explain") return requestLabs<T>(getToken, `${path}?${read.params}`, { signal });
   return requestLabs<T>(getToken, path, { signal, headers: { "Content-Type": "application/json" }, method: "POST", body: JSON.stringify(read.body) });
 }
-
-// An exact local ID only hints that a saved browser result could have a tip.
-// The private endpoint still verifies the signed creator and the archived seat.
-const practiceKey = "azul.labs.practice-matches.v1";
-function practiceMatches(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(practiceKey) || "[]");
-    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string").slice(0, 64) : [];
-  } catch { return []; }
-}
-export const knownPracticeMatch = (id: string) => practiceMatches().includes(id);
-
-export function rememberPracticeMatch(id: string) {
-  try { localStorage.setItem(practiceKey, JSON.stringify([id, ...practiceMatches().filter(item => item !== id)].slice(0, 64))); }
-  catch { /* Account results can also rediscover an enrolled archive. */ }
-}

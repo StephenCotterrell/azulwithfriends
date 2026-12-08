@@ -17,9 +17,11 @@ type TipResponse = { matchId: string; revision: number; tip?: Tip };
 type Props = { history: MatchHistory; names: [string, string]; yourSeat: number };
 
 function existingSession() {
-  const cookie = document.cookie.split(";").map(part => part.trim()).find(part => part.startsWith("__session="));
-  const jwt = cookie?.slice("__session=".length);
-  return jwt && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(jwt) ? jwt : null;
+  try {
+    const cookie = document.cookie.split(";").map(part => part.trim()).find(part => part.startsWith("__session="));
+    const jwt = cookie?.slice("__session=".length);
+    return jwt && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(jwt) ? jwt : null;
+  } catch { return null; } // Cookie access may be blocked even when saved scores are readable.
 }
 
 // A result read never starts Clerk or refreshes a session. The existing short-
@@ -77,7 +79,7 @@ function TipCard({ history, names, tip }: Props & { tip: Tip }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   return <section className="final-score-tip" aria-label="Coach tip">
-    <h3 tabIndex={-1} ref={heading}>Round {tip.round} · A move to revisit</h3>
+    <h3 tabIndex={-1} ref={heading}>Coach tip · Round {tip.round}</h3>
     <dl>
       <div data-tip-branch="actual"><dt>Your move</dt><dd>{describeMove(tip.actual)}</dd></div>
       <div data-tip-branch="alternative"><dt>Try instead</dt><dd>{describeMove(tip.alternative)}</dd></div>
@@ -102,6 +104,6 @@ export function FinalScoreTip(props: Props) {
   const { history, yourSeat } = props;
   const last = history.events.at(-1);
   if (yourSeat !== 1 || !history.complete || history.events[0]?.kind !== "opening" || last?.kind !== "final" ||
-    !last.table.finished || last.table.timedOutSeat || (last.table.variant ?? 5) !== 5) return null;
+    !last.table.finished || last.table.timedOutSeat || (last.table.variant ?? 5) !== 5 || !existingSession()) return null;
   return <PrivateTip key={`${history.matchId}:${history.revision}`} {...props} />;
 }

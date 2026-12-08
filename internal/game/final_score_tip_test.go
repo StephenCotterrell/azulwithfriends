@@ -193,6 +193,27 @@ func TestTipScoreHorizonAndCappedFloor(t *testing.T) {
 	}
 }
 
+func TestTipExplainsWhereOneSpilledTileWouldGo(t *testing.T) {
+	s := State{Table: classicTable(2, 1, true)}
+	s.Factories[0], s.Factories[1] = []string{"red"}, []string{"blue"}
+	for _, c := range []struct {
+		row   int
+		floor []string
+		want  string
+	}{
+		{1, nil, "Line 1 needed one red tile. Placing it there would finish the line and keep the tile off the floor."},
+		{1, []string{"blue", "blue", "blue", "blue", "red", "red", "red"}, "Line 1 needed one red tile. Placing it there would finish the line and save the tile from being discarded."},
+		{3, nil, "Line 3 had room for the red tile. Placing it there would keep the tile off the floor and leave 2 spaces open."},
+	} {
+		s.Players[0].Floor = c.floor
+		actual := analyzeBranch(&s, Move{1, "red", 0})
+		alternative := analyzeBranch(&s, Move{1, "red", c.row})
+		if got := tipPlacementReason(&s, actual, alternative); got != c.want {
+			t.Fatalf("single-tile explanation = %q, want %q", got, c.want)
+		}
+	}
+}
+
 func BenchmarkFinalScoreTip(b *testing.B) {
 	events := playTipMatch(b, newWithSeed([32]byte{15}), false)
 	b.ReportAllocs()

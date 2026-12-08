@@ -54,6 +54,7 @@ async function inspectTip(page, history, receipt, width) {
 
   const open = panel.getByRole('button', {name: 'See this turn'});
   await open.focus();
+  const scrollBeforeReplay = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', {name: 'Match replay'});
   const board = dialog.locator('[data-history-board]');
@@ -79,6 +80,9 @@ async function inspectTip(page, history, receipt, width) {
   } else await page.keyboard.press('Escape');
   await dialog.waitFor({state: 'detached'});
   assert(await open.evaluate(button => button === document.activeElement), 'anchored replay lost keyboard focus');
+  const returnedScroll = await page.evaluate(() => window.scrollY);
+  assert(Math.abs(returnedScroll - scrollBeforeReplay) <= 1, 'closing the replay lost the reader’s place');
+  console.log(`${width}px tip in round ${tip.round}: archived events ${tip.preEventIndex} → ${tip.draftEventIndex}; ${tip.horizon} totals ${tip.actual.score}/${tip.alternative.score}; focus restored, scroll ${scrollBeforeReplay} → ${returnedScroll}.`);
 }
 
 export async function checkFinalScoreTip(page, room, match, {identity, otherInvitee}) {
@@ -104,10 +108,11 @@ export async function checkFinalScoreTip(page, room, match, {identity, otherInvi
   assert.equal(foreign.status(), 404, 'a second invited identity used the owner’s browser history');
   assert(!Object.hasOwn(await foreign.json(), 'tip'));
 
-  // The browser archive keeps its ordinary results even without a signed
-  // session. Use only the synthetic identity cookie for the remembered game.
+  // Simulate a browser that lost its local storage. Archived ownership must
+  // remain authoritative, and signed-out results must still avoid tip reads.
   const browserArchive = '/my-games/' + encoded + '/results';
   await page.context().clearCookies({name: '__session'});
+  await page.evaluate(() => localStorage.clear());
   const browserCalls = [];
   const watchBrowser = request => {
     const path = pathOf(request.url());
@@ -126,7 +131,7 @@ export async function checkFinalScoreTip(page, room, match, {identity, otherInvi
   assert.equal(saved.status(), 200);
   assert.deepEqual(await saved.json(), receipt);
   await card(page).waitFor();
-  assert.equal(await page.evaluate(() => !!window.Clerk), false, 'a remembered browser result initialized Clerk');
+  assert.equal(await page.evaluate(() => !!window.Clerk), false, 'a saved browser result initialized Clerk');
 
   await page.getByRole('link', {name: 'My Games', exact: true}).click();
   const archivePath = '/my-games/account/' + encoded + '/results';
@@ -147,9 +152,10 @@ export async function checkFinalScoreTip(page, room, match, {identity, otherInvi
   const wide = await result.boundingBox();
   const wideTip = await card(page).boundingBox();
   assert(wideTip.x >= wide.x + wide.width - 1 && wideTip.y < wide.y + wide.height, 'the desktop archive should place the tip beside the result');
+  console.log(`Saved result: ${Math.round(wideTip.x - wide.x - wide.width)}px between desktop columns; ${Math.round(mobileTip.y - narrow.y - narrow.height)}px between the stacked 390px result and tip.`);
   await capture(page, 1280);
   await page.setViewportSize({width: 320, height: 640});
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await inspectTip(page, history, receipt, 320);
   // A delayed successful tip for the old game must disappear across a rematch.
   const started = Promise.withResolvers(), release = Promise.withResolvers(), delivered = Promise.withResolvers();
   await page.route(url => pathOf(url.href) === tipPath(id), async route => {
