@@ -281,11 +281,11 @@ function SavedResults({ matchId, account = false, request = requestJSON }: {
   </div></ResultsPageShell>;
 
   const { completedAt, history, names, winner, yourSeat } = result.data;
-  const final = history?.events.at(-1)?.table;
+  const final = history?.events?.at(-1)?.table;
   const name = (seat: number) => names[seat - 1];
   const details = <>
     {history && final?.finished && <ScoreHistory history={history} names={names} yourSeat={yourSeat} />}
-    {history?.events.length ? <a className="open-replay" href={withFilters(myGameReplayPath(history.matchId, account))}>
+    {history?.events?.length ? <a className="open-replay" href={withFilters(myGameReplayPath(history.matchId, account))}>
       <TableIcon name="history" />Replay match
     </a> : null}
   </>;

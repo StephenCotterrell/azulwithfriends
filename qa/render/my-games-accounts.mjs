@@ -267,17 +267,20 @@ async function verifyHistoryFirst(page, matchId) {
   await opponent.selectOption({label: 'All opponents'});
 
   // A successfully loaded older archive can have outcome metadata but no score snapshots.
-  await page.route(`${enabled}/api${archivedPath}`, async route => {
-    const response = await route.fetch();
-    const data = await response.json();
-    delete data.history;
-    await route.fulfill({response, json: data});
-  }, {times: 1});
-  await row.getByRole('link', {name: /Final scores against/}).click();
-  await page.getByText('Detailed final scores weren’t recorded for this match.', {exact: true}).waitFor();
-  assert.equal(await outcome.getByRole('link', {name: 'Replay match', exact: true}).count(), 0);
-  await page.getByRole('link', {name: 'My Games', exact: true}).click();
-  await row.waitFor();
+  for (const recordedHistory of [false, true]) {
+    await page.route(`${enabled}/api${archivedPath}`, async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (recordedHistory) data.history.events = null;
+      else delete data.history;
+      await route.fulfill({response, json: data});
+    }, {times: 1});
+    await row.getByRole('link', {name: /Final scores against/}).click();
+    await page.getByText('Detailed final scores weren’t recorded for this match.', {exact: true}).waitFor();
+    assert.equal(await outcome.getByRole('link', {name: 'Replay match', exact: true}).count(), 0);
+    await page.getByRole('link', {name: 'My Games', exact: true}).click();
+    await row.waitFor();
+  }
   await page.setViewportSize({width: 390, height: 844});
   await row.getByRole('link', {name: 'Replay match', exact: true}).click();
   await page.waitForURL(url => `/api${url.pathname}` === guestReplay(matchId));
