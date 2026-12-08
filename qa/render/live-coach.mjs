@@ -130,16 +130,41 @@ async function openCoach(page) {
   assert(await panel.evaluate(element => element.contains(document.activeElement)), 'Tab moved focus to the background board');
 }
 
-async function closeCoach(page, action = 'Back to game') {
-  if (action === 'Escape') await page.keyboard.press('Escape');
-  else await dialog(page).getByRole('button', {name: action, exact: true}).click();
-  await dialog(page).waitFor({state: 'hidden'});
-  if (action === 'Back to draft') {
-    assert(await page.evaluate(() => document.activeElement?.matches('.own button[data-row]:enabled, [data-floor-only]:enabled')),
-      'Back to draft should focus a legal placement for the selected tiles');
+async function closeCoach(page, action = 'Back to game', keyboard = false) {
+  const resuming = action === 'Back to draft';
+  const expected = resuming ? '.own button[data-row]:enabled, .own [data-floor-only]' : '[data-live-coach] button[aria-haspopup="dialog"]';
+  if (action === 'Escape') {
+    await page.keyboard.press('Escape');
   } else {
-    assert(await practice(page).evaluate(element => element === document.activeElement), 'closing should return focus to Coach');
+    const back = dialog(page).getByRole('button', {name: action, exact: true});
+    // The native close event is queued. Observe focus at the end of the actual
+    // button activation so a late transfer cannot make the regression pass.
+    const activation = resuming && await back.evaluateHandle((button, selector) => {
+      const observation = {focused: false};
+      window.addEventListener('click', event => {
+        if (event.composedPath().includes(button)) observation.focused = document.activeElement?.matches(selector) === true;
+      }, {once: true});
+      return observation;
+    }, expected);
+    if (keyboard) {
+      await back.focus();
+      await page.keyboard.press('Enter');
+    } else await back.click();
+    if (activation) {
+      const {focused} = await activation.jsonValue();
+      await activation.dispose();
+      assert(focused, 'Back to draft must focus a legal destination during activation');
+    }
   }
+  // A role locator no longer matches the moment a native dialog is hidden.
+  // Wait for React to remove the sheet, then check the next painted frame too.
+  await page.locator('dialog.live-coach-sheet').waitFor({state: 'detached'});
+  const focus = await page.evaluate(async selector => {
+    const first = document.activeElement;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {matched: first?.matches(selector), stable: document.activeElement === first};
+  }, expected);
+  assert.deepEqual(focus, {matched: true, stable: true}, `${action} did not retain focus on its return target`);
 }
 
 async function boardGeometry(page) {
@@ -414,7 +439,8 @@ export async function checkLiveCoach(page, startCoachingGame, width) {
   assert.deepEqual(await snapshot(page, path), initial, 'comparing a prediction changed the room or history');
   await checkBoardGeometry(page, geometry, 'after comparing the selected draft');
   await capture(page, width);
-  await closeCoach(page, 'Back to draft');
+  await closeCoach(page, 'Back to draft', width === 320);
+  assert.equal(moves, 0, 'activating Back to draft must not submit the selected tiles');
   await checkBoardGeometry(page, geometry, 'when resuming the selected draft');
   assert.equal(await realTile.getAttribute('aria-pressed'), 'true', 'closing comparison cleared the pending real draft');
 

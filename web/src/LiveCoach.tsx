@@ -193,25 +193,31 @@ export function LiveCoach({ onResumeDraft, ...props }: CoachProps & { onResumeDr
     };
   }, [open]);
 
+  function dismiss(resumeDraft = false) {
+    if (!dialog.current?.open) return;
+    // Closing releases the board from modal inertness before focus returns.
+    // The native close event arrives later and must not change that focus.
+    dialog.current.close();
+    setOpen(false);
+    if (resumeDraft && onResumeDraft) onResumeDraft();
+    else opener.current?.focus({ preventScroll: true });
+  }
+
   return <div className="live-coach" data-live-coach data-keep-draft>
     <button ref={opener} type="button" className="live-coach-toggle" aria-label="Practice with coach" aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(true)}>Coach</button>
     {open && <dialog ref={dialog} id={panelId} className="live-coach-sheet" aria-labelledby={panelId + "-title"}
-      onClose={event => {
-        setOpen(false);
-        if (event.currentTarget.returnValue === "draft" && onResumeDraft) onResumeDraft();
-        else opener.current?.focus({ preventScroll: true });
-      }}
+      onCancel={event => { event.preventDefault(); dismiss(); }}
       onClick={event => {
         if (event.target !== event.currentTarget) return;
         const bounds = event.currentTarget.getBoundingClientRect();
         if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
-          event.currentTarget.close();
+          dismiss();
         }
       }}>
       <header className="live-coach-heading">
         <h2 ref={title} id={panelId + "-title"} tabIndex={-1}>Practice with coach</h2>
-        <button type="button" className="text-button" onClick={() => dialog.current?.close(onResumeDraft ? "draft" : "")}>
+        <button type="button" className="text-button" onClick={() => dismiss(true)}>
           {onResumeDraft ? "Back to draft" : "Back to game"}
         </button>
       </header>
