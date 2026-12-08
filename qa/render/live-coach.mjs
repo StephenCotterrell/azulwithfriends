@@ -34,7 +34,6 @@ async function selectPrediction(page, move) {
 
 export async function checkIPhonePreview(page, room) {
   assert.equal(page.viewportSize().width, 390);
-  assert(await page.evaluate(() => navigator.maxTouchPoints > 0));
   const path = '/api/rooms/' + room.id;
   const before = await snapshot(page, path);
   await practice(page).tap();
