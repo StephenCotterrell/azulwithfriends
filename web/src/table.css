@@ -81,8 +81,9 @@
 .round-score { display: flex; align-items: baseline; gap: 10px; border-top: 1px solid var(--border-subtle); margin: 9px 0 0; padding-top: 6px; font-size: .8rem; font-weight: 650; color: var(--text-muted); }
 .round-score span { font-weight: 400; }
 .results { max-width: 640px; border: 1px solid var(--border); background: var(--surface); padding: 17px 20px; border-radius: 7px; margin-bottom: 15px; }
+.results h2 { font-family: inherit; font-weight: 650; letter-spacing: -.02em; }
 .results p { margin: 7px 0; }
-.result-totals { white-space: nowrap; }
+.result-totals { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .result-rematch { margin-block-start: 10px; }
 .result-rematch button { min-height: 44px; }
 .results table { width: 100%; border-collapse: collapse; text-align: right; margin-top: 14px; font-size: .88rem; }
