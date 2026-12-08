@@ -1,15 +1,10 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { APIError, botPersonalities, type BotLevel, type DraftBranch, type Game, type Move } from "./api";
-import { CoachSession, requestCoaching } from "./privateCoach";
-import { CoachBranchCard } from "./CoachBranchCard";
+import { APIError, botPersonalities, colorsForVariant, type BotLevel, type Game, type Move } from "./api";
+import { CoachSession, requestCoaching, sameMove } from "./privateCoach";
+import { LiveCoachComparison, type Advice } from "./LiveCoachComparison";
 import { sourceName, type TileGroup } from "./TableBoard";
 import "./live-coach.css";
 
-type Reply = { move: Move; taken: number; placed: number; completedLine: boolean };
-type Advice = {
-  matchId: string; revision: number; round: number; pick: DraftBranch;
-  prediction?: DraftBranch; alternatives: DraftBranch[]; replyToPick?: Reply; replyToPrediction?: Reply;
-};
 type BotPick = { matchId: string; revision: number; difficulty: BotLevel; move: Move };
 type RequestState<T> = { status: "idle" | "loading" } | { status: "ready"; value: T } |
   { status: "error"; message: string; retry: boolean };
@@ -17,10 +12,6 @@ type CoachProps = { roomId: string; matchId: string; game: Game; selected: TileG
 
 function groupKey(group: Pick<Move, "source" | "color">) {
   return `${group.source}:${group.color}`;
-}
-
-function sameMove(a: Move, b: Move) {
-  return a.source === b.source && a.color === b.color && a.row === b.row;
 }
 
 function tileCount(game: Game, move: Move) {
@@ -55,39 +46,6 @@ function useTurnRequest<T>() {
     }
   }
   return { state, clear, load, unavailable: state.status === "loading" || (state.status === "error" && !state.retry) };
-}
-
-function PossibleReply({ reply }: { reply?: Reply }) {
-  if (!reply) return null;
-  const { move } = reply;
-  return <p className="coach-reply"><strong>Possible bot reply</strong> · {reply.taken} {move.color} from {sourceName(move.source).toLowerCase()} → {move.row ? `line ${move.row}` : "floor"}
-    {move.row > 0 && reply.placed < reply.taken && ` · ${reply.placed} placed, ${reply.taken - reply.placed} extra`}{reply.completedLine && " · line filled"}</p>;
-}
-
-function CoachComparison({ advice }: { advice: Advice }) {
-  const { pick, prediction } = advice;
-  const matched = prediction && sameMove(prediction.move, pick.move);
-  const otherPrediction = matched ? undefined : prediction;
-  const alternatives = advice.alternatives.filter(branch => !sameMove(branch.move, pick.move) &&
-    (!prediction || !sameMove(branch.move, prediction.move)));
-  return <section aria-label="Coach’s comparison" data-live-coach-report>
-    <p className="coach-model"><strong>Competitive coach.</strong> It weighs your draft and the strongest immediate reply it can find on the visible board. Your bot may play differently.</p>
-    <p className="coach-horizon">{pick.roundEnded ? "The last tiles trigger scoring. Each score shows where you would finish after that draft." :
-      `Your score would stay at ${pick.scoreBefore} after this draft. “If scored now” counts completed lines and floor penalties before anyone drafts again.`}</p>
-    {matched && <p className="coach-match">Your prediction matches the coach’s pick.</p>}
-    <ul className="coach-branches">
-      <CoachBranchCard kind="pick" label="Coach’s pick" branch={pick} compareTo={otherPrediction} comparisonLabel="your prediction" live>
-        <PossibleReply reply={advice.replyToPick} />
-      </CoachBranchCard>
-      {otherPrediction && <CoachBranchCard kind="prediction" label="Your prediction" branch={otherPrediction} live>
-        <PossibleReply reply={advice.replyToPrediction} />
-      </CoachBranchCard>}
-      {alternatives.map((branch, i) => <CoachBranchCard key={`${groupKey(branch.move)}:${branch.move.row}`} kind="alternative" label={`Alternative ${i + 1}`}
-        branch={branch} compareTo={prediction ?? pick} comparisonLabel={prediction ? "your prediction" : "the coach’s pick"} live />)}
-    </ul>
-    {alternatives.length > 0 && <p className="coach-horizon">The alternatives favor your score if the round ended here.</p>}
-    {!otherPrediction && alternatives.length === 0 && <p className="coach-horizon">This is the only legal move.</p>}
-  </section>;
 }
 
 function OpponentPick({ roomId, matchId, game, coachMove }: Omit<CoachProps, "selected"> & { coachMove?: Move }) {
@@ -146,17 +104,20 @@ function Practice({ roomId, matchId, game, selected }: CoachProps) {
 
   const advice = result.status === "ready" ? result.value : undefined;
   return <div className="live-coach-body">
-    <p className="live-coach-intro">Predict a draft, or skip the prediction to see the coach’s choice. Your tiles stay where they are.</p>
-    <div className="live-coach-fields">
-      <label>Tile group<select data-coach-prediction-source value={group} onChange={event => {
-        clearResult(); setGroup(event.target.value); setRow("");
-      }}><option value="">Skip prediction</option>{groups.map(move => <option key={groupKey(move)} value={groupKey(move)}>
-          {sourceName(move.source)} · {tileCount(game, move)} {move.color}</option>)}</select></label>
-      <label>Destination<select data-coach-prediction-row disabled={!group} value={row} onChange={event => {
-        clearResult(); setRow(event.target.value);
-      }}><option value="">Choose a destination</option>{destinations.map(move => <option key={move.row} value={move.row}>
-        {move.row ? `Pattern line ${move.row}` : "Floor"}</option>)}</select></label>
-    </div>
+    <div id={comparisonId}>{advice && <LiveCoachComparison advice={advice} palette={colorsForVariant(game.variant)} />}</div>
+    {!advice && <>
+      <p className="live-coach-intro">Predict a draft, or skip the prediction to see the coach’s choice. Your tiles stay where they are.</p>
+      <div className="live-coach-fields">
+        <label>Tile group<select data-coach-prediction-source value={group} onChange={event => {
+          clearResult(); setGroup(event.target.value); setRow("");
+        }}><option value="">Skip prediction</option>{groups.map(move => <option key={groupKey(move)} value={groupKey(move)}>
+            {sourceName(move.source)} · {tileCount(game, move)} {move.color}</option>)}</select></label>
+        <label>Destination<select data-coach-prediction-row disabled={!group} value={row} onChange={event => {
+          clearResult(); setRow(event.target.value);
+        }}><option value="">Choose a destination</option>{destinations.map(move => <option key={move.row} value={move.row}>
+          {move.row ? `Pattern line ${move.row}` : "Floor"}</option>)}</select></label>
+      </div>
+    </>}
     <button type="button" className="secondary live-coach-reveal" data-coach-reveal disabled={!!group && !prediction}
       aria-disabled={unavailable || undefined} aria-controls={comparisonId} aria-expanded={result.status === "ready"}
       onClick={() => {
@@ -167,7 +128,6 @@ function Practice({ roomId, matchId, game, selected }: CoachProps) {
       {result.status === "loading" ? "Comparing legal drafts…" : result.status === "error" ? result.message : result.status === "ready" ? "Coach’s comparison ready." : ""}
     </p>
     <OpponentPick roomId={roomId} matchId={matchId} game={game} coachMove={advice?.pick.move} />
-    <div id={comparisonId}>{advice && <CoachComparison advice={advice} />}</div>
   </div>;
 }
 

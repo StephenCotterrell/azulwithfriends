@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
-import { checkLiveCoach } from './live-coach.mjs';
+import { chromium, devices, webkit } from 'playwright';
+import { checkIPhonePreview, checkLiveCoach } from './live-coach.mjs';
 import { checkReplayCoach } from './replay-coach.mjs';
 import { readInviteLink } from './invite-link.mjs';
 
@@ -20,8 +20,8 @@ function localOrigin(value) {
   return url.origin;
 }
 
-async function withPage(browser, origin, run) {
-  const context = await browser.newContext({baseURL: origin, viewport: {width: 375, height: 812}, serviceWorkers: 'block'});
+async function withPage(browser, origin, run, options = {}) {
+  const context = await browser.newContext({baseURL: origin, viewport: {width: 375, height: 812}, ...options, serviceWorkers: 'block'});
   const offOrigin = [];
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -272,14 +272,16 @@ async function assertIneligibleRoom(page) {
 }
 
 async function assertNoCoaching(page) {
-  assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move]').count(), 0);
+  assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move], [data-coach-board-preview]').count(), 0);
 }
 
-async function startCoachingGame(page) {
+async function startCoachingGame(page, {touch = false} = {}) {
   await page.goto('/labs');
   await page.getByRole('heading', {name: 'Private Labs', exact: true}).waitFor();
   const created = page.waitForResponse(r => r.url().endsWith('/api/solo-games') && r.request().method() === 'POST');
-  await page.getByRole('button', {name: 'Start coaching game', exact: true}).click();
+  const start = page.getByRole('button', {name: 'Start coaching game', exact: true});
+  if (touch) await start.tap();
+  else await start.click();
   const response = await created;
   assert.equal(response.status(), 201);
   const {id} = response.request().postDataJSON();
@@ -429,6 +431,16 @@ try {
     const allowed = await readFixtureToken(process.env.AZUL_LABS_ALLOWED_TOKEN_FILE, enabled);
     const denied = await readFixtureToken(process.env.AZUL_LABS_DENIED_TOKEN_FILE, enabled);
     assert.notEqual(allowed.claims.sub, denied.claims.sub);
+    if (process.env.AZUL_LABS_WEBKIT_PREVIEW === '1') {
+      const safari = await webkit.launch();
+      try {
+        await withPage(safari, enabled, async (page, context) => {
+          await context.addInitScript(offlineBrowserClient, {origin: enabled, identity: allowed});
+          const room = await startCoachingGame(page, {touch: true});
+          await checkIPhonePreview(page, room);
+        }, devices['iPhone 13']);
+      } finally { await safari.close(); }
+    }
     await signedOut(browser);
     await checkIdentity(browser, denied, false);
     await checkIdentity(browser, allowed, true);
