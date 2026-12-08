@@ -65,10 +65,9 @@ function offlineClerk({origin, sessions, initial, signInAs, signUpAs, standalone
 async function openContext(browser, origin, {initial = null, signInAs = null, signUpAs = signInAs, standalone = false} = {}) {
   const context = await browser.newContext({baseURL: origin, viewport: {width: 390, height: 844}, serviceWorkers: 'block'});
   const offOrigin = [];
-  await context.route('**/*', route => {
-    const url = new URL(route.request().url());
-    if (url.origin === origin) return route.continue();
-    offOrigin.push(url.origin);
+  // Leave the loopback requests to the page's transfer/retry handlers.
+  await context.route(url => url.origin !== origin, route => {
+    offOrigin.push(new URL(route.request().url()).origin);
     return route.abort('blockedbyclient');
   });
   if (origin === enabled) await context.addInitScript(offlineClerk, {origin, sessions, initial, signInAs, signUpAs, standalone});
