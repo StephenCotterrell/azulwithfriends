@@ -46,6 +46,11 @@ function measureGeometry() {
     return styleCache.get(el);
   }
   function rendered(el) {
+    // A closed disclosure can return rectangles for content the browser does not paint.
+    for (let disclosure = el.parentElement?.closest('details:not([open])'); disclosure;
+      disclosure = disclosure.parentElement?.closest('details:not([open])')) {
+      if (!disclosure.querySelector(':scope > summary')?.contains(el)) return false;
+    }
     return !el.closest('[hidden], [inert], .sr-only, .draft-sizer') &&
       style(el).visibility === 'visible' && el.getClientRects().length > 0;
   }

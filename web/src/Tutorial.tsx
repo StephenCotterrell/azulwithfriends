@@ -68,21 +68,34 @@ export function Tutorial() {
     center: ["Take the two center yellows.", "Your factory sent one yellow star here. Your opponent took red and left the other."],
     choose: practiceLine ? [`Try the same yellows on line ${practiceLine}.`, "Start with the same two tiles and marker."] :
       ["Choose line 1 or 2 for the yellows.", "You took from the center first. The ① costs 1 point on your floor. You start next round."],
-    placed: ["Score the round", `${fits ? "Both yellows fit." : "One yellow fell to the floor."} The empty supply ends the round. Each full line adds one wall tile.`],
+    placed: ["Score the round", `${fits ? "Both yellows fit." : "One yellow hit the floor."} No tiles remain. Full lines each add a wall tile.`],
     scored: [`You earned ${outcome.scored.player.score} points.`, fits ?
       "Yellow scored 1. Blue touched it and scored 2. The marker cost 1." :
       "Yellow and blue scored 1 each. The marker and spare yellow cost 1 each."],
   }[step];
 
-  const instruction = step === "placed" ? <button type="button" className="lesson-note lesson-score" data-tutorial-target
+  const instruction = done ? <div className="lesson-note" /> : step === "placed" ? <button type="button" className="lesson-note lesson-score" data-tutorial-target
     aria-labelledby="lesson-score-label" aria-describedby="tutorial-instruction" onClick={() => setStep("scored")}>
     <strong id="lesson-score-label">{title} <TableIcon name="forward" /></strong>
     <span id="tutorial-instruction">{detail}</span>
   </button> : <section className="lesson-note" aria-label="Lesson instruction">
     <div id="tutorial-instruction" role="status" aria-atomic="true">
-      <h2 tabIndex={done ? -1 : undefined} data-lesson-result={done || undefined}>{title}</h2><p>{detail}</p>
+      <h2>{title}</h2><p>{detail}</p>
     </div>
   </section>;
+  const result = done ? <section className="lesson-note lesson-round-result" aria-labelledby="lesson-result-title">
+    <div role="status" aria-atomic="true">
+      <h2 id="lesson-result-title" tabIndex={-1} data-lesson-result>{title}</h2>
+      <p>{detail}</p>
+    </div>
+    <p>{fits ? "Line 1 costs a point and leaves the tiles apart." :
+      "Line 2 fits both and connects the wall tiles."}</p>
+    <div className="lesson-actions">
+      <button type="button" data-practice-entry onClick={() => { setPracticing(true); window.scrollTo(0, 0); }}>Practice with Beginner</button>
+      <button type="button" className="secondary" onClick={() => { setPracticeLine(fits ? 1 : 2); setStep("choose"); }}>Try line {fits ? 1 : 2}</button>
+      <button type="button" className="text-button" onClick={() => { setStep("factory"); window.scrollTo(0, 0); }}>Replay lesson</button>
+    </div>
+  </section> : undefined;
 
   if (practicing) return <OpponentLesson handoff={<FullGameHandoff />} onBack={() => {
     returnToPracticeButton.current = true;
@@ -98,7 +111,7 @@ export function Tutorial() {
         <p>Classic · Round 1</p>
         <h1>Learn to play</h1>
       </div>
-      <a href="/">{done ? "Back to lobby" : "Skip lesson"}</a>
+      <a href="/">Back to lobby</a>
     </header>
     <div className="lesson-rail">
       <div className="lesson-progress">
@@ -110,17 +123,8 @@ export function Tutorial() {
     </div>
     <TutorialBoard table={table} draft={firstDraft ? blueDraft : yellowDraft} phase={phase}
       rows={step === "blues" ? [3] : step === "choose" ? practiceLine ? [practiceLine] : [1, 2] : []}
-      instruction={instruction} scoredRows={done ? [yellowLine, 3] : undefined}
+      instruction={instruction} result={result} scoredRows={done ? [yellowLine, 3] : undefined}
       onPick={pick} onPlace={place} />
-    {done && <footer className="lesson-finish">
-      <p>{fits ? "On line 1, the spare yellow would cost a point and the wall tiles would be apart." :
-        "On line 2, both yellows fit and the new wall tiles touch."}</p>
-      <div className="lesson-actions">
-        <button type="button" data-practice-entry onClick={() => { setPracticing(true); window.scrollTo(0, 0); }}>Practice with Beginner</button>
-        <button type="button" className="secondary" onClick={() => { setPracticeLine(fits ? 1 : 2); setStep("choose"); }}>Try line {fits ? 1 : 2}</button>
-        <button type="button" className="secondary" onClick={() => { setStep("factory"); window.scrollTo(0, 0); }}>Replay lesson</button>
-      </div>
-      <p className="lesson-goal">A full wall row ends the game after that round. The highest score wins.</p>
-    </footer>}
+    {done && <p className="lesson-goal">A full wall row ends the game after that round. The highest score wins.</p>}
   </main>;
 }

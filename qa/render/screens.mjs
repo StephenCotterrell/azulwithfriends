@@ -108,19 +108,20 @@ for (const [id, title, stage] of [
 onHome('learn-handoff', 'Recover an interrupted Classic Beginner game start', 5, {}, verifyTutorialHandoff);
 onHome('learn-quick-start', 'Start a fresh Beginner game directly from the opening lesson', 5, {}, async (page, data) => {
   await prepareTutorial(page, 'factory');
-  await button(page, 'Play a full game').click();
+  await button(page, 'Play against Beginner').click();
   await showSoloOpening(page, data, 5, 'Beginner');
 });
 onHome('create-private', 'Create a link-only game', 5, {}, async p => {
   await p.locator('.entry-create').click(); await button(p,'Create private game').waitFor();
 });
-onHome('create-public', 'Publish a Classic seat', 5, {}, async p => {
+onHome('create-timed', 'Set a clock for a link-only game', 5, {}, async p => {
   await p.locator('.entry-create').click();
-  await p.locator('dialog label:has(input[value="public"])').click();
-  await button(p,'Create public game').waitFor();
+  await p.getByRole('checkbox',{name:'Use a chess clock'}).check();
+  await p.getByLabel('Minutes per player').waitFor();
+  await button(p,'Create private game').waitFor();
 });
 onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
-  await p.locator('.entry-solo').click(); await heading(p, 'Choose an opponent');
+  await p.locator('.entry-solo').click(); await heading(p, 'Computer difficulty');
   const levels = await p.getByRole('dialog').getByRole('radio').evaluateAll(inputs => inputs.map(input => input.value));
   if (levels.join(',') !== 'noob,beginner,intermediate,competitive,tactical,advanced,master') throw Error('Wrong Classic bot choices');
 });
@@ -163,18 +164,19 @@ for (const n of [5, 4, 6, 7]) {
     if (n === 5) await button(p, 'Create private game').click();
     await visible(p, '.seats .open-seat'); await p.waitForURL(url => url.pathname === roomPath(n));
     if (n === 4) {
-      await button(p,'Add Beginner bot').waitFor();
+      await button(p,'Add Beginner computer').waitFor();
       if (await difficultyPicker(p).count()) throw Error('4 × 4 waiting rooms should offer Beginner only');
     }
     if (n === 6 || n === 7) {
+      await p.getByText('Add a computer',{exact:true}).click();
       await chooseIntermediate(p);
-      await button(p,'Add Intermediate bot').click();
+      await button(p,'Add computer').click();
       await textVisible(p,'Azul Bot (Intermediate)');
       if (n === 6) {
         await difficultyPicker(p).getByText('Beginner',{exact:true}).click();
         await textVisible(p,'Azul Bot (Beginner)');
       }
-      await button(p,'Remove bot').click();
+      await button(p,'Remove computer').click();
       await visible(p,'.seats .open-seat');
     }
   });
@@ -196,6 +198,17 @@ for (const n of [5, 4, 6, 7]) {
   });
   atBoard('your-turn', 'two friends, your turn', 'Match', active, async (p,d) => {
     await showBoard(p,d.rooms.active.game); await textVisible(p,'Your turn'); await visible(p,'.tile-group:enabled');
+    const {players, anticipatedScores} = d.rooms.active.game;
+    for (const [index, player] of players.entries()) {
+      const total = anticipatedScores[index];
+      const board = p.locator(`[data-draft-seat="${index + 1}"]`);
+      const preview = board.locator('.score-preview');
+      if (total === player.score) await preview.waitFor({state:'detached'});
+      else {
+        await preview.waitFor();
+        if (await preview.textContent() !== `(${total})`) throw Error('Wrong anticipated score');
+      }
+    }
   });
   atBoard('opponent-turn', 'two friends, opponent thinking', 'Match', {stage:'opponent'}, async (p,d) => {
     await showBoard(p,d.rooms.opponent.game); await textVisible(p,'Morgan Lee’s turn');
@@ -209,6 +222,8 @@ for (const n of [5, 4, 6, 7]) {
   atBoard('overflow', 'center selection, marker and floor overflow', 'Draft', {stage:'pressure'}, async (p,d) => {
     const move = d.picks.pressure;
     await chooseGroup(p,move); await visible(p, `.own [data-row="${move.row}"] .overflow-note`);
+    const labels = await p.locator('.own .overflow-note').allTextContents();
+    if (labels.some(label => !/^\d+ to floor$/.test(label.trim()))) throw Error('Overflow labels must use consistent wording');
     await visible(p,'.own [data-row="0"]:enabled');
     await p.locator(`.own [data-row="${move.row}"]`).scrollIntoViewIfNeeded();
   });
@@ -231,7 +246,23 @@ for (const n of [5, 4, 6, 7]) {
     await p.locator('.history-board-choices button').nth(1).click();
     await visible(p,'.history-board-choices button[aria-pressed="true"]:nth-of-type(2)');
   });
-  atBoard('final', 'final scores, chart and rematch', 'Results', final, showResults);
+  atBoard('final', 'final scores, chart and rematch', 'Results', final, async (p,d) => {
+    await showResults(p);
+    const {players, winners} = d.rooms.final.game;
+    const winner = winners[0];
+    const outcome = winners.length === 2 ? 'You tied' : winner === 1 ? 'You won' : `${d.rooms.final.seats[1].displayName} won`;
+    await heading(p, `${outcome} ${players[winner - 1].score}–${players[2 - winner].score}`);
+    if (await p.locator('.player-board .score-preview').count()) throw Error('Final boards must use awarded scores');
+    const ordered = await p.locator('.results').evaluate(result => {
+      const actions = [...result.querySelectorAll('button, table, .score-history-figure')];
+      const rematch = actions.findIndex(action => action.textContent === 'Offer rematch');
+      const breakdown = actions.findIndex(action => action.matches('table'));
+      const chart = actions.findIndex(action => action.matches('.score-history-figure'));
+      const replay = actions.findIndex(action => action.matches('.open-replay'));
+      return rematch >= 0 && rematch < breakdown && breakdown < chart && chart < replay;
+    });
+    if (!ordered) throw Error('Offer rematch and scoring breakdown must precede the chart and replay');
+  });
   atBoard('replay', 'replay, final scoring step', 'Review', final, async (p,d) => {
     await showResults(p); await button(p,'Replay match').click();
     await visible(p, 'dialog[aria-label="Match replay"] [data-replay-range]');
@@ -251,27 +282,47 @@ onHome('public-guest','Guest joins an open Classic seat',5,{lobby:'populated',yo
 onHome('public-host','Host opens a listed Classic game',5,{},async p=>{
   await button(p,'Open a public game').click(); await visible(p,'.listing-control input:checked');
 });
-inRoom('room-bot-settings','Classic AI seat and difficulty setting','Room',5,{},async p=>{
-  await button(p,'Add bot').click(); await p.locator('#bot-level').selectOption('tactical'); await textVisible(p,'Looks past your reply to plan a follow-up draft.');
+inRoom('room-bot-settings','Select difficulty before seating a Classic computer','Room',5,{},async p=>{
+  const open = p.locator('.seats .open-seat');
+  await open.getByText('Add a computer',{exact:true}).click();
+  await open.getByLabel('Computer difficulty',{exact:true}).selectOption('tactical');
+  await open.getByText('Looks past your reply to plan a follow-up draft.',{exact:true}).waitFor();
+  const selected = p.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/bot'));
+  await open.getByRole('button',{name:'Add computer',exact:true}).click();
+  if ((await selected).request().postDataJSON().level !== 'tactical') throw Error('The room did not seat the selected computer');
+  await button(p,'Remove computer').waitFor();
 });
 inRoom('room-start','Host starts a two-player 6 × 6 game','Room',6,{seats:'full'},async (p,d)=>{
   await button(p,'Start 6 × 6 game').click(); await showBoard(p,d.rooms.opening.game);
 });
 inRoom('room-ready','7 × 7 seated bot changed to Intermediate','Room',7,{},async p=>{
-  await button(p,'Add Beginner bot').click(); await textVisible(p,'Azul Bot (Beginner)');
+  await p.getByText('Add a computer',{exact:true}).click();
+  await button(p,'Add computer').click(); await textVisible(p,'Azul Bot (Beginner)');
   await chooseIntermediate(p); await textVisible(p,'Azul Bot (Intermediate)');
   await button(p,'Start 7 × 7 game').waitFor();
 });
 add('legacy-invite','Legacy UUID invite resolves to canonical Classic room','Room',5,'/r/'+fixtureID(5),{},async p=>{
   await visible(p,'.seats'); await p.waitForURL(url=>url.pathname===roomPath(5));
 });
-inRoom('copy-link-manual','Manual invitation copy dialog','Room',7,{},async p=>{
-  await p.locator('.copy-room-name').click(); await visible(p,'.copy-room-dialog[open] input[readonly]');
+inRoom('copy-link-manual','Blocked clipboard reveals a selectable invitation','Room',7,{},async p=>{
+  const open = p.locator('.seats .open-seat');
+  await open.getByRole('button',{name:'Copy invite link',exact:true}).click();
+  const field = open.getByLabel('Invite link',{exact:true});
+  await field.waitFor();
+  if (!await field.evaluate(node => node.readOnly && document.activeElement === node &&
+    node.selectionStart === 0 && node.selectionEnd === node.value.length)) throw Error('The invite URL was not selected for manual copy');
 },{unavailableClipboard:true});
 inRoom('match-menu','Table actions and draft hints','Match controls',5,active,p=>menu(p));
 inRoom('match-guide','7 × 7 how to play','Match controls',7,active,p=>menu(p,'help'));
 inRoom('match-settings','6 × 6 room settings and guest name','Match controls',6,active,async p=>{
-  await menu(p,'settings'); await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
+  await menu(p,'settings');
+  const guide = p.locator('.keyboard-guide');
+  const summary = guide.getByText('Keyboard shortcut guide',{exact:true});
+  await summary.click();
+  await guide.getByText(/Esc clears your pick/).waitFor();
+  await summary.click();
+  await button(p,'Display name').click();
+  await visible(p,'#guest-name:enabled');
 });
 inRoom('match-leave','Solo leave confirmation','Match controls',7,{...active,bot:'beginner'},async p=>{
   await menu(p); await p.locator('.table-leave').click(); await heading(p,'Leave and close this room?');

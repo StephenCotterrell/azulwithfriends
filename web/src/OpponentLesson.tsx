@@ -121,7 +121,7 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
     <TilePatterns/>
     <header className="lesson-header">
       <div className="lesson-heading"><p>Classic · Practice</p><h1 tabIndex={-1}>Play Beginner</h1></div>
-      <a href="/">{done ? "Back to lobby" : "Skip practice"}</a>
+      <a href="/">Back to lobby</a>
     </header>
     <div className="lesson-progress"><span>{done ? "Practice complete" : opening ? "Your guided turn" : step === "opponent" ? "Beginner’s turn" : step === "last-turn" ? "Beginner’s last turn" : "Your practice turn"}</span>
       <div className="lesson-track" aria-hidden="true">{[1, 2, 3].map(n => <i key={n} className={n <= progress ? "filled" : undefined}/>)}</div></div>

@@ -108,7 +108,6 @@ function MatchList({ matches, account = false }: { matches: CompletedMatch[]; ac
         </select>
       </div>
     </div>
-    <MatchTotals matches={filtered} />
     <section className="my-games-history">
       <h2 id={headingId}>Completed matches</h2>
       {filtered.length ? <ol className="my-games-list" role="list" aria-labelledby={headingId}>
@@ -120,6 +119,7 @@ function MatchList({ matches, account = false }: { matches: CompletedMatch[]; ac
         }}>Clear filters</button>
       </div>}
     </section>
+    <MatchTotals matches={filtered} />
   </>;
 }
 

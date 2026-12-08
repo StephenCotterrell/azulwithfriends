@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { webkit } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { auditGeometry } from './geometry.mjs';
+
+test('closed disclosures expose only the summary to control reachability checks', async () => {
+  const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});
+  try {
+    const page = await browser.newPage({viewport: {width: 360, height: 780}, offline: true});
+    await page.setContent(`<style>section { overflow: hidden; }</style>
+      <section><details><summary>Add a computer</summary><p><button>Add computer</button></p></details></section>`);
+    const closed = await auditGeometry(page);
+    assert.deepEqual(closed.findings, []);
+    assert.equal(closed.metrics.controls, 1);
+
+    await page.getByText('Add a computer', {exact: true}).click();
+    const open = await auditGeometry(page);
+    assert.deepEqual(open.findings, []);
+    assert.equal(open.metrics.controls, 2);
+  } finally {
+    await browser.close();
+  }
+});
 
 test('the last-draft recap remains outside the final results card', async () => {
   const browser = await webkit.launch();

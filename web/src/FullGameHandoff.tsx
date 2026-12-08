@@ -70,10 +70,10 @@ export function FullGameHandoff({ shortcut = false }: { shortcut?: boolean }) {
 
   return <div className={shortcut ? "full-game-handoff handoff-shortcut" : "full-game-handoff"}>
     <button type="button" className={shortcut ? "text-button" : undefined} disabled={busy}
-      aria-busy={busy} aria-describedby={description} onClick={() => void play()}>
-      {busy ? "Starting game…" : error ? "Retry full game" : "Play a full game"}
+      aria-busy={busy} aria-describedby={shortcut ? undefined : description} onClick={() => void play()}>
+      {busy ? "Starting game…" : error ? "Retry full game" : shortcut ? "Play against Beginner" : "Play a full game"}
     </button>
-    <small id={description}>{shortcut ? "Against Beginner" : "A full wall row ends the game after that round. Highest score wins."}</small>
+    {!shortcut && <small id={description}>A full wall row ends the game after that round. Highest score wins.</small>}
     {error && <p role="alert" className="error">{error}</p>}
   </div>;
 }

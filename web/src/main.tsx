@@ -110,9 +110,9 @@ function Welcome({ experimental }: { experimental: boolean }) {
     }
   }
 
-  async function createRoom(listed: boolean, clockRules?: ClockRules, fromLobby = false) {
-    if (!beginEntry(fromLobby ? "public" : "create")) return;
-    const reportError = fromLobby ? setJoinError : setCreateError;
+  async function createRoom(listed: boolean, clockRules?: ClockRules) {
+    if (!beginEntry(listed ? "public" : "create")) return;
+    const reportError = listed ? setJoinError : setCreateError;
     reportError("");
     try {
       await prepareHistoryBrowser();
@@ -147,6 +147,41 @@ function Welcome({ experimental }: { experimental: boolean }) {
     }
   }
 
+  const inviteButton = (
+    <button type={experimental ? "submit" : "button"}
+      className="entry-create" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
+      onClick={experimental ? undefined : event => {
+        setCreateError("");
+        setSheet({ mode: "create", trigger: event.currentTarget });
+      }}>
+      <span className="entry-create-title">{entering === "create" ? "Creating game…" : "Invite a friend"}</span>
+      <span className="entry-create-copy">{variant ? `Create a private ${variant} × ${variant} game.` : "Create a game to share by link."}</span>
+      <span className="entry-mosaic" aria-hidden="true">
+        {(variant ? colorsForVariant(variant) : entryTiles).map((color, i) => <Ceramic color={color} key={i} />)}
+      </span>
+    </button>
+  );
+  const computerButton = (
+    <button type="button" className="entry-option-card entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
+      onClick={event => {
+        if (experimental) {
+          void playComputer(level, undoMode);
+          return;
+        }
+        if (!soloAttempt) setSoloError("");
+        setSheet({ mode: "solo", trigger: event.currentTarget });
+      }}>
+      <span className="entry-bot-mark" aria-hidden="true">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+          <path d="M12 3v3m-7 3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM3 12v3m18-3v3M9 12h.01M15 12h.01M10 16h4" />
+        </svg>
+      </span>
+      <span className="entry-choice-text"><strong>{variant && entering === `solo-${variant}-${level}` ? "Starting game…" : variant && soloAttempt ? retryLabel(soloAttempt) : "Play the computer"}</strong>
+        <small>{variant ? `Against ${botPersonalities[level].name} on a ${variant} × ${variant} board.` : "Choose a difficulty."}</small></span>
+      <TableIcon name="forward" />
+    </button>
+  );
+
   return (
     <main className={experimental ? "entry-home experimental-home" : "entry-home"}>
       <TilePatterns />
@@ -173,62 +208,42 @@ function Welcome({ experimental }: { experimental: boolean }) {
           </label>)}</div>
           <p>{variant} colors · {variant} factories · {variant} pattern lines</p>
         </fieldset>}
-        {experimental && <form id="private-clock-options" onSubmit={event => {
+        {experimental ? <form className="experimental-setup" aria-label="Friend game setup" onSubmit={event => {
           event.preventDefault();
           void createRoom(false, clockRulesFromForm(event.currentTarget));
-        }}><ClockSetup disabled={busy} /></form>}
-        <button type={experimental ? "submit" : "button"} form={experimental ? "private-clock-options" : undefined}
-          className="entry-create" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
-          onClick={event => {
-            if (experimental) return;
-            setCreateError(""); setSheet({ mode: "create", trigger: event.currentTarget });
-          }}>
-          <span className="entry-plus" aria-hidden="true">+</span>
-          <span className="entry-create-title">{experimental ? entering === "create" ? "Creating game…" : "Invite a friend" : "Create a game"}</span>
-          <span className="entry-create-copy">{variant ? `Create a private ${variant} × ${variant} game.` : "Invite a friend or open a seat to the public."}</span>
-          <span className="entry-mosaic" aria-hidden="true">
-            {(variant ? colorsForVariant(variant) : entryTiles).map((color, i) => <Ceramic color={color} key={i} />)}
-          </span>
-        </button>
-        {levels && levels.length > 1 && <ExperimentalBotPicker levels={levels} value={level} disabled={busy}
-          onChange={next => { setSoloError(""); setSelectedLevel(next); }} />}
-        {experimental && <BotUndoPicker value={undoMode} disabled={busy || !!soloAttempt}
-          onChange={next => { setSoloError(""); setSelectedUndoMode(next); }} />}
-        <button type="button" className="entry-option-card entry-solo" aria-haspopup={experimental ? undefined : "dialog"} disabled={busy}
-          onClick={event => {
-            if (experimental) { void playComputer(level, undoMode); return; }
-            if (!soloAttempt) setSoloError(""); setSheet({ mode: "solo", trigger: event.currentTarget });
-          }}>
-          <span className="entry-bot-mark" aria-hidden="true">
-            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
-              <path d="M12 3v3m-7 3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM3 12v3m18-3v3M9 12h.01M15 12h.01M10 16h4" />
-            </svg>
-          </span>
-          <span className="entry-choice-text"><strong>{variant && entering === `solo-${variant}-${level}` ? "Starting game…" : variant && soloAttempt ? retryLabel(soloAttempt) : "Play the computer"}</strong>
-            <small>{variant ? `Against ${botPersonalities[level].name} on a ${variant} × ${variant} board.` : "Choose from seven opponents."}</small></span>
-          <TableIcon name="forward" />
-        </button>
+        }}>
+          <ClockSetup disabled={busy} />
+          {inviteButton}
+          {createError && <p role="alert" className="error">{createError}</p>}
+        </form> : inviteButton}
+        {experimental ? <section className="experimental-setup" aria-label="Computer game setup">
+          {levels && levels.length > 1 && <ExperimentalBotPicker levels={levels} value={level} disabled={busy}
+            onChange={next => { setSoloError(""); setSelectedLevel(next); }} />}
+          <BotUndoPicker value={undoMode} disabled={busy || !!soloAttempt}
+            onChange={next => { setSoloError(""); setSelectedUndoMode(next); }} />
+          {computerButton}
+          {soloError && <p role="alert" className="error">{soloError}</p>}
+          {soloAttempts.filter(attempt => attempt !== soloAttempt).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
+            onClick={() => void playComputer(attempt.level, attempt.undoMode, attempt.variant)}>{retryLabel(attempt)}</button>)}
+        </section> : computerButton}
         {!experimental && <a className="entry-option-card entry-learn" href={busy ? undefined : "/learn"} aria-disabled={busy || undefined}>
           <span className="entry-bot-mark"><TableIcon name="help" /></span>
           <span className="entry-choice-text"><strong>Learn to play</strong><small>Try a guided Classic round.</small></span>
           <TableIcon name="forward" />
         </a>}
-        {experimental && soloAttempts.filter(attempt => attempt !== soloAttempt).map(attempt => <button key={attempt.id} type="button" className="secondary retry-solo" disabled={busy}
-          onClick={() => void playComputer(attempt.level, attempt.undoMode, attempt.variant)}>{retryLabel(attempt)}</button>)}
       </section>
-      {experimental && (createError || soloError) && <p role="alert" className="error">{createError || soloError}</p>}
       {variant && <details className="board-size-rules"><summary>Board rules</summary>
         <p>{paletteNotes[variant]} The bag starts with 20 tiles of each color. Each factory holds four tiles. Completing a wall row triggers final scoring at the end of that round.</p>
       </details>}
       <div className="entry-community">
         <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
-          onJoin={joinRoom} onOpenPublic={() => createRoom(true, undefined, true)} onResumeGame={setResumeGame} />
+          onJoin={joinRoom} onOpenPublic={() => createRoom(true)} onResumeGame={setResumeGame} />
         {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
         {!experimental && <nav className="experimental-entry" aria-label="Other ways to play"><a href="/experimental">Experimental boards</a></nav>}
         <HomeScreenApp disabled={busy} />
       </div>
       {sheet && <EntrySheet choice={sheet} busy={busy} error={sheet.mode === "solo" ? soloError : createError}
-        pendingAttempt={soloAttempt} onClose={() => setSheet(null)} onCreate={createRoom} onSolo={playComputer} />}
+        pendingAttempt={soloAttempt} onClose={() => setSheet(null)} onCreate={clockRules => createRoom(false, clockRules)} onSolo={playComputer} />}
     </main>
   );
 }

@@ -40,6 +40,17 @@ function describeEvent(event: HistoryEvent, previous: HistoricalTable | undefine
   }
 }
 
+function replayJumpLabel(event: HistoryEvent, index: number) {
+  switch (event.kind) {
+    case "opening":
+    case "refill": return `Round ${event.table.round} start`;
+    case "scoring": return `Round ${event.table.round} scoring`;
+    case "final": return "Final scores";
+    case "timeout": return "Timeout result";
+    case "baseline": return index === 0 ? "First saved step" : undefined;
+  }
+}
+
 function BoardTile({ color, label, ghost, added }: { color?: Tile; label: string; ghost?: boolean; added?: boolean }) {
   const description = added ? label + ", added at this step" : label;
   return <span className="history-piece" data-added={added || undefined} role="img" aria-label={description} title={description}>
@@ -149,24 +160,30 @@ function RecordedPosition({ history, names, initialIndex, full, onBack, backLink
   const moveNo = list.slice(0, index + 1).filter(item => item.kind === "draft").length;
   const moveCount = list.filter(item => item.kind === "draft").length;
   const moveCaption = history.complete ? "After move" : "After recorded move";
+  const showRound = event.kind !== "scoring" && event.kind !== "opening" && event.kind !== "refill";
   const comparedBoard = event.kind === "draft" || event.kind === "scoring" ? previous?.players[seat - 1] : undefined;
+  const context = [!last?.finished && "Match in progress", experimental && `${palette.length} colors`].filter(Boolean).join(" · ");
   const stepCaption = `Step ${index + 1} of ${list.length}`;
+  const jumps = full ? list.flatMap((step, i) => {
+    const label = replayJumpLabel(step, i);
+    return label ? [{ index: i, label }] : [];
+  }) : [];
   function seek(next: number) {
     setPosition(next);
     viewport.current?.scrollTo({ top: 0 });
   }
 
   return <section className="history-board-view" data-history-board data-variant={experimental ? palette.length : undefined} data-history-index={index} data-history-kind={event.kind} aria-labelledby={titleId}>
-    <nav className="history-board-nav" aria-label="Match review">{back}<span>Read-only</span></nav>
+    <nav className="history-board-nav" aria-label="Match review">{back}</nav>
     <div className="history-board-scroll" tabIndex={0} ref={viewport} role="region" aria-label="Recorded position">
       <header className="history-board-title">
         <Title id={titleId}>{title}</Title>
-        <p>{last?.timedOutSeat ? `${names[last.winners[0] - 1]} won on time` : last?.finished ? "Completed match" : "Match in progress"}{experimental && ` · ${palette.length} colors`}</p>
+        {context && <p>{context}</p>}
         {notice}
       </header>
       {!history.complete && event.kind !== "baseline" && <p className="history-partial">Only recorded moves are numbered.</p>}
       <div className="history-draft-caption">{description.color && <span className="history-draft-tile"><Ceramic color={description.color} /></span>}
-        <div><p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>
+        <div>{showRound && <p className="history-event-label">Round {table.round}{event.kind === "draft" && <> · {moveCaption} {moveNo} of {moveCount}</>}</p>}
           <h3>{description.title}</h3><p>{description.detail}</p></div>
       </div>
       <section className="history-position" aria-label={`${names[seat - 1]}’s recorded board`}>
@@ -181,9 +198,18 @@ function RecordedPosition({ history, names, initialIndex, full, onBack, backLink
       <RecordedSupply key={index} table={table} expanded={!full || event.kind === "opening" || event.kind === "refill"} />
     </div>
     {full && <div className="history-transport" role="group" aria-label="Replay controls">
-      <label><span>{stepCaption}</span><input data-replay-range type="range" min={0} max={list.length - 1} step={1} value={index} disabled={list.length < 2}
-        aria-label="Choose a recorded step" aria-valuetext={`${stepCaption}. ${description.title}`} onChange={e => seek(Number(e.target.value))} /></label>
-      <div><button type="button" className="secondary" data-replay-step="-1" disabled={index === 0} onClick={() => seek(index - 1)}>
+      <div className="history-navigation">
+        <label className="history-scrubber"><span>{stepCaption}</span><input data-replay-range type="range" min={0} max={list.length - 1} step={1} value={index} disabled={list.length < 2}
+          aria-label="Choose a recorded step" aria-valuetext={`${stepCaption}. ${description.title}`} onChange={e => seek(Number(e.target.value))} /></label>
+        {list.length > 1 && jumps.length > 0 && <label className="history-jump">
+          <span>Jump to</span>
+          <select value={replayJumpLabel(event, index) ? index : ""} onChange={e => seek(Number(e.target.value))}>
+            <option value="" disabled>Round or score</option>
+            {jumps.map(jump => <option key={jump.index} value={jump.index}>{jump.label}</option>)}
+          </select>
+        </label>}
+      </div>
+      <div className="history-step-buttons"><button type="button" className="secondary" data-replay-step="-1" disabled={index === 0} onClick={() => seek(index - 1)}>
         <TableIcon name="back" />Previous</button><button type="button" className="secondary" data-replay-step="1" disabled={index === list.length - 1}
         onClick={() => seek(index + 1)}>Next<TableIcon name="forward" /></button></div>
     </div>}

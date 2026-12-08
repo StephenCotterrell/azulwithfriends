@@ -100,16 +100,6 @@ a:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .room-page { max-width: 1088px; width: calc(100% - clamp(64px, 12vw, 160px)); margin: 0 auto; padding: 36px 0 64px; }
 .room-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px; border-bottom: 1px solid var(--border); padding: 0 0 20px; }
 .room-header a { display: inline-flex; align-items: center; gap: .22em; min-height: 44px; color: var(--text-heading); text-decoration: none; font: 1.45rem Georgia, serif; }
-button.copy-room-name { background: transparent; color: inherit; padding: 0; border: 0; min-width: 0; max-width: 100%; font: inherit; letter-spacing: inherit; text-align: left; }
-button.copy-room-name:hover { background: transparent; text-decoration: underline; text-underline-offset: .16em; }
-.copy-room-dialog input { margin-top: 8px; }
-.room-copy-toast {
-  position: fixed; z-index: 20; inset-inline-start: 50%; transform: translateX(-50%);
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  pointer-events: none; padding: 8px 14px; border: 1px solid var(--border-control);
-  border-radius: 6px; background: var(--surface); color: var(--text-heading);
-  font-size: .88rem; font-weight: 600;
-}
 .room-header .theme-toggle { margin-left: auto; }
 .room-header .ceramic { --tile-size: 34px; margin-right: 9px; }
 .room-header em { color: var(--text-accent); }
@@ -119,14 +109,13 @@ button.copy-room-name:hover { background: transparent; text-decoration: underlin
 .room-content .intro { margin-bottom: 28px; }
 .invite { max-width: 440px; }
 .invite input { font-size: .9rem; }
-.invite .actions { margin-top: 14px; }
-.invite .hint { margin: 0; }
+.invite .hint:not(:empty) { display: block; }
+.invite-manual { margin-top: 10px; }
 .listing-control { margin: 20px 0 5px; border-top: 1px solid var(--border-subtle); padding: 10px 0 0; max-width: 440px; }
 .listing-control label { font-weight: 600; }
 .listing-control .hint { margin: 0; }
 .read-error { margin-top: 16px; color: var(--error); }
 .seats { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.roster-tiles { --tile-size: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-right: auto; }
 .seats-inner { padding: 16px clamp(15px, 3vw, 32px) 18px; }
 .roster-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .roster-heading h2 { margin: 0; font: 400 2rem Georgia, serif; color: var(--text-heading); letter-spacing: -.04em; }
@@ -138,8 +127,15 @@ button.copy-room-name:hover { background: transparent; text-decoration: underlin
 .seat-action { margin-left: auto; flex: none; }
 .seat-settings { margin: 7px 0 4px 44px; color: var(--text); }
 .seat-settings select { width: 100%; min-width: 0; }
-.add-player { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-.add-player select { flex: 1 1 6.5em; }
+.seat-computer summary, .keyboard-guide summary {
+  display: list-item; width: fit-content; min-height: 44px; padding-block: 11px;
+  cursor: pointer; color: var(--link); font-size: .9rem;
+}
+.seat-computer summary:focus-visible, .keyboard-guide summary:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+.seat-computer .add-computer { margin-top: 10px; }
+.seat-action { white-space: normal; }
 .roster-start { border-top: 1px solid var(--border-subtle); padding-top: 16px; }
 .open-seat { color: var(--text-muted); }
 .open-seat .seat-name { font-weight: 400; }

@@ -4,6 +4,15 @@
   min-inline-size: 0;
 }
 
+.tutorial-round-stage, .tutorial-draft-stage { display: grid; min-inline-size: 0; }
+.tutorial-draft-stage { gap: 10px; }
+.tutorial-round-stage > * { grid-area: 1 / 1; }
+.tutorial-draft-stage[inert] { display: none; }
+@media (max-width: 375px) and (orientation: portrait) {
+  /* Keep the board under the player's hand when the result replaces the supply. */
+  .tutorial-draft-stage[inert] { display: grid; visibility: hidden; }
+}
+
 .tutorial-board .supply {
   container-type: inline-size;
   display: grid;

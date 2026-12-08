@@ -57,6 +57,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
 }) {
   const allowed = (row: number) => own && !!selected && legalMoves.some(move =>
     move.source === selected.source && move.color === selected.color && move.row === row);
+  const showAnticipatedScore = anticipatedScore !== undefined && anticipatedScore !== player.score;
   const savingSelection = !!selected && saving;
   const floorHeading = <h3 className="board-heading" data-floor-only={floorOnlyFocus || undefined}
     tabIndex={floorOnlyFocus ? -1 : undefined} aria-describedby={floorOnlyFocus ? "draft-selection" : undefined}>Floor</h3>;
@@ -75,10 +76,12 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
       <div className="board-player">{compact && <span className="opponent-label">Opponent</span>}
         <h2 title={name}>{name} {own && !guideId && <small>You</small>}</h2>
       </div>
-      <p className="points"><strong>{player.score}</strong><span className="sr-only"> points</span>{anticipatedScore !== undefined && <>{" "}
-        <strong className="score-preview" title="Current score plus bonuses already earned on the wall" aria-hidden="true">({anticipatedScore})</strong>
-        <span className="sr-only">, {anticipatedScore} points including current wall bonuses</span>
-      </>}<span aria-hidden="true"> pts</span></p>
+      <p className="points"><strong>{player.score}</strong><span className="sr-only"> points</span>{showAnticipatedScore && <>{" "}
+        <strong className="score-preview" title="Includes bonuses for completed wall rows, columns and colors" aria-hidden="true">({anticipatedScore})</strong>
+        <span className="sr-only">, {anticipatedScore} points with bonuses for completed wall rows, columns and colors</span>
+      </>}<span aria-hidden="true"> pts</span>
+        {showAnticipatedScore && <span className="score-bonus-key" aria-hidden="true">With wall bonuses</span>}
+      </p>
     </header>
     {alignedFloor && <div className="board-caption">
       <span className="board-prompt draft-sizer" aria-hidden="true"><TableIcon name="place" />{placementPrompt}</span>
@@ -113,9 +116,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
             aria-describedby={enabled ? guideId ?? "draft-selection" : undefined} onClick={event => onPlace(row, event.detail)}>
             <span className="line-label" aria-hidden="true">
               <span className="line-number">{row}</span>
-              {overflow > 0 && <span className="overflow-note" title={floorLabel}>
-                <span>{overflow}</span>{" "}<span><span className="overflow-to">to </span>floor</span>
-              </span>}
+              {overflow > 0 && <span className="overflow-note" title={floorLabel}>{overflow} to floor</span>}
             </span>
             <span className="pattern-tiles">{slots}</span>
           </button> : <div className="pattern-row" data-draft-pattern={compact ? row : undefined}

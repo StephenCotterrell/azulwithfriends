@@ -665,6 +665,17 @@ async function checkReplay(page, posts) {
   assert.equal(await slider.inputValue(), final);
   await page.keyboard.press('ArrowLeft');
   assert.equal(Number(await slider.inputValue()), Number(final) - 1, 'Replay still responds to native range input keys');
+  const jump = replay.getByRole('combobox', { name: 'Jump to', exact: true });
+  await page.keyboard.press('Tab');
+  assert.ok(await isFocused(jump), 'Jump follows the slider in the replay tab order');
+  await jump.selectOption({ label: 'Round 2 start' });
+  const round = replay.locator('[data-history-kind="refill"]');
+  await round.getByText(/starts round 2/).waitFor();
+  assert.equal(await jump.inputValue(), await slider.inputValue());
+  await jump.selectOption({ label: 'Round 2 scoring' });
+  await replay.getByRole('heading', { name: 'Round 2 scored', exact: true }).waitFor();
+  assert.equal(await jump.inputValue(), await slider.inputValue());
+  assert.ok(await isFocused(jump), 'Jumping preserves focus on the replay control');
   await page.keyboard.press('Escape');
   await replay.waitFor({ state: 'hidden' });
   assert.ok(await isFocused(button(page, 'Replay match')));
@@ -706,7 +717,7 @@ for (const engine of requestedEngines) {
       }, checkFloorOnly));
       await t.test('native activation commits a floor draft with shortcuts off', () => inRoom(browser, { size: 6 }, placeOnFloor));
       await t.test('a remote finish clears the selection and restores gameplay focus', () => inRoom(browser, { size: 5 }, checkNewRevision));
-      await t.test('replay keeps the native range controls', () => inRoom(browser, { size: 7, stage: 'final' },
+      await t.test('replay preserves the range controls and can jump to rounds and scores', () => inRoom(browser, { size: 7, stage: 'final' },
         (page, _family, posts) => checkReplay(page, posts)));
     } finally {
       await browser.close();
