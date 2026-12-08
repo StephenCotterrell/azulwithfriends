@@ -149,6 +149,9 @@ async function signedOut(browser) {
     const lobby = await loaded;
     assert.equal(lobby.status(), 200);
     assert(!Object.hasOwn(await lobby.json(), 'labsEnabled'), 'ordinary lobby API advertised Labs');
+    const publicLobby = page.locator('.public-lobby > summary');
+    assert.equal(await page.locator('.public-lobby .lobby').isVisible(), false, 'ordinary lobby opened automatically');
+    await publicLobby.click();
     await page.locator('.lobby-list').or(page.getByText('No open games right now.', {exact: true})).waitFor();
     await page.getByRole('button', {name: 'Player menu'}).click();
     assert.equal(await page.locator('a[href*="/labs"], a[href*="coach=1"]').count(), 0);
