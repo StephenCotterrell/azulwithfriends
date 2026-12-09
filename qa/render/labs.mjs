@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium, devices, webkit } from 'playwright';
 import { checkIPhonePreview, checkLiveCoach } from './live-coach.mjs';
 import { checkReplayCoach } from './replay-coach.mjs';
-import { checkStagedCoach, checkStageOwner } from './staged-coach.mjs';
+import { checkFreeStagedCoach, checkStagedCoach, checkStageOwner } from './staged-coach.mjs';
 import { readInviteLink } from './invite-link.mjs';
 import { openRecentGames } from './recent-games.mjs';
 
@@ -464,6 +464,10 @@ try {
     const otherInvitee = await readFixtureToken(process.env.AZUL_LABS_OTHER_INVITED_TOKEN_FILE, enabled);
     assert.notEqual(allowed.claims.sub, denied.claims.sub);
     assert.notEqual(allowed.claims.sub, otherInvitee.claims.sub);
+    await withPage(browser, enabled, async (page, context) => {
+      await context.addInitScript(offlineBrowserClient, {origin: enabled, identity: allowed});
+      await checkFreeStagedCoach(page, startCoachingGame);
+    }, {hasTouch: true});
     if (process.env.AZUL_LABS_WEBKIT_PREVIEW === '1') {
       const safari = await webkit.launch();
       try {

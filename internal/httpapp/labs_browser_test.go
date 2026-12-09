@@ -131,7 +131,9 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled.Config.Handler = WithAccountsAndLabs(pool, dist, false, nil, nil, labs.auth, labs)
+	// The first signed room on this ordinary Labs server exercises the free
+	// yellow-tile lesson. No explanation provider is installed here.
+	enabled.Config.Handler = withBrowserStageDeal(t, pool, WithAccountsAndLabs(pool, dist, false, nil, nil, labs.auth, labs))
 	enabled.Start()
 
 	// The explanation gate admits only a single development identity. Keep

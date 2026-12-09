@@ -6,7 +6,8 @@ import (
 )
 
 // Each optional explanation teaches a different consequence of the already
-// staged move. None requires a future draft or a private refill.
+// staged move. The game screen uses the first eligible lesson for its free
+// explanation, in floor, wall, then score order.
 func stagedLessons(played StagedDraftChoice, other *StagedDraftChoice) []StagedCoachFact {
 	p := played.Branch
 	if p.GameEnded && !p.RoundEnded || other != nil && (p.RoundEnded != other.Branch.RoundEnded || p.GameEnded != other.Branch.GameEnded) {

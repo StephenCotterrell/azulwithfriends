@@ -32,11 +32,12 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
   const hint = useId();
   const detail = useId();
   const options = offeredLessons(report);
+  const canAskAI = options.length > 1 && report.explanationAvailable === true;
   useEffect(() => () => request.current?.abort(), []);
-  if (!options.length || (options.length > 1 && report.explanationAvailable !== true)) return null;
+  if (!options.length) return null;
 
   async function explain() {
-    if (request.current || options.length < 2 || !report.explanationAvailable) return;
+    if (request.current || !canAskAI) return;
     const controller = new AbortController();
     request.current = controller;
     setState("loading");
@@ -51,7 +52,7 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
     } catch { if (!controller.signal.aborted) setState("failed"); }
   }
   return <div className="stage-more">
-    {options.length === 1
+    {!canAskAI
       ? <button type="button" className="text-button" aria-expanded={lesson !== null} aria-controls={detail}
           onClick={() => setLesson(lesson ? null : options[0])}>Why this move?</button>
       : <><button type="button" className="text-button" aria-disabled={state !== "idle"} aria-describedby={hint}

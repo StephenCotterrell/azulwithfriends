@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+const yellow = {source: 5, color: 'yellow', row: 1};
+const line2 = {...yellow, row: 2};
+const baseText = 'Line 2 would fit 1 more yellow tile from the same group.';
+const floorText = 'If the round scored now, the floor would cost 1 point with line 1 and 0 with line 2.';
+
 const panel = page => page.getByRole('region', {name: 'Tentative draft'});
 const mode = page => page.getByRole('switch', {name: 'Coach mode'});
 const keep = page => panel(page).getByRole('button', {name: 'Keep move', exact: true});
@@ -29,7 +34,7 @@ async function activate(page, button, keyboard) {
   } else await button.tap();
 }
 
-async function stage(page, path, game, move, keyboard) {
+async function stage(page, path, game, move, keyboard, providerEnabled = true) {
   const group = page.locator(`button.tile-group[data-source="${move.source}"][data-color="${move.color}"]:enabled`).first();
   if (await group.getAttribute('aria-pressed') !== 'true') await activate(page, group, keyboard);
   const response = until(page, path);
@@ -42,7 +47,7 @@ async function stage(page, path, game, move, keyboard) {
   assert.equal(advice.matchId, game.matchId);
   assert.equal(advice.revision, game.revision);
   assert.equal(advice.round, game.round);
-  assert.equal(advice.explanationAvailable, (advice.lessons?.length ?? 0) >= 2);
+  assert.equal(advice.explanationAvailable, providerEnabled && (advice.lessons?.length ?? 0) >= 2);
   assert(advice.receipt);
   assert.deepEqual(advice.played.branch.move, move);
   assert.deepEqual(advice.played.preview.move, move);
@@ -104,12 +109,13 @@ async function tryAgain(page, move, keyboard, scroll) {
   assert.equal(await page.locator(`.tile-group[data-source="${move.source}"][data-color="${move.color}"]`).first().getAttribute('aria-pressed'), 'true');
 }
 
-async function screenshot(page, width) {
+async function screenshot(page, width, free = false) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-  const dir = process.env.AZUL_STAGED_COACH_SCREENSHOTS;
+  const dir = free ? process.env.AZUL_FREE_COACH_SCREENSHOTS : process.env.AZUL_STAGED_COACH_SCREENSHOTS;
   if (!dir) return;
   await mkdir(dir, {recursive: true});
-  await page.screenshot({path: join(dir, `staged-coach-${width}.png`), fullPage: true});
+  const prefix = free ? 'staged-coach-free' : 'staged-coach';
+  await page.screenshot({path: join(dir, `${prefix}-${width}.png`), fullPage: true});
 }
 
 async function deny(page, path, data, headers, code) {
@@ -131,6 +137,70 @@ export async function checkStageOwner(page, room, owner, otherOwner) {
   await deny(page, base, {...body, receipt: report.receipt}, {Authorization: 'Bearer ' + otherOwner.token}, 404);
 }
 
+function checkYellow(report) {
+  assert.equal(report.played.branch.taken, 2);
+  assert.equal(report.played.branch.placed, 1);
+  assert.equal(report.played.branch.toFloor, 1);
+  assert.deepEqual(report.alternative.branch.move, line2);
+  assert.equal(report.alternative.branch.placed, 2);
+  assert.equal(report.alternative.branch.toFloor, 0);
+  assert.equal(report.facts.find(f => f.id === 'comparison').text, baseText);
+  assert.deepEqual(report.lessons.map(f => f.id), ['lesson.floor', 'lesson.wall']);
+  assert.equal(report.lessons[0].text, floorText);
+  assert(!report.facts.some(f => f.text === floorText));
+}
+
+export async function checkFreeStagedCoach(page, start) {
+  const posts = [];
+  page.on('request', r => { if (r.method() === 'POST') posts.push(pathOf(r)); });
+  await page.setViewportSize({width: 1280, height: 900});
+  const room = await start(page);
+  const path = '/api/rooms/' + room.id;
+  const base = '/api/labs/rooms/' + room.id + '/coach/stage';
+  const before = await snapshot(page, path);
+  assert.deepEqual(before.history.events.map(event => event.kind), ['opening']);
+  assert.equal(before.room.game.players[0].lines[0].count, 0);
+  await mode(page).click();
+
+  for (const width of [1280, 390]) {
+    const keyboard = width === 1280;
+    await page.setViewportSize({width, height: keyboard ? 900 : 844});
+    const {advice, scroll} = await stage(page, base, before.room.game, yellow, keyboard, false);
+    checkYellow(advice);
+    const why = panel(page).getByRole('button', {name: 'Why this move?', exact: true});
+    assert.equal(await more(page).count(), 0);
+    assert(!/OpenAI/i.test(await panel(page).innerText()));
+    assert.equal(await why.getAttribute('aria-expanded'), 'false');
+    await activate(page, why, keyboard);
+    assert.equal(await why.getAttribute('aria-expanded'), 'true');
+    const result = panel(page).locator('[data-stage-explanation]');
+    await result.getByRole('heading', {name: 'Why this matters', exact: true}).waitFor();
+    assert.deepEqual(await result.locator('p').allTextContents(), [floorText]);
+    assert((await panel(page).locator('.stage-lesson').innerText()).includes(baseText));
+    assert(await keep(page).isEnabled());
+    assert(await panel(page).getByRole('button', {name: 'Try again', exact: true}).isEnabled());
+    assert.deepEqual(await snapshot(page, path), before, 'a free lesson changed the board or history');
+    await screenshot(page, width, true);
+    if (keyboard) {
+      await tryAgain(page, yellow, true, scroll);
+      assert.deepEqual(await snapshot(page, path), before);
+    }
+  }
+
+  const committed = until(page, base + '/keep');
+  await keep(page).tap();
+  const saved = await json(await committed);
+  await atRevision(page, saved.game.revision).waitFor();
+  await panel(page).waitFor({state: 'hidden'});
+  const after = await snapshot(page, path);
+  const drafts = after.history.events.slice(before.history.events.length).filter(e => e.kind === 'draft').map(e => e.table.lastMove);
+  assert.deepEqual(drafts.map(draft => draft.seat), [1, 2]);
+  assert.deepEqual([drafts[0].source, drafts[0].color, drafts[0].row], [yellow.source, yellow.color, yellow.row]);
+  assert.equal(posts.filter(p => p === base + '/keep').length, 1);
+  assert(!posts.some(p => p.endsWith('/explain') || p.endsWith('/moves')), 'free coaching sent an explanation or public move');
+  console.log('Signed ordinary Labs (no provider): desktop keyboard and 390px touch opened the free yellow floor lesson with two offered choices, zero explanation POSTs, Try again and one protected Keep plus bot.');
+}
+
 export async function checkStagedCoach(page, start, owner, denied) {
   await page.setViewportSize({width: 1280, height: 900});
   const posts = [];
@@ -145,28 +215,11 @@ export async function checkStagedCoach(page, start, owner, denied) {
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   await activate(page, toggle, true);
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
-  const yellow = {source: 5, color: 'yellow', row: 1};
-  const line2 = {...yellow, row: 2};
   assert.deepEqual(game.factories[4], ['yellow', 'yellow', 'black', 'white']);
   assert.deepEqual(game.players[0].lines.map(line => line.count), [0, 0, 0, 0, 0]);
   assert.deepEqual(before.history.events.map(event => event.kind), ['opening']);
-  const baseText = 'Line 2 would fit 1 more yellow tile from the same group.';
-  const floorText = 'If the round scored now, the floor would cost 1 point with line 1 and 0 with line 2.';
   const explainPath = base + '/explain';
   const calls = () => posts.filter(p => p === explainPath).length;
-
-  function checkYellow(report) {
-    assert.equal(report.played.branch.taken, 2);
-    assert.equal(report.played.branch.placed, 1);
-    assert.equal(report.played.branch.toFloor, 1);
-    assert.deepEqual(report.alternative.branch.move, line2);
-    assert.equal(report.alternative.branch.placed, 2);
-    assert.equal(report.alternative.branch.toFloor, 0);
-    assert.equal(report.facts.find(f => f.id === 'comparison').text, baseText);
-    assert.deepEqual(report.lessons.map(f => f.id), ['lesson.floor', 'lesson.wall']);
-    assert.equal(report.lessons[0].text, floorText);
-    assert(!report.facts.some(f => f.text === floorText));
-  }
 
   async function visibleLesson(text) {
     const result = panel(page).locator('[data-stage-explanation]');
