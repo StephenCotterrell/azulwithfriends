@@ -95,8 +95,8 @@ async function playBotMatches(page, history) {
   await page.goto(base.href);
   await page.getByRole('button', {name: 'Beginner, computer opponent', exact: true}).click();
   assert.equal(await page.getByRole('button', {name: 'Beginner', exact: true}).getAttribute('aria-pressed'), 'true');
-  const undo = page.getByRole('combobox', {name: 'Undo', exact: true});
-  assert.equal(await undo.inputValue(), 'off');
+  const undo = page.getByRole('button', {name: 'Undo off', exact: true});
+  assert.equal(await undo.getAttribute('aria-expanded'), 'false');
   await page.getByRole('button', {name: 'Master', exact: true}).scrollIntoViewIfNeeded();
   const close = page.getByRole('button', {name: 'Close computer difficulty', exact: true});
   const bounds = await close.boundingBox();
