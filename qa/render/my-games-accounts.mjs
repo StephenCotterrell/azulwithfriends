@@ -212,7 +212,7 @@ async function verifyHistoryFirst(page, matchId) {
     await releaseConfig.promise;
     await route.continue();
   };
-  await page.route(configURL, holdConfig);
+  await page.route(configURL, holdConfig, {times: 1});
   const browserHistory = page.getByRole('region', {name: 'Browser game history'});
   const row = matchList(browserHistory).first();
   const opponent = browserHistory.getByLabel('Opponent', {exact: true});
@@ -229,7 +229,6 @@ async function verifyHistoryFirst(page, matchId) {
     await noMatches.waitFor();
   } finally {
     releaseConfig.resolve();
-    await page.unroute(configURL, holdConfig);
   }
 
   const prompt = page.getByRole('region', {name: 'Save your games'});
