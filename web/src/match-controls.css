@@ -95,6 +95,21 @@
 .game-table:has(button[data-row]:enabled:focus, [data-floor-only]:focus) .draft-key-help:not(.draft-sizer) [data-keyboard-mode="placement"] {
   visibility: visible;
 }
+
+@media (360px <= width <= 640px) and (min-height: 700px) and (orientation: portrait) {
+  /* This layout stacks the solo Classic table. With shortcuts off, the live
+     and staged supplies can share the same geometry without empty label rows. */
+  .game-table:not([data-variant]) .match-layout:not(.human-match) .supply:not(:has(.plate[data-factory-key])) {
+    --factory-key-height: 0px;
+    row-gap: 3px;
+    padding-block: 4px;
+    .supply-bar { margin-block-start: -4px; }
+    .draft-key-help { display: none; }
+    /* Keep the three center rows and their landing slots inside the rack height. */
+    .table-center { padding-block: 0; gap: 4px; }
+  }
+}
+
 .update-notice {
   margin: 7px 0; display: grid; align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 5px 7px;
