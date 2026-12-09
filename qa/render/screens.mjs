@@ -76,6 +76,45 @@ async function showRematch(p) {
 }
 const offerFromGuest = {stage:'final', rematch:{attempt:1, offeredBy:2, status:'offered'}};
 
+async function tabToClassicUndo(page) {
+  const picker = botPicker(page);
+  await botChip(page, 'Beginner').press('Enter');
+  await picker.getByRole('heading', {name:'Choose a bot', exact:true}).and(page.locator(':focus')).waitFor();
+  const opponents = picker.getByRole('list', {name:'Computer opponents', exact:true}).getByRole('button');
+  const undo = button(picker, 'Undo off').and(picker.locator('button[aria-expanded]'));
+  for (const control of [button(picker, 'Close computer difficulty'), ...await opponents.all(), undo]) {
+    await page.keyboard.press('Tab');
+    await control.and(page.locator(':focus')).waitFor();
+  }
+  return undo;
+}
+
+async function assertUndoOutlineFits(trigger) {
+  const result = await trigger.evaluate(node => {
+    const style = getComputedStyle(node);
+    const outlineWidth = parseFloat(style.outlineWidth);
+    const outset = Math.max(0, outlineWidth + parseFloat(style.outlineOffset));
+    const rect = node.getBoundingClientRect();
+    const clip = {left:0, top:0, right:document.documentElement.clientWidth, bottom:document.documentElement.clientHeight};
+    for (const container of [node.closest('.entry-options-scroll'), node.closest('dialog')]) {
+      const bounds = container.getBoundingClientRect();
+      const left = bounds.left + container.clientLeft;
+      const top = bounds.top + container.clientTop;
+      clip.left = Math.max(clip.left, left);
+      clip.top = Math.max(clip.top, top);
+      clip.right = Math.min(clip.right, left + container.clientWidth);
+      clip.bottom = Math.min(clip.bottom, top + container.clientHeight);
+    }
+    return {
+      visible: node.matches(':focus-visible') && style.outlineStyle !== 'none' && outlineWidth > 0,
+      clipped: Math.max(0, clip.left - rect.left + outset, clip.top - rect.top + outset,
+        rect.right + outset - clip.right, rect.bottom + outset - clip.bottom),
+    };
+  });
+  assert.ok(result.visible, 'Keyboard focus on Undo must have an outline');
+  assert.ok(result.clipped <= 1, `Undo focus outline is clipped by ${result.clipped.toFixed(1)}px`);
+}
+
 onHome('home', 'Classic entry with empty lobby and Beginner selected', 5, {}, async p => {
   await botChip(p, 'Beginner').waitFor();
   await button(p, 'Start game').waitFor();
@@ -210,6 +249,17 @@ onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
   await botChip(p, 'Beginner').and(p.locator(':focus')).waitFor();
   await botChip(p, 'Beginner').click();
 });
+onHome('bot-undo-focus', 'Classic Undo chip retains visible focus after closing options', 5, {}, async p => {
+  const undo = await tabToClassicUndo(p);
+  assert.equal(await undo.getAttribute('aria-expanded'), 'false');
+  await assertUndoOutlineFits(undo);
+  await p.keyboard.press('Enter');
+  assert.equal(await undo.getAttribute('aria-expanded'), 'true');
+  await assertUndoOutlineFits(undo);
+  await p.keyboard.press('Escape');
+  await undo.and(p.locator('button[aria-expanded="false"]:focus')).waitFor();
+  await assertUndoOutlineFits(undo);
+});
 onHome('bot-undo-open', 'Classic Undo choices with one undo per round selected', 5, {}, async p => {
   const opponent = botChip(p, 'Beginner');
   const picker = botPicker(p);
@@ -220,10 +270,11 @@ onHome('bot-undo-open', 'Classic Undo choices with one undo per round selected',
   const once = 'Undo once per round';
   const scope = picker.getByText('Current round only', {exact:true});
 
-  await opponent.press('Enter');
-  await off.press('Enter');
+  await tabToClassicUndo(p);
+  await p.keyboard.press('Enter');
   await off.and(p.locator(':focus')).waitFor();
   assert.equal(await off.getAttribute('aria-expanded'), 'true');
+  await assertUndoOutlineFits(off);
   await scope.waitFor();
   assert.equal(await choice('Undo off').getAttribute('aria-pressed'), 'true');
   await choice('Unlimited undo').waitFor();
@@ -232,6 +283,7 @@ onHome('bot-undo-open', 'Classic Undo choices with one undo per round selected',
   await p.keyboard.press('Escape');
   await off.and(p.locator(':focus')).waitFor();
   assert.equal(await off.getAttribute('aria-expanded'), 'false');
+  await assertUndoOutlineFits(off);
   await picker.waitFor();
   await options.waitFor({state:'hidden'});
   await scope.waitFor({state:'hidden'});
