@@ -2,6 +2,12 @@ import { createContext } from "react";
 import { APIError, requestJSON, type Move, type Room } from "./api";
 
 export type TokenGetter = () => Promise<string | null>;
+export type PracticeSession = {
+  getToken: TokenGetter;
+  coachEnabled: boolean;
+  setCoachEnabled: (enabled: boolean) => void;
+};
+export const AccountPracticeSession = createContext<PracticeSession | null>(null);
 export const CoachSession = createContext<TokenGetter | null>(null);
 
 export function sameMove(a: Move, b: Move) {
@@ -16,7 +22,7 @@ export function isCoachingRoom(room: Room) {
 
 type CoachRead = { action: "coach" | "bot-pick"; body: object } | { action: "history/explain"; params: URLSearchParams };
 
-export async function requestLabs<T>(getToken: TokenGetter | null, path: string, options: RequestInit = {}) {
+export async function requestWithSession<T>(getToken: TokenGetter | null, path: string, options: RequestInit = {}) {
   const token = await getToken?.();
   if (options.signal?.aborted) throw new DOMException("Request cancelled", "AbortError");
   if (!token) throw new APIError(401, "Sign in again to use coaching.");
@@ -24,6 +30,8 @@ export async function requestLabs<T>(getToken: TokenGetter | null, path: string,
   headers.set("Authorization", `Bearer ${token}`);
   return requestJSON<T>(path, { ...options, headers, credentials: "same-origin", redirect: "error" });
 }
+
+export const requestLabs = requestWithSession;
 
 export function requestCoaching<T>(getToken: TokenGetter | null, roomId: string, read: CoachRead, signal: AbortSignal) {
   const path = `/api/labs/rooms/${encodeURIComponent(roomId)}/${read.action}`;

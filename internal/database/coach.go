@@ -88,7 +88,7 @@ func readCoachPosition(ctx context.Context, pool *pgxpool.Pool, key string, sess
 		LEFT JOIN sessions sess ON sess.token_hash = $2 AND sess.expires_at > now()
 		LEFT JOIN room_seats viewer ON viewer.room_id = r.id AND viewer.player_id = sess.player_id
 		LEFT JOIN room_seats opponent ON opponent.room_id = r.id AND opponent.number = 2
-		WHERE `+roomKeyColumn(key)+` = $1`, key, sessionHash, game.BotBeginner, game.ClassicSize, ownerProof).Scan(
+		WHERE `+roomKeyColumn(key)+` = $1 AND `+ordinaryRoom, key, sessionHash, game.BotBeginner, game.ClassicSize, ownerProof).Scan(
 		&s.room.ID, &s.revision, &s.rematchFromRevision, &s.room.YourSeat, &owned, &table)
 	if err != nil {
 		return game.Table{}, err

@@ -2,6 +2,7 @@ import { Fragment, useCallback, type ReactNode } from "react";
 import { ClerkFailed, ClerkLoaded, ClerkLoading, ClerkProvider, SignInButton, SignUpButton, useAuth, useClerk, useUser } from "@clerk/react";
 
 export type MyGamesSession = {
+  sessionId: string;
   accountLabel?: string;
   getToken: () => Promise<string | null>;
   signOut: () => Promise<void>;
@@ -36,6 +37,7 @@ function Session({ redirectPath, loading, signedOut, signedIn }: SessionView) {
   </>);
   // Remount the private view on a Clerk account or session change.
   return <Fragment key={`${userId}:${sessionId}`}>{signedIn({
+    sessionId,
     accountLabel: user && user.id === userId ?
       user.primaryEmailAddress?.emailAddress || user.fullName || user.username || user.firstName || undefined : undefined,
     getToken,

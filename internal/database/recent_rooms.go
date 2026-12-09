@@ -40,6 +40,7 @@ func ListRecentRooms(ctx context.Context, pool *pgxpool.Pool, sessionHash []byte
 		LEFT JOIN room_seats opponent ON opponent.room_id = r.id AND opponent.number <> seat.number
 		LEFT JOIN players p ON p.id = opponent.player_id
 		WHERE s.token_hash = $1 AND s.expires_at > statement_timestamp()
+		  AND `+ordinaryRoom+`
 		  AND (r.game_revision = 0 OR r.game_state->>'finished' = 'false')
 		  AND (r.clock_deadline IS NULL OR r.clock_deadline > statement_timestamp())
 		ORDER BY activity_at DESC, r.id

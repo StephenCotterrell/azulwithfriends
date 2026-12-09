@@ -37,13 +37,34 @@ func (l *Labs) explanationAvailable() bool {
 	return l.explainer != nil
 }
 
+// Only the account-practice mux supplies a practice identity. Each namespace
+// checks its own database enrollment and keeps receipts in a separate store.
+type stageAccess struct {
+	owner    database.VerifiedHistoryIdentity
+	seat     []byte
+	receipts *stageReceipts
+	practice bool
+}
+
+func (a *app) stageAccess(r *http.Request) stageAccess {
+	if owner, ok := practiceIdentity(r); ok {
+		return stageAccess{owner: owner, seat: a.practiceSeat(r), receipts: &a.practice.stages, practice: true}
+	}
+	return stageAccess{owner: privateCoachIdentity(r), seat: a.sessionHash(r), receipts: &a.labs.stages}
+}
+
 func (a *app) stagedPosition(w http.ResponseWriter, r *http.Request, turn coachTurn) (game.Table, bool) {
 	id := r.PathValue("id")
 	if !validRoomKey(id) || !validArchivedMatch(turn.MatchID) {
 		roomError(w, pgx.ErrNoRows)
 		return game.Table{}, false
 	}
-	table, err := database.GetStagedCoachPosition(r.Context(), a.db, id, a.sessionHash(r), turn.MatchID, turn.Revision, privateCoachIdentity(r))
+	access := a.stageAccess(r)
+	position := database.GetStagedCoachPosition
+	if access.practice {
+		position = database.GetPracticePosition
+	}
+	table, err := position(r.Context(), a.db, id, access.seat, turn.MatchID, turn.Revision, access.owner)
 	if err != nil {
 		roomError(w, err)
 		return game.Table{}, false
@@ -85,8 +106,9 @@ func (a *app) readStage(w http.ResponseWriter, r *http.Request) (stagedDraft, st
 		problem(w, http.StatusBadRequest, "Choose a source, color and destination row.")
 		return stagedDraft{}, "", false
 	}
+	access := a.stageAccess(r)
 	draft := stagedDraft{
-		coachTurn: input.coachTurn, owner: privateCoachIdentity(r), sessionHash: string(a.sessionHash(r)),
+		coachTurn: input.coachTurn, owner: access.owner, sessionHash: string(access.seat),
 		move: game.Move{Source: *input.Move.Source, Color: input.Move.Color, Row: *input.Move.Row},
 	}
 	return draft, input.Receipt, true
@@ -118,16 +140,17 @@ func (a *app) stageDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	access := a.stageAccess(r)
 	writeJSON(w, http.StatusOK, struct {
 		coachTurn
 		game.StagedDraftAnalysis
 		Receipt              string `json:"receipt"`
 		ExplanationAvailable bool   `json:"explanationAvailable"`
-	}{draft.coachTurn, report, a.labs.stages.issue(draft), len(report.Lessons) >= 2 && a.labs.explanationAvailable()})
+	}{draft.coachTurn, report, access.receipts.issue(draft), !access.practice && len(report.Lessons) >= 2 && a.labs.explanationAvailable()})
 }
 
-func (a *app) validStage(w http.ResponseWriter, receipt string, draft stagedDraft, reserve bool) bool {
-	if !a.labs.stages.accepts(receipt, draft, reserve) {
+func (s *stageReceipts) validStage(w http.ResponseWriter, receipt string, draft stagedDraft, reserve bool) bool {
+	if !s.accepts(receipt, draft, reserve) {
 		problem(w, http.StatusConflict, "Review this draft again to continue.")
 		return false
 	}
@@ -142,11 +165,16 @@ func (a *app) keepStagedDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := a.stagedPosition(w, r, draft.coachTurn); !ok || !a.validStage(w, receipt, draft, false) {
+	access := a.stageAccess(r)
+	if _, ok := a.stagedPosition(w, r, draft.coachTurn); !ok || !access.receipts.validStage(w, receipt, draft, false) {
 		return
 	}
 	started := time.Now()
-	room, err := database.KeepStagedMove(ctx, a.db, r.PathValue("id"), a.sessionHash(r), draft.MatchID, draft.Revision, draft.move, draft.owner)
+	keep := database.KeepStagedMove
+	if access.practice {
+		keep = database.PlayPracticeMove
+	}
+	room, err := keep(ctx, a.db, r.PathValue("id"), access.seat, draft.MatchID, draft.Revision, draft.move, draft.owner)
 	if err != nil {
 		roomError(w, err)
 		return
@@ -169,7 +197,7 @@ func (a *app) explainStagedDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	table, ok := a.stagedPosition(w, r, draft.coachTurn)
-	if !ok || !a.validStage(w, receipt, draft, false) {
+	if !ok || !a.labs.stages.validStage(w, receipt, draft, false) {
 		return
 	}
 	report, ok := analyzeStage(w, table, draft.move)
@@ -213,7 +241,7 @@ func (a *app) canExplainStage(w http.ResponseWriter, r *http.Request, receipt st
 		return false
 	}
 	_, ok = a.stagedPosition(w, r, draft.coachTurn)
-	return ok && a.validStage(w, receipt, draft, reserve)
+	return ok && a.labs.stages.validStage(w, receipt, draft, reserve)
 }
 
 // Keep the HTTP contract closed to lessons authored for this exact analysis.

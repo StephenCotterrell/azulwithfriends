@@ -24,7 +24,7 @@ function offeredLessons(report: StageReview): string[] {
 }
 
 function MoreExplanation({ getToken, roomId, intent, report }: {
-  getToken: TokenGetter; roomId: string; intent: StageIntent; report: StageReview;
+  getToken: TokenGetter | null; roomId: string; intent: StageIntent; report: StageReview;
 }) {
   const [state, setState] = useState<"idle" | "loading" | "done" | "failed">("idle");
   const [lesson, setLesson] = useState<string | null>(null);
@@ -32,7 +32,7 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
   const hint = useId();
   const detail = useId();
   const options = offeredLessons(report);
-  const canAskAI = options.length > 1 && report.explanationAvailable === true;
+  const canAskAI = !!getToken && options.length > 1 && report.explanationAvailable === true;
   useEffect(() => () => request.current?.abort(), []);
   if (!options.length) return null;
 
@@ -67,7 +67,7 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
 }
 
 export function StagedDraftPanel({ getToken, roomId, intent, keyboard, report, failed, onKeep, onRetry }: {
-  getToken: TokenGetter; roomId: string; intent: StageIntent; keyboard: boolean; report?: StageReview; failed?: boolean;
+  getToken: TokenGetter | null; roomId: string; intent: StageIntent; keyboard: boolean; report?: StageReview; failed?: boolean;
   onKeep: () => void; onRetry: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);

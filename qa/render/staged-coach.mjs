@@ -411,3 +411,5 @@ export async function checkStagedCoach(page, start, owner, denied) {
   assert.deepEqual((await snapshot(page, path)).history.events, before.history.events);
   console.log('Fixed private opening: keyboard + 390px touch, 2 yellow from F5 → line 1, base alternative line 2 and one extra floor-cost lesson. Local-only Why, obsolete provider ID, malformed and stale replies, protected Keep + bot, Try again and Undo verified.');
 }
+
+export { checkYellow, stage as stageDraft, tryAgain };

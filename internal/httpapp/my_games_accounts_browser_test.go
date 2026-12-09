@@ -34,7 +34,7 @@ func TestMyGamesAccountsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled.Config.Handler = WithMyGamesAccounts(pool, dist, false, nil, nil, clerk)
+	enabled.Config.Handler = withBrowserStageDeal(t, pool, WithAccountPractice(pool, dist, false, nil, nil, clerk, nil, true), "/api/practice/solo-games", 2)
 	enabled.Start()
 
 	_, unrelatedKey := clerkVerifierFixture(t, config.Issuer, config.Origin, "pk_test_")

@@ -148,6 +148,7 @@ func readPublicRoom(ctx context.Context, db roomReader, id string, sessionHash [
 
 // The private state is separate from Room, the response sent to a browser.
 type roomSnapshot struct {
+	practiceAccountID   string // Server-only ownership, separate from the game engine and browser history.
 	room                Room
 	hasListing          bool // The listing setting persists when a full room leaves the lobby.
 	state               *game.State
@@ -196,11 +197,26 @@ func roomKeyColumn(key string) string {
 }
 
 func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte) (roomSnapshot, error) {
+	return readRoomFor(ctx, db, key, sessionHash, nil)
+}
+
+// Ordinary callers cannot open account practice rooms, even with a room ID or
+// seat cookie. Practice callers must match both the account and the live seat.
+func readRoomFor(ctx context.Context, db roomReader, key string, sessionHash []byte, owner *VerifiedHistoryIdentity) (roomSnapshot, error) {
+	access := ordinaryRoom
+	args := []any{key, sessionHash, game.BotCompetitive}
+	if owner != nil {
+		if !owner.present() || len(sessionHash) == 0 {
+			return roomSnapshot{}, pgx.ErrNoRows
+		}
+		access = ownedPracticeRoom
+		args = append(args, owner.Issuer, owner.Subject)
+	}
 	rows, err := db.Query(ctx, `
 		SELECT r.id::text, r.slug, r.variant, COALESCE(`+listingActive+`, false), r.listed_at IS NOT NULL,
 		       seat.number, COALESCE(p.display_name, ''),
 		       CASE WHEN seat.is_bot THEN COALESCE(seat.bot_level, $3) ELSE '' END,
-		       s.player_id IS NOT NULL, r.game_revision, r.rematch_from_revision, r.bot_undo_mode,
+		       s.player_id IS NOT NULL, COALESCE(r.game_state->>'accountPracticeOwner', ''), r.game_revision, r.rematch_from_revision, r.bot_undo_mode,
 		       CASE WHEN s.player_id IS NOT NULL THEN r.game_state END,
 		       CASE WHEN s.player_id IS NOT NULL AND seat.number = 1 THEN r.bot_undo_state END,
 		       CASE WHEN s.player_id IS NOT NULL AND proposal.room_id IS NOT NULL THEN
@@ -216,7 +232,7 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		LEFT JOIN sessions s ON s.player_id = p.id AND s.token_hash = $2 AND s.expires_at > now()
 		LEFT JOIN room_rematches proposal ON proposal.room_id = r.id
 		LEFT JOIN rooms next_room ON next_room.id = proposal.new_room_id
-		WHERE `+roomKeyColumn(key)+` = $1 ORDER BY seat.number`, key, sessionHash, game.BotCompetitive)
+		WHERE `+roomKeyColumn(key)+` = $1 AND `+access+` ORDER BY seat.number`, args...)
 	if err != nil {
 		return roomSnapshot{}, err
 	}
@@ -233,7 +249,7 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		var remaining []int64
 		var deadline *time.Time
 		var now time.Time
-		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &snapshot.hasListing, &number, &name, &level, &ownsSeat, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
+		if err := rows.Scan(&snapshot.room.ID, &snapshot.room.Slug, &snapshot.room.Variant, &snapshot.room.Listed, &snapshot.hasListing, &number, &name, &level, &ownsSeat, &snapshot.practiceAccountID, &snapshot.revision, &snapshot.rematchFromRevision, &snapshot.undoMode, &state, &undoState, &proposal, &snapshot.room.ClockRules, &remaining, &deadline, &now); err != nil {
 			return roomSnapshot{}, err
 		}
 		snapshot.room.Seats = append(snapshot.room.Seats, seatLabel(number, name, level))
@@ -251,7 +267,7 @@ func readRoom(ctx context.Context, db roomReader, key string, sessionHash []byte
 		return roomSnapshot{}, err
 	}
 	// Room creation always commits its first seat in the same transaction.
-	if len(snapshot.room.Seats) == 0 {
+	if len(snapshot.room.Seats) == 0 || owner != nil && !snapshot.isAccountPractice() {
 		return roomSnapshot{}, pgx.ErrNoRows
 	}
 	if len(snapshot.room.Seats) == roomCapacity || snapshot.revision != 0 {

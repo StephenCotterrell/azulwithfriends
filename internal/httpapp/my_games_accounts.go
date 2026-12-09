@@ -14,12 +14,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (a *app) myGamesAccountConfig(w http.ResponseWriter, _ *http.Request) {
+func (a *app) myGamesAccountConfig(w http.ResponseWriter, r *http.Request) {
 	privatePage(w)
 	writeJSON(w, http.StatusOK, struct {
-		Enabled        bool   `json:"enabled"`
-		PublishableKey string `json:"publishableKey,omitempty"`
-	}{a.clerk != nil, a.clerk.PublishableKey()})
+		Enabled         bool   `json:"enabled"`
+		PublishableKey  string `json:"publishableKey,omitempty"`
+		PracticeEnabled bool   `json:"practiceEnabled,omitempty"`
+	}{a.clerk != nil, a.clerk.PublishableKey(), a.practice.enabledFor(r)})
 }
 
 func (a *app) myGamesIdentity(w http.ResponseWriter, r *http.Request) (database.VerifiedHistoryIdentity, bool) {
@@ -49,7 +50,18 @@ func (a *app) listAccountMyGames(w http.ResponseWriter, r *http.Request) {
 		historyError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, myGamesResponse{Matches: matches})
+	var practiceRoom string
+	if a.practice.enabledFor(r) {
+		practiceRoom, err = database.FindPracticeRoom(ctx, a.db, a.practiceSeat(r), identity)
+		if err != nil {
+			historyError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		myGamesResponse
+		PracticeRoom string `json:"practiceRoom,omitempty"`
+	}{myGamesResponse{Matches: matches}, practiceRoom})
 }
 
 func (a *app) accountMyGameReplay(w http.ResponseWriter, r *http.Request) {

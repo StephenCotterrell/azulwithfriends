@@ -35,7 +35,7 @@ const (
 
 // CreateSoloGame commits the guest, both seats and a playable board together.
 func CreateSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int, undoMode UndoMode) (Room, bool, error) {
-	return createSoloGame(ctx, pool, id, level, session, variant, undoMode, "")
+	return createSoloGame(ctx, pool, id, level, session, variant, undoMode, "", nil)
 }
 
 // CreatePrivateCoachGame is called only by the authorized Labs creation route.
@@ -45,10 +45,10 @@ func CreatePrivateCoachGame(ctx context.Context, pool *pgxpool.Pool, id string, 
 		return Room{}, false, ErrHistoryIdentity
 	}
 	proof := privateCoachProof(roomMatchID(id, 0), owner)
-	return createSoloGame(ctx, pool, id, game.BotBeginner, session, game.ClassicSize, UndoOnce, proof)
+	return createSoloGame(ctx, pool, id, game.BotBeginner, session, game.ClassicSize, UndoOnce, proof, nil)
 }
 
-func createSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int, undoMode UndoMode, coachProof string) (Room, bool, error) {
+func createSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level game.BotLevel, session RoomSession, variant int, undoMode UndoMode, coachProof string, practiceOwner *VerifiedHistoryIdentity) (Room, bool, error) {
 	if !level.AvailableForVariant(variant) {
 		return Room{}, false, ErrExperimentalBot
 	}
@@ -65,7 +65,8 @@ func createSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 	err = tx.QueryRow(ctx, "INSERT INTO rooms (id, variant) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING RETURNING slug", id, variant).Scan(&room.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A retry can recover the board only with the original host's cookie.
-		room, err := readPublicRoom(ctx, tx, id, session.ExistingHash)
+		snapshot, err := readRoomFor(ctx, tx, id, session.ExistingHash, practiceOwner)
+		room := snapshot.publicRoom()
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return Room{}, false, err
 		}
@@ -111,6 +112,12 @@ func createSoloGame(ctx context.Context, pool *pgxpool.Pool, id string, level ga
 		return Room{}, false, err
 	}
 	snapshot := roomSnapshot{room: room, state: &state, undoMode: undoMode}
+	if practiceOwner != nil {
+		snapshot.practiceAccountID, err = ensureHistoryAccount(ctx, tx, *practiceOwner)
+		if err != nil {
+			return Room{}, false, err
+		}
+	}
 	started, err := commitGame(ctx, tx, snapshot, true, historyWrite{coachProof: coachProof})
 	return started, newSession, err
 }
@@ -127,9 +134,12 @@ func PlayMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []
 	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil, nil)
 }
 
-type stagedOwner struct {
-	matchID string
-	proof   string
+// A scoped write binds the requested match to either its private Labs opening
+// proof or its account practice owner. Ordinary games have neither.
+type gameOwner struct {
+	matchID   string
+	labsProof string
+	practice  *VerifiedHistoryIdentity
 }
 
 // KeepStagedMove uses the ordinary draft/undo/bot/replay transaction. The
@@ -138,7 +148,7 @@ func KeepStagedMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionH
 	if !identity.present() || matchID == "" {
 		return Room{}, pgx.ErrNoRows
 	}
-	owner := stagedOwner{matchID, privateCoachProof(matchID, identity)}
+	owner := gameOwner{matchID: matchID, labsProof: privateCoachProof(matchID, identity)}
 	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil, &owner)
 }
 
@@ -150,7 +160,7 @@ func UndoMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []
 	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff, nil, nil)
 }
 
-func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode, historyHash []byte, owner *stagedOwner) (Room, error) {
+func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode, historyHash []byte, owner *gameOwner) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNoSeat
 	}
@@ -165,7 +175,11 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 	if err := lockRoom(ctx, tx, id); err != nil {
 		return Room{}, err
 	}
-	snapshot, err := readRoom(ctx, tx, id, sessionHash)
+	var practice *VerifiedHistoryIdentity
+	if owner != nil {
+		practice = owner.practice
+	}
+	snapshot, err := readRoomFor(ctx, tx, id, sessionHash, practice)
 	if err != nil {
 		return Room{}, err
 	}
@@ -179,12 +193,15 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 	if isBotGame && snapshot.room.ClockRules != nil {
 		return Room{}, ErrClockPrivate
 	}
-	if owner != nil {
+	if practice != nil && owner.matchID != snapshot.matchID() {
+		return Room{}, ErrStaleMove
+	}
+	if owner != nil && owner.practice == nil {
 		proof, err := openingCoachProof(ctx, tx, snapshot.room.ID, snapshot.rematchFromRevision+1)
 		if err != nil {
 			return Room{}, err
 		}
-		if proof != owner.proof || owner.matchID != snapshot.matchID() {
+		if proof != owner.labsProof || owner.matchID != snapshot.matchID() {
 			return Room{}, pgx.ErrNoRows
 		}
 		if snapshot.room.YourSeat != 1 || !isBotGame || snapshot.room.Seats[1].BotLevel != game.BotBeginner ||
@@ -381,12 +398,13 @@ func (s roomSnapshot) saveGameState(ctx context.Context, tx pgx.Tx) error {
 		balances, deadline = s.clock.RemainingMS[:], s.clock.Deadline
 	}
 	_, err = tx.Exec(ctx, `
-		UPDATE rooms SET game_state = jsonb_set($2::jsonb, '{lastPlayedAt}', to_jsonb(statement_timestamp())),
+		UPDATE rooms SET game_state = jsonb_set($2::jsonb, '{lastPlayedAt}', to_jsonb(statement_timestamp()))
+		                 || CASE WHEN $9::text = '' THEN '{}'::jsonb ELSE jsonb_build_object('accountPracticeOwner', $9::text) END,
 		                 game_revision = $3, rematch_from_revision = $4,
 		                 bot_undo_mode = CASE WHEN game_revision = 0 THEN $5 ELSE bot_undo_mode END,
 		                 bot_undo_state = $6::jsonb,
 		                 clock_remaining_ms = $7, clock_deadline = $8,
 		                 clock_revision = CASE WHEN $7::bigint[] IS NOT NULL THEN $3::int END
-		WHERE id = $1`, s.room.ID, string(encoded), s.revision, s.rematchFromRevision, mode, undoState, balances, deadline)
+		WHERE id = $1`, s.room.ID, string(encoded), s.revision, s.rematchFromRevision, mode, undoState, balances, deadline, s.practiceAccountID)
 	return err
 }

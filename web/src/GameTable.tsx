@@ -7,7 +7,7 @@ import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview
 import { LiveCoach } from "./LiveCoach";
 import { StagedDraftPanel } from "./StagedDraftPanel";
 import { useStagedCoach, type StageProof } from "./stagedCoach";
-import { CoachSession, isCoachingRoom } from "./privateCoach";
+import { AccountPracticeSession, CoachSession, isCoachingRoom } from "./privateCoach";
 import { ScoreHistory } from "./ScoreHistory";
 import { FinalScoreTip } from "./FinalScoreTip";
 import { FinalScoreCard } from "./FinalScoreCard";
@@ -233,12 +233,13 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const experimental = palette.length !== 5;
   const humanMatch = room.seats.length === 2 && room.seats.every(seat => !seat.isBot);
   const getCoachToken = useContext(CoachSession);
+  const practiceSession = useContext(AccountPracticeSession);
   const coaching = !!getCoachToken && isCoachingRoom(room);
   const coachRoomId = game.finished && coaching ? room.id : undefined;
   const yourTurn = !game.finished && room.yourSeat > 0 && game.turn === room.yourSeat;
   const locked = busy || networkPaused;
   const active = yourTurn && !locked;
-  const reviewDraft = useStagedCoach(coaching ? getCoachToken : null, room.id, game, active);
+  const reviewDraft = useStagedCoach(practiceSession?.getToken ?? (coaching ? getCoachToken : null), room.id, game, active, practiceSession);
   const candidate = reviewDraft.pending;
   const played = candidate?.report?.played;
   const restoreRow = useRef<{ row: number; keyboard: boolean } | null>(null);
@@ -401,7 +402,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
     yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
   const turnStatus = <p className={game.clock ? "turn sr-only" : "turn"} role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>;
   const canUndo = !locked && !candidate && game.canUndo;
-  const undoNote = coaching && !game.finished ? coachingUndoNote(game) : "";
+  const undoNote = (coaching || practiceSession) && !game.finished ? coachingUndoNote(game) : "";
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
   const lastDraft = <LastDraft move={move} actor={actor} opponent={game.finished ? undefined : seatLabel(3 - room.yourSeat)} />;
@@ -439,7 +440,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       selected={own && !candidate ? selected : null} previewMarker={own && !candidate && takesMarker} legalMoves={game.legalMoves}
       floorOnlyFocus={seat === room.yourSeat && floorOnly && selected?.keyboard}
       busy={locked || !!candidate} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact}>
-      {own && candidate && getCoachToken && <StagedDraftPanel getToken={getCoachToken} roomId={room.id} {...candidate} onKeep={keep} onRetry={tryAgain} />}
+      {own && candidate && <StagedDraftPanel getToken={getCoachToken} roomId={room.id} {...candidate} onKeep={keep} onRetry={tryAgain} />}
     </PlayerBoard>;
   };
   const coach = coaching && active && !candidate && game.matchId ? <LiveCoach key={game.matchId + ":" + game.revision}
@@ -481,6 +482,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
           {game.matchId && <HistoryStatus pending={!resultHistory} error={error} retry={retry} />}
           {resultHistory && <button type="button" className="secondary open-replay" aria-haspopup="dialog"
             onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
+          {practiceSession && <a href="/my-games">Back to My Games</a>}
           {coaching && resultHistory && <FinalScoreTip history={resultHistory} names={names} yourSeat={room.yourSeat} />}
         </Results> :
           <Supply game={played ? { ...game, ...played.supply } : game} palette={palette} active={active && !candidate} selected={candidate ? null : selected} showHint={active && !candidate && draftHints} showFactoryKeys={keyboardShortcuts} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
