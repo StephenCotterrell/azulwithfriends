@@ -15,7 +15,7 @@ const panel = page => page.getByRole('region', {name: 'Tentative draft', exact: 
 const pathname = request => new URL(request.url()).pathname;
 
 async function payload(response, status = 200) {
-  assert.equal(response.status(), status, `${response.request().method()} ${pathname(response)}`);
+  assert.equal(response.status(), status, pathname(response));
   return response.json();
 }
 
@@ -142,7 +142,7 @@ async function practiceWithoutStaging(page, room, headers) {
 }
 
 async function rejected(response, statuses) {
-  assert(statuses.includes(response.status()), `${response.request().method()} ${pathname(response)} returned ${response.status()}`);
+  assert(statuses.includes(response.status()), `${pathname(response)} returned ${response.status()}`);
   assert(!/"(?:players|factories|receipt|events|lessons)"\s*:/.test(await response.text()), 'denied response exposed coaching or game data');
 }
 

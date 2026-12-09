@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { practiceRoomPath } from "./api";
 import { MyGamesAccount } from "./MyGamesAccount";
 import { AccountPracticeSession, type TokenGetter } from "./privateCoach";
@@ -10,9 +10,25 @@ function PracticeNotice({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function PracticeTable({ id, getToken }: { id: string; getToken: TokenGetter }) {
+type CoachPreference = RefObject<{ sessionId: string; room: string; enabled: boolean } | null>;
+
+function PracticeSignIn({ controls, preference }: { controls: ReactNode; preference: CoachPreference }) {
+  useLayoutEffect(() => { preference.current = null; }, [preference]);
+  return <PracticeNotice><p>Sign in to open this practice game.</p>
+    <div className="my-games-account-actions">{controls}</div></PracticeNotice>;
+}
+
+function PracticeTable({ id, getToken, sessionId, preference }: {
+  id: string; getToken: TokenGetter; sessionId: string; preference: CoachPreference;
+}) {
   const [visible, setVisible] = useState(() => !document.hidden);
-  const [coachEnabled, setCoachEnabled] = useState(true);
+  const [coachEnabled, setCoachEnabled] = useState(() => {
+    const last = preference.current;
+    return last?.sessionId === sessionId && last.room === id ? last.enabled : true;
+  });
+  useLayoutEffect(() => {
+    preference.current = { sessionId, room: id, enabled: coachEnabled };
+  }, [preference, sessionId, id, coachEnabled]);
   useEffect(() => {
     const hide = () => setVisible(false);
     const resume = () => setVisible(!document.hidden);
@@ -32,11 +48,13 @@ function PracticeTable({ id, getToken }: { id: string; getToken: TokenGetter }) 
 }
 
 export function AccountPractice({ id }: { id: string }) {
+  // Restoring from the back-forward cache rechecks configuration and remounts
+  // Clerk. Only the toggle preference survives that check, never the board.
+  const preference: CoachPreference = useRef(null);
   const unavailable = <PracticeNotice><p>Account practice is unavailable.</p></PracticeNotice>;
   return <MyGamesAccount requirePractice redirectPath={practiceRoomPath(id)} fallback={unavailable}
     loading={<PracticeNotice><p role="status">Opening practice game…</p></PracticeNotice>}
     showFailure={notice => <PracticeNotice>{notice}</PracticeNotice>}
-    signedOut={controls => <PracticeNotice><p>Sign in to open this practice game.</p>
-      <div className="my-games-account-actions">{controls}</div></PracticeNotice>}
-    signedIn={session => <PracticeTable key={id} id={id} getToken={session.getToken} />} />;
+    signedOut={controls => <PracticeSignIn controls={controls} preference={preference} />}
+    signedIn={session => <PracticeTable key={id} id={id} getToken={session.getToken} sessionId={session.sessionId} preference={preference} />} />;
 }

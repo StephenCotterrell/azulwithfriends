@@ -23,6 +23,7 @@ on:
       - web/src/MatchReview.tsx
       - web/src/AccountPractice.tsx
       - web/src/MyGamesAccount.tsx
+      - web/src/MyGamesClerk.tsx
       - web/src/myGamesData.ts
       - web/src/MyGames.tsx
       - web/src/LabsAuth.tsx
