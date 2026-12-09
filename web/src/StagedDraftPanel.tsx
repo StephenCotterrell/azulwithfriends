@@ -5,16 +5,38 @@ import { postStage, stagePath, type StageIntent, type StageReview } from "./stag
 import { sourceName } from "./TableBoard";
 import "./staged-draft.css";
 
+const lessonIds = new Set(["lesson.floor", "lesson.wall", "lesson.score"]);
+
+function offeredLessons(report: StageReview): string[] {
+  if (!Array.isArray(report.lessons) || report.lessons.length > lessonIds.size) return [];
+  const ids = new Set<string>();
+  const seen = new Set(report.facts.map(fact => fact.text.trim()));
+  const options: string[] = [];
+  for (const lesson of report.lessons) {
+    if (!lesson || !lessonIds.has(lesson.id) || ids.has(lesson.id) || typeof lesson.text !== "string") return [];
+    const text = lesson.text.trim();
+    if (!text || seen.has(text)) return [];
+    ids.add(lesson.id);
+    seen.add(text);
+    options.push(lesson.text);
+  }
+  return options;
+}
+
 function MoreExplanation({ getToken, roomId, intent, report }: {
   getToken: TokenGetter; roomId: string; intent: StageIntent; report: StageReview;
 }) {
   const [state, setState] = useState<"idle" | "loading" | "done" | "failed">("idle");
-  const [lines, setLines] = useState<string[]>([]);
+  const [lesson, setLesson] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
   const hint = useId();
+  const detail = useId();
+  const options = offeredLessons(report);
   useEffect(() => () => request.current?.abort(), []);
+  if (!options.length || (options.length > 1 && report.explanationAvailable !== true)) return null;
+
   async function explain() {
-    if (request.current) return;
+    if (request.current || options.length < 2 || !report.explanationAvailable) return;
     const controller = new AbortController();
     request.current = controller;
     setState("loading");
@@ -22,21 +44,23 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
       const data = await requestLabs<{ matchId: string; revision: number; move: Move; statements: string[] }>(getToken,
         stagePath(roomId) + "/explain", postStage({ ...intent, receipt: report.receipt }, controller.signal));
       if (controller.signal.aborted) return;
-      const facts = new Set(report.facts.map(fact => fact.text));
       if (data.matchId !== intent.matchId || data.revision !== intent.revision || !data.move || !sameMove(data.move, intent.move) ||
-        !Array.isArray(data.statements) || !data.statements.length || !data.statements.every(text => facts.has(text))) throw new Error("No matching explanation");
-      setLines(data.statements);
+        !Array.isArray(data.statements) || data.statements.length !== 1 || !options.includes(data.statements[0])) throw new Error("No matching lesson");
+      setLesson(data.statements[0]);
       setState("done");
     } catch { if (!controller.signal.aborted) setState("failed"); }
   }
   return <div className="stage-more">
-    <button type="button" className="text-button" aria-disabled={state !== "idle"} aria-describedby={hint}
-      onClick={() => void explain()}>Explain with AI</button>
-    <span id={hint} className="stage-ai-hint">Uses one approved OpenAI request.</span>
-    <div role="status" aria-live="polite" data-stage-explain-status>
+    {options.length === 1
+      ? <button type="button" className="text-button" aria-expanded={lesson !== null} aria-controls={detail}
+          onClick={() => setLesson(lesson ? null : options[0])}>Why this move?</button>
+      : <><button type="button" className="text-button" aria-disabled={state !== "idle"} aria-describedby={hint}
+          onClick={() => void explain()}>Explain with AI</button>
+        <span id={hint} className="stage-ai-hint">Uses one approved OpenAI request.</span></>}
+    <div id={detail} role="status" aria-live="polite" data-stage-explain-status>
       {state === "loading" && "Getting an explanation…"}
       {state === "failed" && "More detail is unavailable. You can still keep this move or try again."}
-      {state === "done" && <div data-stage-explanation>{lines.map(text => <p key={text}>{text}</p>)}</div>}
+      {lesson && <div data-stage-explanation><h4>Why this matters</h4><p>{lesson}</p></div>}
     </div>
   </div>;
 }
@@ -70,6 +94,6 @@ export function StagedDraftPanel({ getToken, roomId, intent, keyboard, report, f
       <button type="button" disabled={!report} onClick={onKeep}>Keep move</button>
       <button type="button" className="secondary" onClick={onRetry}>Try again</button>
     </div>
-    {report?.explanationAvailable && <MoreExplanation getToken={getToken} roomId={roomId} report={report} intent={intent} />}
+    {report && <MoreExplanation key={report.receipt} getToken={getToken} roomId={roomId} report={report} intent={intent} />}
   </section>;
 }

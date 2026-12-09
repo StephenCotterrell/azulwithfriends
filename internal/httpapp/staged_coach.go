@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/coachexplain"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database"
@@ -97,6 +98,7 @@ func analyzeStage(w http.ResponseWriter, table game.Table, move game.Move) (game
 		roomError(w, database.ErrIllegalMove)
 		return game.StagedDraftAnalysis{}, false
 	}
+	report.Lessons = distinctStageLessons(report)
 	return report, true
 }
 
@@ -121,7 +123,7 @@ func (a *app) stageDraft(w http.ResponseWriter, r *http.Request) {
 		game.StagedDraftAnalysis
 		Receipt              string `json:"receipt"`
 		ExplanationAvailable bool   `json:"explanationAvailable"`
-	}{draft.coachTurn, report, a.labs.stages.issue(draft), a.labs.explanationAvailable()})
+	}{draft.coachTurn, report, a.labs.stages.issue(draft), len(report.Lessons) >= 2 && a.labs.explanationAvailable()})
 }
 
 func (a *app) validStage(w http.ResponseWriter, receipt string, draft stagedDraft, reserve bool) bool {
@@ -174,12 +176,16 @@ func (a *app) explainStagedDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if len(report.Lessons) < 2 {
+		problem(w, http.StatusConflict, "This draft has no additional lesson for AI to choose.")
+		return
+	}
 	// Check current owner, seat and board immediately before dispatch and again
 	// after a potentially slow result. A newer selection also supersedes this one.
 	if !a.canExplainStage(w, r, receipt, draft, true) {
 		return
 	}
-	ids, err := a.labs.explainer.Explain(ctx, slices.Clone(report.Facts))
+	ids, err := a.labs.explainer.Explain(ctx, slices.Clone(report.Lessons))
 	if !a.canExplainStage(w, r, receipt, draft, false) {
 		return
 	}
@@ -187,7 +193,7 @@ func (a *app) explainStagedDraft(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusTooManyRequests, "The explanation allowance has been used.")
 		return
 	}
-	statements := selectedStageFacts(report.Facts, ids)
+	statements := selectedStageLesson(report.Lessons, ids)
 	if err != nil || len(statements) == 0 {
 		problem(w, http.StatusServiceUnavailable, "The move explanation is unavailable.")
 		return
@@ -210,20 +216,49 @@ func (a *app) canExplainStage(w http.ResponseWriter, r *http.Request, receipt st
 	return ok && a.validStage(w, receipt, draft, reserve)
 }
 
-func selectedStageFacts(facts []game.StagedCoachFact, ids []string) []string {
-	if len(ids) < 1 || len(ids) > 3 {
+// Keep the HTTP contract closed to lessons authored for this exact analysis.
+// Exclude duplicates even when differences are only casing, punctuation or
+// spacing, and exclude a base statement repeated inside a longer explanation.
+func distinctStageLessons(report game.StagedDraftAnalysis) []game.StagedCoachFact {
+	normalize := func(s string) string {
+		words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+		return strings.Join(words, " ")
+	}
+	base := make([]string, 0, len(report.Facts))
+	for _, fact := range report.Facts {
+		if line := normalize(fact.Text); line != "" {
+			base = append(base, " "+line+" ")
+		}
+	}
+	ids := make(map[string]int)
+	for _, lesson := range report.Lessons {
+		ids[lesson.ID]++
+	}
+	var choices []game.StagedCoachFact
+	seen := make(map[string]bool)
+	for _, lesson := range report.Lessons {
+		line := normalize(lesson.Text)
+		if !game.IsStagedLessonID(lesson.ID) || ids[lesson.ID] != 1 || line == "" || seen[line] {
+			continue
+		}
+		padded := " " + line + " "
+		if slices.ContainsFunc(base, func(b string) bool { return strings.Contains(padded, b) || strings.Contains(b, padded) }) {
+			continue
+		}
+		seen[line] = true
+		choices = append(choices, lesson)
+	}
+	return choices
+}
+
+func selectedStageLesson(lessons []game.StagedCoachFact, ids []string) []string {
+	if len(ids) != 1 || !game.IsStagedLessonID(ids[0]) {
 		return nil
 	}
-	statements := make([]string, 0, len(ids))
-	for n, id := range ids {
-		if slices.Contains(ids[:n], id) {
-			return nil
+	for _, lesson := range lessons {
+		if lesson.ID == ids[0] {
+			return []string{lesson.Text}
 		}
-		i := slices.IndexFunc(facts, func(f game.StagedCoachFact) bool { return f.ID == id })
-		if i < 0 {
-			return nil
-		}
-		statements = append(statements, facts[i].Text)
 	}
-	return statements
+	return nil
 }

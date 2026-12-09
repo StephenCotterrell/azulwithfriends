@@ -1,4 +1,4 @@
-// The signed Labs browser harness supplies a real shuffled room and a local
+// The signed Labs browser harness supplies a real private room with a fixed legal opening and a local
 // explanation provider. Gameplay and authorization always use the production API.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -42,7 +42,7 @@ async function stage(page, path, game, move, keyboard) {
   assert.equal(advice.matchId, game.matchId);
   assert.equal(advice.revision, game.revision);
   assert.equal(advice.round, game.round);
-  assert.equal(advice.explanationAvailable, true);
+  assert.equal(advice.explanationAvailable, (advice.lessons?.length ?? 0) >= 2);
   assert(advice.receipt);
   assert.deepEqual(advice.played.branch.move, move);
   assert.deepEqual(advice.played.preview.move, move);
@@ -145,20 +145,62 @@ export async function checkStagedCoach(page, start, owner, denied) {
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   await activate(page, toggle, true);
   assert.equal(await toggle.getAttribute('aria-checked'), 'true');
-  const candidates = game.legalMoves.filter(m => m.row === 1 && m.source > 0);
-  const take = m => game.factories[m.source - 1].filter(c => c === m.color).length;
-  const second = candidates.reduce((best, m) => take(m) > take(best) ? m : best);
-  const first = {...second, row: 2};
-  const final = {...first, row: 0};
+  const yellow = {source: 5, color: 'yellow', row: 1};
+  const line2 = {...yellow, row: 2};
+  assert.deepEqual(game.factories[4], ['yellow', 'yellow', 'black', 'white']);
+  assert.deepEqual(game.players[0].lines.map(line => line.count), [0, 0, 0, 0, 0]);
+  assert.deepEqual(before.history.events.map(event => event.kind), ['opening']);
+  const baseText = 'Line 2 would fit 1 more yellow tile from the same group.';
+  const floorText = 'If the round scored now, the floor would cost 1 point with line 1 and 0 with line 2.';
+  const explainPath = base + '/explain';
+  const calls = () => posts.filter(p => p === explainPath).length;
+
+  function checkYellow(report) {
+    assert.equal(report.played.branch.taken, 2);
+    assert.equal(report.played.branch.placed, 1);
+    assert.equal(report.played.branch.toFloor, 1);
+    assert.deepEqual(report.alternative.branch.move, line2);
+    assert.equal(report.alternative.branch.placed, 2);
+    assert.equal(report.alternative.branch.toFloor, 0);
+    assert.equal(report.facts.find(f => f.id === 'comparison').text, baseText);
+    assert.deepEqual(report.lessons.map(f => f.id), ['lesson.floor', 'lesson.wall']);
+    assert.equal(report.lessons[0].text, floorText);
+    assert(!report.facts.some(f => f.text === floorText));
+  }
+
+  async function visibleLesson(text) {
+    const result = panel(page).locator('[data-stage-explanation]');
+    await result.getByRole('heading', {name: 'Why this matters', exact: true}).waitFor();
+    assert.deepEqual(await result.locator('p').allTextContents(), [text]);
+  }
+
+  async function decisions() {
+    assert(await keep(page).isEnabled());
+    assert(await panel(page).getByRole('button', {name: 'Try again', exact: true}).isEnabled());
+  }
+
+  async function paidFloorLesson(keyboard) {
+    const replied = until(page, explainPath);
+    await activate(page, more(page), keyboard);
+    const answer = await json(await replied);
+    assert.deepEqual(answer.move, yellow);
+    assert.equal(answer.matchId, game.matchId);
+    assert.equal(answer.revision, game.revision);
+    assert.deepEqual(answer.statements, [floorText]);
+    await visibleLesson(floorText);
+    assert((await panel(page).locator('.stage-lesson').innerText()).includes(baseText));
+    await decisions();
+  }
   const opponent = page.locator('.opponent-overview [data-draft-seat="2"]');
   const opponentTiles = () => opponent.locator('.ceramic').evaluateAll(tiles => tiles.map(tile => tile.className));
   const originalOpponent = await opponentTiles();
   assert(originalOpponent.length > 0);
-  const {advice: firstReport, scroll: desktopScroll} = await stage(page, base, game, first, true);
+  const {advice: firstReport, scroll: desktopScroll} = await stage(page, base, game, yellow, true);
   assert.deepEqual(await opponentTiles(), originalOpponent, 'stage altered the opponent’s board');
   assert.equal(posts.filter(p => p === base + '/explain').length, 0, 'a stage dispatched an implicit model request');
-  await screenshot(page, 1280);
-  const signedRequest = {matchId: game.matchId, revision: game.revision, move: first, receipt: firstReport.receipt};
+  checkYellow(firstReport);
+  assert.equal(await panel(page).locator('[data-stage-explanation]').count(), 0);
+  const signedRequest = {matchId: game.matchId, revision: game.revision, move: yellow, receipt: firstReport.receipt};
   await deny(page, base, signedRequest, {}, 401);
   await deny(page, base, signedRequest, {Authorization: 'Bearer ' + denied.token}, 403);
   const foreign = await page.context().browser().newContext({baseURL: new URL(page.url()).origin});
@@ -168,21 +210,37 @@ export async function checkStagedCoach(page, start, owner, denied) {
     await deny(visitor, base, signedRequest, {Authorization: 'Bearer ' + owner.token}, 403);
   } finally { await foreign.close(); }
 
-  // The fake provider fails this explicit request. The rule-based review and
-  // both decision controls must remain usable.
-  const failed = until(page, base + '/explain');
-  await activate(page, more(page), true);
-  const failure = await failed;
-  assert(failure.status() >= 500, 'expected the local provider failure to be reported');
-  await panel(page).locator('[data-stage-explain-status]').filter({hasText: /unavailable/i}).waitFor();
-  assert(await keep(page).isEnabled());
-  await tryAgain(page, first, true, desktopScroll);
-  assert.deepEqual(await snapshot(page, path), before, 'Try again changed the room, draw state visible to players, or replay');
+  await paidFloorLesson(true);
+  await screenshot(page, 1280);
+  await tryAgain(page, yellow, true, desktopScroll);
+  assert.deepEqual(await snapshot(page, path), before);
 
-  // Deliver a genuine authorized fake-provider result only after a different
-  // move is being reviewed at the very same match and board revision.
+  // The simulated provider attempts the obsolete played.score ID. The real
+  // server rejects it and spends only this explanation, preserving both actions.
+  const invalid = await stage(page, base, game, yellow, true);
+  const failed = until(page, explainPath);
+  await activate(page, more(page), true);
+  assert.equal((await failed).status(), 503);
+  await panel(page).locator('[data-stage-explain-status]').filter({hasText: /unavailable/i}).waitFor();
+  assert.equal(await panel(page).locator('[data-stage-explanation]').count(), 0);
+  assert((await panel(page).innerText()).includes(baseText));
+  await decisions();
+  assert.equal(await more(page).getAttribute('aria-disabled'), 'true');
+  const count = calls();
+  await more(page).focus();
+  await page.keyboard.press('Enter');
+  assert.equal(calls(), count, 'failed optional detail silently retried');
+  const repeat = await page.request.post(explainPath, {headers: {Authorization: 'Bearer ' + owner.token},
+    data: {...signedRequest, receipt: invalid.advice.receipt}});
+  assert.equal(repeat.status(), 409, 'an already-used receipt permitted another selection');
+  await tryAgain(page, yellow, true, invalid.scroll);
+  assert.deepEqual(await snapshot(page, path), before);
+
+  // Deliver a genuine authorized fake-provider answer only after the player
+  // changes to another move at the very same board revision.
   await page.setViewportSize({width: 390, height: 844});
-  const {advice: secondReport, scroll: mobileScroll} = await stage(page, base, game, second, false);
+  const {advice: secondReport, scroll: mobileScroll} = await stage(page, base, game, yellow, false);
+  checkYellow(secondReport);
   const rect = async locator => {
     const box = await locator.boundingBox();
     return [Math.round(box.y), Math.round(box.y + box.height)].join('–');
@@ -195,21 +253,21 @@ export async function checkStagedCoach(page, start, owner, denied) {
   await page.route(url => url.pathname === base + '/explain', async route => {
     try {
       const response = await route.fetch();
-      assert.deepEqual((await json(response)).move, second);
+      assert.deepEqual((await json(response)).move, yellow);
       ready.resolve();
       await release.promise;
       await route.fulfill({response});
       delivered.resolve();
     } catch (error) { ready.reject(error); delivered.resolve(error); }
   }, {times: 1});
-  let finalReport;
+  let oneLesson;
   try {
-    await more(page).click();
+    await more(page).tap();
     await ready.promise;
     assert(await keep(page).isEnabled(), 'a pending optional explanation blocked Keep');
-    await tryAgain(page, second, false, mobileScroll);
-    ({advice: finalReport} = await stage(page, base, game, final, false));
-    assert.notEqual(finalReport.receipt, secondReport.receipt);
+    await tryAgain(page, yellow, false, mobileScroll);
+    oneLesson = await stage(page, base, game, line2, false);
+    assert.notEqual(oneLesson.advice.receipt, secondReport.receipt);
     release.resolve();
     const error = await delivered.promise;
     if (error) throw error;
@@ -217,13 +275,46 @@ export async function checkStagedCoach(page, start, owner, denied) {
     assert.equal(await panel(page).locator('[data-stage-explanation]').count(), 0, 'old explanation leaked into the new move');
   } finally { release.resolve(); }
 
-  const explained = until(page, base + '/explain');
-  await more(page).click();
-  const answer = await json(await explained);
-  assert.deepEqual(answer.move, final);
-  const grounded = finalReport.facts.find(f => f.id === 'played.score').text;
-  assert.deepEqual(answer.statements, [grounded]);
-  await panel(page).locator('[data-stage-explanation]').getByText(grounded, {exact: true}).waitFor();
+  assert.deepEqual(oneLesson.advice.lessons.map(l => l.id), ['lesson.wall']);
+  assert.equal(await more(page).count(), 0);
+  const why = panel(page).getByRole('button', {name: 'Why this move?', exact: true});
+  const beforeWhy = calls();
+  await why.tap();
+  await visibleLesson(oneLesson.advice.lessons[0].text);
+  await decisions();
+  assert.equal(calls(), beforeWhy, 'one canonical lesson made a provider request');
+  const blocked = await page.request.post(explainPath, {headers: {Authorization: 'Bearer ' + owner.token},
+    data: {...signedRequest, move: line2, receipt: oneLesson.advice.receipt}});
+  assert.equal(blocked.status(), 409, 'server offered an AI selection for a single lesson');
+  await tryAgain(page, line2, false, oneLesson.scroll);
+
+  // A single red to the empty first line has no floor cost, spare tile or
+  // connection to teach. Its deterministic review stays playable on its own.
+  const red = {source: 1, color: 'red', row: 1};
+  const noLesson = await stage(page, base, game, red, false);
+  assert.deepEqual(noLesson.advice.lessons ?? [], []);
+  assert.equal(await why.count(), 0);
+  assert.equal(await more(page).count(), 0);
+  await decisions();
+  assert.equal(calls(), beforeWhy);
+  await tryAgain(page, red, false, noLesson.scroll);
+
+  // Independently test a malformed/old API response. It carries this turn
+  // and move but repeats the base sentence, so the client must discard it.
+  const malformed = await stage(page, base, game, yellow, false);
+  await page.route(url => url.pathname === explainPath, route => route.fulfill({json: {
+    matchId: game.matchId, revision: game.revision, move: yellow, statements: [baseText, baseText],
+  }}), {times: 1});
+  await more(page).tap();
+  await panel(page).locator('[data-stage-explain-status]').filter({hasText: /unavailable/i}).waitFor();
+  assert.equal(await panel(page).locator('[data-stage-explanation]').count(), 0);
+  assert((await panel(page).innerText()).includes(baseText));
+  await decisions();
+  await tryAgain(page, yellow, false, malformed.scroll);
+
+  const {advice: finalReport} = await stage(page, base, game, yellow, false);
+  checkYellow(finalReport);
+  await paidFloorLesson(false);
   await screenshot(page, 390);
   assert.deepEqual(await snapshot(page, path), before, 'stage or explanation advanced the revision or the bot');
   assert.deepEqual(await opponentTiles(), originalOpponent);
@@ -243,19 +334,19 @@ export async function checkStagedCoach(page, start, owner, denied) {
     await keep(page).dblclick();
   } finally { releaseCommit.resolve(); }
   const response = await commit;
-  assert.deepEqual(response.request().postDataJSON(), {matchId: game.matchId, revision: game.revision, move: final, receipt: finalReport.receipt});
+  assert.deepEqual(response.request().postDataJSON(), {matchId: game.matchId, revision: game.revision, move: yellow, receipt: finalReport.receipt});
   const saved = await json(response);
   await atRevision(page, saved.game.revision).waitFor();
   await panel(page).waitFor({state: 'hidden'});
   const after = await snapshot(page, path);
   const drafts = after.history.events.slice(before.history.events.length).filter(e => e.kind === 'draft').map(e => e.table.lastMove);
   assert.deepEqual(drafts.map(move => move.seat), [1, 2]);
-  assert.equal(drafts[0].source, final.source);
-  assert.equal(drafts[0].color, final.color);
-  assert.equal(drafts[0].row, final.row);
+  assert.equal(drafts[0].source, yellow.source);
+  assert.equal(drafts[0].color, yellow.color);
+  assert.equal(drafts[0].row, yellow.row);
   assert.equal(posts.filter(p => p === base + '/keep').length, 1);
   assert(!posts.some(p => p.endsWith('/moves')), 'staged review also submitted a public move');
-  assert.equal(posts.filter(p => p === base + '/explain').length, 3);
+  assert.equal(calls(), 5, 'four explicit local-provider attempts and one synthetic malformed reply');
   const undo = page.waitForResponse(r => pathOf(r).endsWith('/undo') && r.request().method() === 'POST');
   await page.getByRole('button', {name: 'Undo', exact: true}).click();
   const restored = await json(await undo);
@@ -265,5 +356,5 @@ export async function checkStagedCoach(page, start, owner, denied) {
   }
   assert.equal(restored.game.canUndo, false);
   assert.deepEqual((await snapshot(page, path)).history.events, before.history.events);
-  console.log('Staged practice: keyboard + 390px board, three explicit local explanations, stale result isolation, one protected Keep and bot reply, exact Try again and Undo restoration.');
+  console.log('Fixed private opening: keyboard + 390px touch, 2 yellow from F5 → line 1, base alternative line 2 and one extra floor-cost lesson. Local-only Why, obsolete provider ID, malformed and stale replies, protected Keep + bot, Try again and Undo verified.');
 }

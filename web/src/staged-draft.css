@@ -13,5 +13,6 @@
 .stage-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .stage-actions button, .stage-more button { min-height: 44px; }
 .stage-more [role=status]:empty { display: none; }
+.stage-more h4 { margin: .35rem 0 0; font-size: .87rem; }
 .stage-ai-hint { margin-left: .55rem; font-size: .78rem; color: var(--text-muted); }
 .stage-more [aria-disabled=true] { color: var(--text-muted); cursor: default; }

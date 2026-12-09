@@ -18,6 +18,7 @@ import (
 	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type stagedSelectorFixture struct {
@@ -42,7 +43,7 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mock := &stagedSelectorFixture{selectFacts: func() ([]string, error) { return []string{"played.score"}, nil }}
+	mock := &stagedSelectorFixture{selectFacts: func() ([]string, error) { return []string{"lesson.floor"}, nil }}
 	if err := labs.EnableStagedExplanations(mock); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +62,8 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 	created := sendRequest(owner, "POST", "/api/labs/solo-games", `{"id":"5b5c5792-7b0c-47e2-986f-d318392def11"}`, nil)
 	room := readGameRoom(t, created)
 	seat := created.Result().Cookies()[0]
+	seedStagedOpening(t, pool, room.ID)
+	room = readGameRoom(t, sendRequest(owner, "GET", "/api/rooms/"+room.Slug, "", seat))
 	path := "/api/labs/rooms/" + room.Slug + "/coach/stage"
 	publicPath := "/api/rooms/" + room.Slug
 	var turn = coachTurn{room.Game.MatchID, room.Game.Revision}
@@ -105,8 +108,8 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 		}
 		return result
 	}
-	m := room.Game.LegalMoves[0]
-	alternative := room.Game.LegalMoves[1]
+	m := game.Move{Source: 1, Color: "blue", Row: 1}
+	alternative := game.Move{Source: 2, Color: "black", Row: 1}
 	check(owner, "GET", capability(), "", seat, 200)
 	for _, endpoint := range []string{path, path + "/explain", path + "/keep"} {
 		check(site, "POST", endpoint, body(m, "bad"), seat, 401)
@@ -116,11 +119,48 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 	check(owner, "POST", path, body(game.Move{Color: "unavailable"}, ""), seat, 409)
 	check(owner, "POST", path, fmt.Sprintf(`{"matchId":%q,"revision":%d,"move":{"color":"blue","row":0}}`, turn.MatchID, turn.Revision), seat, 400)
 	check(owner, "POST", path+"/explain", body(m, ""), seat, 409)
+	// Zero or one genuine lesson needs no provider. Direct requests cannot
+	// use up the receipt or the one-shot grant for these moves.
+	for wantCount, localMove := range []game.Move{{Source: 1, Color: "red", Row: 1}, {Source: 1, Color: "blue", Row: 3}} {
+		local := stage(localMove)
+		if local.ExplanationAvailable || len(local.Lessons) != wantCount {
+			t.Fatalf("expected %d local lessons for %+v, got %+v", wantCount, localMove, local.Lessons)
+		}
+		for range 2 {
+			check(owner, "POST", path+"/explain", body(localMove, local.Receipt), seat, 409)
+		}
+		if mock.calls != 0 || labs.stages.entries[local.Receipt].asked {
+			t.Fatal("local-only lesson consumed a receipt or provider grant")
+		}
+	}
+	// A provider cannot substitute a base statement, free text, or multiple
+	// lesson IDs. Each fresh receipt permits exactly one attempted dispatch.
+	invalidSelections := [][]string{
+		nil, {"played.placement"}, {"comparison"}, {"lesson.unknown"}, {"untrusted text"},
+		{"lesson.floor", "lesson.wall"}, {"lesson.floor", "lesson.floor"}, {"lesson.floor", "extra text"},
+	}
+	for _, ids := range invalidSelections {
+		review := stage(alternative)
+		if !review.ExplanationAvailable {
+			t.Fatalf("expected multiple choices: %+v", review.Lessons)
+		}
+		mock.selectFacts = func() ([]string, error) { return ids, nil }
+		got := check(owner, "POST", path+"/explain", body(alternative, review.Receipt), seat, 503)
+		if strings.Contains(got.Body.String(), "statements") || strings.Contains(got.Body.String(), "untrusted") {
+			t.Fatal("invalid provider output reached the client")
+		}
+		check(owner, "POST", path+"/explain", body(alternative, review.Receipt), seat, 409)
+	}
+	if mock.calls != len(invalidSelections) {
+		t.Fatalf("wrong number of explicit dispatches: %d", mock.calls)
+	}
+	invalidCalls := len(invalidSelections)
+	mock.selectFacts = func() ([]string, error) { return []string{"lesson.floor"}, nil }
 	first := stage(m)
 	second := stage(alternative)
 	check(owner, "POST", path+"/keep", body(m, first.Receipt), seat, 409)
 	check(owner, "POST", path+"/explain", body(m, second.Receipt), seat, 409)
-	if mock.calls != 0 || !first.ExplanationAvailable || !second.ExplanationAvailable {
+	if mock.calls != invalidCalls || !first.ExplanationAvailable || !second.ExplanationAvailable {
 		t.Fatal("implicit provider dispatch or missing grant")
 	}
 	out := check(owner, "POST", path+"/explain", body(alternative, second.Receipt), seat, 200)
@@ -130,11 +170,11 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 		Statements []string
 	}
 	if json.Unmarshal(out.Body.Bytes(), &answer) != nil || answer.coachTurn != turn || answer.Move != alternative ||
-		!slices.Equal(mock.facts, second.Facts) || !slices.Equal(answer.Statements, selectedStageFacts(second.Facts, []string{"played.score"})) {
+		!slices.Equal(mock.facts, second.Lessons) || len(answer.Statements) != 1 || !slices.Equal(answer.Statements, selectedStageLesson(second.Lessons, []string{"lesson.floor"})) {
 		t.Fatal("explanation did not render canonical facts for the exact move")
 	}
 	check(owner, "POST", path+"/explain", body(alternative, second.Receipt), seat, 409)
-	if mock.calls != 1 || before != storedRoomAndHistory(t, pool, room.ID) {
+	if mock.calls != invalidCalls+1 || before != storedRoomAndHistory(t, pool, room.ID) {
 		t.Fatal("analysis or explanation changed the game or dispatched twice")
 	}
 
@@ -181,25 +221,26 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 	// the finished response stale, including after Undo restored similar tiles.
 	mock.selectFacts = func() ([]string, error) {
 		readGameRoom(t, sendRequest(site, "POST", publicPath+"/moves", moveBody(t, turn.Revision, m), seat))
-		return []string{"played.score"}, nil
+		return []string{"lesson.floor"}, nil
 	}
 	stale := check(owner, "POST", path+"/explain", body(m, third.Receipt), seat, 409)
-	if strings.Contains(stale.Body.String(), "statements") || mock.calls != 2 {
+	if strings.Contains(stale.Body.String(), "statements") || mock.calls != invalidCalls+2 {
 		t.Fatal("stale provider result exposed")
 	}
 	next := readGameRoom(t, sendRequest(site, "GET", publicPath, "", seat))
 	turn.Revision = next.Game.Revision
 	mock.spent = true
-	fourth := stage(next.Game.LegalMoves[0])
+	nextMove := game.Move{Source: 2, Color: "black", Row: 2}
+	fourth := stage(nextMove)
 	if fourth.ExplanationAvailable {
 		t.Fatal("stage advertised an exhausted grant")
 	}
 	mock.selectFacts = func() ([]string, error) { return nil, coachexplain.ErrSpent }
-	check(owner, "POST", path+"/explain", body(next.Game.LegalMoves[0], fourth.Receipt), seat, 429)
+	check(owner, "POST", path+"/explain", body(nextMove, fourth.Receipt), seat, 429)
 	mock.spent = false
-	fifth := stage(next.Game.LegalMoves[0])
+	fifth := stage(nextMove)
 	mock.selectFacts = func() ([]string, error) { return []string{"untrusted text"}, errors.New("secret upstream response") }
-	failed := check(owner, "POST", path+"/explain", body(next.Game.LegalMoves[0], fifth.Receipt), seat, 503)
+	failed := check(owner, "POST", path+"/explain", body(nextMove, fifth.Receipt), seat, 503)
 	if strings.Contains(failed.Body.String(), "untrusted") || strings.Contains(failed.Body.String(), "secret") {
 		t.Fatal("provider error reflected")
 	}
@@ -214,7 +255,7 @@ func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
 	check(owner, "POST", strings.TrimSuffix(path, "/stage"), liveCoachBody(t, rematch.Game, nil), seat, 200)
 }
 
-func TestStageReceiptExpiryBoundAndCanonicalReferences(t *testing.T) {
+func TestStageReceiptExpiryAndBound(t *testing.T) {
 	var store stageReceipts
 	draft := stagedDraft{coachTurn: coachTurn{"private", 1}, owner: database.VerifiedHistoryIdentity{Issuer: "issuer", Subject: "subject"}, sessionHash: "seat"}
 	token := store.issue(draft)
@@ -231,11 +272,31 @@ func TestStageReceiptExpiryBoundAndCanonicalReferences(t *testing.T) {
 	if len(store.entries) != maxStages {
 		t.Fatal("unbounded stage receipts")
 	}
-	facts := []game.StagedCoachFact{{ID: "played.score", Text: "Canonical sentence."}}
-	for _, ids := range [][]string{nil, {"missing"}, {"played.score", "played.score"}, {"a", "b", "c", "d"}} {
-		if selectedStageFacts(facts, ids) != nil {
-			t.Fatal("invalid provider reference accepted")
+
+}
+
+func TestDistinctStageLessonsExcludeBaseAndAmbiguousIDs(t *testing.T) {
+	base := []game.StagedCoachFact{{ID: "comparison", Text: "Line 1 spills two tiles."}, {ID: "played.placement", Text: "You placed one tile."}}
+	valid := game.StagedCoachFact{ID: "lesson.floor", Text: "The second occupied space costs one more point."}
+	for _, other := range []game.StagedCoachFact{
+		{ID: "played.placement", Text: "A base ID is never an option."},
+		{ID: "lesson.new", Text: "Another topic."},
+		{ID: "lesson.score", Text: "Line 1 SPILLS two tiles!"},
+		{ID: "lesson.wall", Text: "Look at the board. You placed one tile."},
+		{ID: "lesson.wall", Text: "  "},
+		{ID: "lesson.score", Text: "The second occupied space costs one more POINT!"},
+	} {
+		report := game.StagedDraftAnalysis{Facts: base, Lessons: []game.StagedCoachFact{valid, other}}
+		if got := distinctStageLessons(report); !slices.Equal(got, []game.StagedCoachFact{valid}) {
+			t.Fatalf("allowed invalid or repeated lesson: %#v", got)
 		}
+	}
+	ambiguous := game.StagedDraftAnalysis{Lessons: []game.StagedCoachFact{valid, {ID: valid.ID, Text: "A different claim."}}}
+	if len(distinctStageLessons(ambiguous)) != 0 {
+		t.Fatal("conflicting meanings for the same lesson ID")
+	}
+	if got := selectedStageLesson([]game.StagedCoachFact{valid}, []string{"lesson.wall"}); got != nil {
+		t.Fatal("lesson from another board accepted")
 	}
 }
 
@@ -303,17 +364,12 @@ func TestStagedCoachRequiresEnrolledGameAndExplicitProvider(t *testing.T) {
 	}
 }
 
-func TestStagedCoachRoundEndingKeepMatchesOrdinaryMove(t *testing.T) {
-	pool := openTestDB(t, dbtest.IsolatedDSN(t))
-	owner := newCoachTestHandler(t, pool)
-	// A legal 100-tile deal in which Beginner takes the marker before the
-	// last human draft. It must open the next round only after the real refill.
+// stagedFixtureDeal fixes the visible opening and the ordered private bag
+// so ordinary play and staged play can exercise the same legal 100-tile deal.
+func stagedFixtureDeal(factories [][]string) game.State {
 	deal := game.New()
 	deal.Turn, deal.FirstSeat, deal.ShuffleSeed = 1, 1, [32]byte{1}
-	deal.Factories = [][]string{
-		{"red", "blue", "blue", "blue"}, {"yellow", "black", "black", "black"},
-		{"white", "white", "white", "white"}, {"red", "red", "red", "red"}, {"yellow", "yellow", "yellow", "yellow"},
-	}
+	deal.Factories = factories
 	deal.Bag = nil
 	for _, color := range []string{"blue", "yellow", "red", "black", "white"} {
 		remaining := 20
@@ -326,6 +382,16 @@ func TestStagedCoachRoundEndingKeepMatchesOrdinaryMove(t *testing.T) {
 		}
 		deal.Bag = append(deal.Bag, slices.Repeat([]string{color}, remaining)...)
 	}
+	return deal
+}
+
+func seedStagedOpening(t *testing.T, pool *pgxpool.Pool, id string) {
+	t.Helper()
+	// Beginner takes the marker before the last human draft and opens round two.
+	deal := stagedFixtureDeal([][]string{
+		{"red", "blue", "blue", "blue"}, {"yellow", "black", "black", "black"},
+		{"white", "white", "white", "white"}, {"red", "red", "red", "red"}, {"yellow", "yellow", "yellow", "yellow"},
+	})
 	encoded, err := json.Marshal(deal)
 	if err != nil {
 		t.Fatal(err)
@@ -334,6 +400,20 @@ func TestStagedCoachRoundEndingKeepMatchesOrdinaryMove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Replace only the random opening deal. Retain its server-created proof.
+	_, err = pool.Exec(t.Context(), `WITH fixture AS (
+			UPDATE rooms SET game_state=$2::jsonb, game_revision=1 WHERE id=$1 RETURNING id
+		) UPDATE room_history SET revision=1,
+			events=jsonb_build_array(jsonb_set(events->0,'{table}',$3::jsonb))
+			FROM fixture WHERE room_id=fixture.id`, id, string(encoded), string(opening))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStagedCoachRoundEndingKeepMatchesOrdinaryMove(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	owner := newCoachTestHandler(t, pool)
 	type seat struct {
 		room   database.Room
 		cookie *http.Cookie
@@ -344,15 +424,7 @@ func TestStagedCoachRoundEndingKeepMatchesOrdinaryMove(t *testing.T) {
 		got := sendRequest(owner, "POST", "/api/labs/solo-games", fmt.Sprintf(`{"id":%q}`, id), nil)
 		room := readGameRoom(t, got)
 		host := got.Result().Cookies()[0]
-		// Replace only the random opening deal. Retain its server-created proof.
-		_, err := pool.Exec(t.Context(), `WITH fixture AS (
-			UPDATE rooms SET game_state=$2::jsonb, game_revision=1 WHERE id=$1 RETURNING id
-		) UPDATE room_history SET revision=1,
-			events=jsonb_build_array(jsonb_set(events->0,'{table}',$3::jsonb))
-			FROM fixture WHERE room_id=fixture.id`, id, string(encoded), string(opening))
-		if err != nil {
-			t.Fatal(err)
-		}
+		seedStagedOpening(t, pool, id)
 		path := "/api/rooms/" + room.Slug
 		room = readGameRoom(t, sendRequest(owner, "GET", path, "", host))
 		for _, m := range []game.Move{{Source: 1, Color: "red", Row: 1}, {Source: 2, Color: "yellow", Row: 2}, {Source: 5, Color: "yellow", Row: 4}} {

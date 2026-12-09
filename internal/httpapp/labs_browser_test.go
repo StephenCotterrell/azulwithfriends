@@ -3,7 +3,9 @@ package httpapp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -12,25 +14,93 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// The first deliberate question fails. The next two choose a supplied fact;
-// the browser holds one response to exercise stale explanations.
-type browserStageExplainer struct{ calls atomic.Int32 }
+// The fake can select only from the complementary lessons sent by the server.
+// Its second reply deliberately attempts to return the old base score fact.
+type browserStageExplainer struct {
+	calls atomic.Int32
+	t     *testing.T
+}
 
-func (p *browserStageExplainer) Explain(_ context.Context, facts []game.StagedCoachFact) ([]string, error) {
-	if p.calls.Add(1) == 1 {
-		return nil, errors.New("local fixture provider unavailable")
-	}
-	for _, fact := range facts {
-		if fact.ID == "played.score" {
-			return []string{fact.ID}, nil
+func (p *browserStageExplainer) Explain(_ context.Context, lessons []game.StagedCoachFact) ([]string, error) {
+	call := p.calls.Add(1)
+	var floor bool
+	for _, lesson := range lessons {
+		if !game.IsStagedLessonID(lesson.ID) || lesson.Text == "" {
+			p.t.Errorf("non-lesson reached simulated provider: %q", lesson.ID)
 		}
+		floor = floor || lesson.ID == "lesson.floor"
 	}
-	return nil, errors.New("expected the rule engine’s score fact")
+	if len(lessons) < 2 || !floor {
+		return nil, errors.New("expected a choice of complementary lessons including the floor effect")
+	}
+	if call == 2 {
+		return []string{"played.score"}, nil
+	}
+	return []string{"lesson.floor"}, nil
+}
+
+// Install one valid 100-tile deal in this test's isolated database. The
+// production handler must first create the enrolled owner's real private room.
+// Its guest cookies, undo policy and signed opening proof are preserved.
+func withBrowserStageDeal(t *testing.T, pool *pgxpool.Pool, handler http.Handler) http.Handler {
+	t.Helper()
+	deal := stagedFixtureDeal([][]string{
+		{"blue", "red", "white", "black"}, {"black", "blue", "red", "white"},
+		{"red", "white", "blue", "black"}, {"white", "red", "black", "blue"},
+		{"yellow", "yellow", "black", "white"},
+	})
+	state, err := json.Marshal(deal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening, err := json.Marshal(deal.PublicTable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seeded atomic.Bool
+	mux := http.NewServeMux()
+	mux.Handle("/", handler)
+	mux.HandleFunc("POST /api/labs/solo-games", func(w http.ResponseWriter, r *http.Request) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		for k, v := range rec.Header() {
+			w.Header()[k] = v
+		}
+		if rec.Code != http.StatusCreated || !seeded.CompareAndSwap(false, true) {
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return
+		}
+		var room database.Room
+		if err := json.Unmarshal(rec.Body.Bytes(), &room); err != nil || room.Game == nil || room.YourSeat != 1 {
+			t.Errorf("invalid signed fixture creation: %v", err)
+			http.Error(w, "invalid fixture room", 500)
+			return
+		}
+		rows, err := pool.Exec(r.Context(), `WITH fixture AS (
+			UPDATE rooms SET game_state=$2::jsonb, game_revision=1
+			WHERE id=$1 AND game_revision=$4 RETURNING id
+		) UPDATE room_history SET revision=1,
+			events=jsonb_build_array(jsonb_set(events->0,'{table}',$3::jsonb))
+			FROM fixture WHERE room_id=fixture.id AND revision=$4
+			AND events->0 ? 'privateCoachOwnerV1'`, room.ID, string(state), string(opening), room.Game.Revision)
+		if err != nil || rows.RowsAffected() != 1 {
+			t.Errorf("set signed fixture opening: rows=%d, err=%v", rows.RowsAffected(), err)
+			http.Error(w, "fixture opening unavailable", 500)
+			return
+		}
+		room.Game.Revision, room.Game.View = 1, deal.View()
+		room.OpeningMotion, room.DraftMotion = nil, nil
+		writeJSON(w, http.StatusCreated, room)
+	})
+	return mux
 }
 
 // Run with a built frontend and a local Playwright Chromium installation.
@@ -75,11 +145,11 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	explainer := &browserStageExplainer{}
+	explainer := &browserStageExplainer{t: t}
 	if err := stageLabs.EnableStagedExplanations(explainer); err != nil {
 		t.Fatal(err)
 	}
-	staged.Config.Handler = WithAccountsAndLabs(pool, dist, false, nil, nil, stageLabs.auth, stageLabs)
+	staged.Config.Handler = withBrowserStageDeal(t, pool, WithAccountsAndLabs(pool, dist, false, nil, nil, stageLabs.auth, stageLabs))
 	staged.Start()
 
 	fixtures := t.TempDir()
@@ -113,8 +183,8 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Labs browser check: %v\n%s", err, output)
 	}
-	if n := explainer.calls.Load(); n != 3 {
-		t.Fatalf("stage explanation calls = %d; want exactly three deliberate requests", n)
+	if n := explainer.calls.Load(); n != 4 {
+		t.Fatalf("stage explanation calls = %d; want exactly four deliberate requests", n)
 	}
 	t.Logf("%s", output)
 }

@@ -24,8 +24,7 @@ const (
 	maxInputBytes   = 8192
 	maxOutputTokens = 128
 	maxReplyBytes   = 32 << 10
-	maxFacts        = 6
-	maxSelected     = 3
+	maxFacts        = 3
 )
 
 var (
@@ -62,7 +61,7 @@ func NewOneShot(key string) (*OneShot, error) {
 	}}, nil
 }
 
-const instructions = "Coach a beginning Azul player about the draft they just made. The panel already displays comparison when supplied, otherwise played.score. Add a complementary detail about placement, score, or the first-player marker. Choose one to three supplied fact IDs in teaching order. Prefer a different fact from the one on screen. When the legal alternative has a useful trade-off, explain it with a concrete fact. Keep conditional scores at their stated horizon."
+const instructions = "A beginning Azul player has already reviewed their staged draft and its placement. Choose the one supplied lesson that best explains a consequence and gives the player something concrete to check next time. Prefer a board-specific reason about the floor, wall, or score. Keep each lesson at its stated scoring horizon. Return only its factId."
 
 // Encode only these two fields, even if the engine later adds context to a fact.
 // The handler obtains the facts from the server's replay of the staged move.
@@ -76,21 +75,20 @@ func requestBody(facts []game.StagedCoachFact) ([]byte, []string, error) {
 	}
 	options := make([]option, 0, len(facts))
 	ids := make([]string, 0, len(facts))
+	texts := make(map[string]bool, len(facts))
 	for _, fact := range facts {
-		switch fact.ID {
-		case "played.placement", "played.score", "played.marker", "alternative.placement", "alternative.score", "comparison":
-		default:
+		if !game.IsStagedLessonID(fact.ID) || slices.Contains(ids, fact.ID) || fact.Text == "" || len(fact.Text) > 512 ||
+			strings.TrimSpace(fact.Text) != fact.Text ||
+			!utf8.ValidString(fact.Text) || strings.IndexFunc(fact.Text, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 			return nil, nil, ErrUnavailable
 		}
-		if slices.Contains(ids, fact.ID) || strings.TrimSpace(fact.Text) == "" || len(fact.Text) > 512 ||
-			!utf8.ValidString(fact.Text) || strings.IndexFunc(fact.Text, unicode.IsControl) >= 0 {
+		wording := strings.ToLower(strings.Join(strings.Fields(fact.Text), " "))
+		if texts[wording] {
 			return nil, nil, ErrUnavailable
 		}
+		texts[wording] = true
 		ids = append(ids, fact.ID)
 		options = append(options, option{fact.ID, fact.Text})
-	}
-	if !slices.Contains(ids, "played.placement") || !slices.Contains(ids, "played.score") {
-		return nil, nil, ErrUnavailable
 	}
 	input, err := json.Marshal(options)
 	if err != nil {
@@ -103,11 +101,8 @@ func requestBody(facts []game.StagedCoachFact) ([]byte, []string, error) {
 		"text": map[string]any{"format": map[string]any{
 			"type": "json_schema", "name": "staged_move_explanation", "strict": true,
 			"schema": map[string]any{
-				"type": "object", "additionalProperties": false, "required": []string{"factIds"},
-				"properties": map[string]any{"factIds": map[string]any{
-					"type": "array", "minItems": 1, "maxItems": maxSelected,
-					"items": map[string]any{"type": "string", "enum": ids},
-				}},
+				"type": "object", "additionalProperties": false, "required": []string{"factId"},
+				"properties": map[string]any{"factId": map[string]any{"type": "string", "enum": ids}},
 			},
 		}},
 	})
@@ -117,7 +112,7 @@ func requestBody(facts []game.StagedCoachFact) ([]byte, []string, error) {
 	return body, ids, nil
 }
 
-// Explain returns only verified IDs. The caller renders the original sentences.
+// Explain selects exactly one verified ID. The caller renders its original text.
 func (p *OneShot) Explain(ctx context.Context, facts []game.StagedCoachFact) ([]string, error) {
 	if p == nil || p.client == nil {
 		return nil, ErrUnavailable
@@ -187,8 +182,8 @@ func selectedFacts(raw []byte, options []string) ([]string, error) {
 		return nil, ErrUnavailable
 	}
 	key, err := d.Token()
-	var ids []string
-	if err != nil || key != "factIds" || d.Decode(&ids) != nil || d.More() || len(ids) < 1 || len(ids) > maxSelected {
+	var id string
+	if err != nil || key != "factId" || d.Decode(&id) != nil || d.More() || !slices.Contains(options, id) {
 		return nil, ErrUnavailable
 	}
 	closeToken, err := d.Token()
@@ -198,10 +193,5 @@ func selectedFacts(raw []byte, options []string) ([]string, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return nil, ErrUnavailable
 	}
-	for i, id := range ids {
-		if !slices.Contains(options, id) || slices.Contains(ids[:i], id) {
-			return nil, ErrUnavailable
-		}
-	}
-	return ids, nil
+	return []string{id}, nil
 }

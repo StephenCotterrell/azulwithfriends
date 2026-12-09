@@ -6,9 +6,10 @@ import type { TileSupply } from "./TableBoard";
 export type StageProof = { matchId: string; receipt: string };
 export type StageIntent = { matchId: string; revision: number; move: Move };
 type StageChoice = { branch: DraftBranch; preview: DraftPreview };
+type StageFact = { id: string; text: string };
 export type StageReview = StageProof & {
   revision: number; round: number; played: StageChoice & { supply: TileSupply }; alternative?: StageChoice;
-  facts: { id: string; text: string }[]; explanationAvailable: boolean;
+  facts: StageFact[]; lessons?: StageFact[]; explanationAvailable: boolean;
 };
 type Draft = { intent: StageIntent; keyboard: boolean; report?: StageReview; failed?: boolean };
 export const stagePath = (roomId: string) => `/api/labs/rooms/${encodeURIComponent(roomId)}/coach/stage`;

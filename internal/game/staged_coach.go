@@ -11,6 +11,12 @@ type StagedCoachFact struct {
 	Text string `json:"text"`
 }
 
+// IsStagedLessonID distinguishes optional teaching choices from the base
+// facts already presented with the move.
+func IsStagedLessonID(id string) bool {
+	return id == "lesson.floor" || id == "lesson.wall" || id == "lesson.score"
+}
+
 type StagedDraftChoice struct {
 	Branch  DraftBranch  `json:"branch"`
 	Preview DraftPreview `json:"preview"`
@@ -34,6 +40,7 @@ type StagedDraftAnalysis struct {
 	Played      StagedPlayedDraft  `json:"played"`
 	Alternative *StagedDraftChoice `json:"alternative,omitempty"`
 	Facts       []StagedCoachFact  `json:"facts"`
+	Lessons     []StagedCoachFact  `json:"lessons,omitempty"`
 }
 
 // AnalyzeStagedClassicDraft reviews a proposed human draft from the current
@@ -88,6 +95,7 @@ func AnalyzeStagedClassicDraft(before Table, move Move) (StagedDraftAnalysis, er
 			StagedCoachFact{"alternative.score", stagedScore("The alternative", *report.Alternative)},
 			StagedCoachFact{"comparison", stagedComparison(actual, alternative)})
 	}
+	report.Lessons = stagedLessons(played, report.Alternative)
 	return report, nil
 }
 

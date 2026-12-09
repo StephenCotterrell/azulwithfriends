@@ -18,9 +18,9 @@ import (
 )
 
 var testFacts = []game.StagedCoachFact{
-	{ID: "played.placement", Text: "Your move would place one red tile on line 1."},
-	{ID: "played.score", Text: "Your move would leave your score at 4. If the round scored now, you would have 5."},
-	{ID: "comparison", Text: "Line 3 has space for both red tiles."},
+	{ID: "lesson.floor", Text: "Keeping one red tile off the floor avoids the second floor space."},
+	{ID: "lesson.wall", Text: "Filling line 3 would put a red tile next to a tile already on the wall."},
+	{ID: "lesson.score", Text: "If the round scored now, the full line would add two wall points."},
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -92,8 +92,8 @@ func TestOneShotRequestAndSelection(t *testing.T) {
 					AdditionalProperties *bool
 					Required             []string
 					Properties           map[string]struct {
-						MinItems, MaxItems int
-						Items              struct{ Enum []string }
+						Type string
+						Enum []string
 					}
 				}
 			}
@@ -102,16 +102,16 @@ func TestOneShotRequestAndSelection(t *testing.T) {
 			t.Fatal("invalid schema")
 		}
 		schema := output.Format.Schema
-		prop := schema.Properties["factIds"]
+		prop := schema.Properties["factId"]
 		if !output.Format.Strict || output.Format.Type != "json_schema" || schema.AdditionalProperties == nil || *schema.AdditionalProperties ||
-			len(schema.Properties) != 1 || !slices.Equal(schema.Required, []string{"factIds"}) || prop.MinItems != 1 || prop.MaxItems != 3 ||
-			!slices.Equal(prop.Items.Enum, []string{"played.placement", "played.score", "comparison"}) {
+			len(schema.Properties) != 1 || !slices.Equal(schema.Required, []string{"factId"}) || prop.Type != "string" ||
+			!slices.Equal(prop.Enum, []string{"lesson.floor", "lesson.wall", "lesson.score"}) {
 			t.Fatal("output schema permits an unsupported result")
 		}
-		return reply(200, envelope(`{"factIds":["comparison","played.placement"]}`)), nil
+		return reply(200, envelope(`{"factId":"lesson.wall"}`)), nil
 	})
 	selected, err := p.Explain(t.Context(), testFacts)
-	if err != nil || !slices.Equal(selected, []string{"comparison", "played.placement"}) || p.client.Timeout != 10*time.Second {
+	if err != nil || !slices.Equal(selected, []string{"lesson.wall"}) || p.client.Timeout != 10*time.Second {
 		t.Fatalf("selection = %v, err = %v", selected, err)
 	}
 	if _, err := p.Explain(t.Context(), testFacts); err != ErrSpent {
@@ -120,19 +120,38 @@ func TestOneShotRequestAndSelection(t *testing.T) {
 }
 
 func TestOutputRejectsUnsupportedClaims(t *testing.T) {
-	options := []string{"played.placement", "played.score", "comparison"}
-	valid := envelope(`{"factIds":["played.placement"]}`)
+	options := []string{"lesson.floor", "lesson.wall"}
+	valid := envelope(`{"factId":"lesson.floor"}`)
 	for _, data := range []string{
 		"", strings.Replace(valid, Model, "different", 1), strings.Replace(valid, "completed", "incomplete", 1),
 		strings.Replace(valid, "output_text", "refusal", 1), strings.Replace(valid, "message", "function_call", 1),
-		envelope(`{"factIds":["comparison","comparison"]}`), envelope(`{"factIds":["unseen bag tiles"]}`),
-		envelope(`{"factIds":[]}`), envelope(`{"factIds":["played.score"],"prose":"invented"}`),
-		envelope(`{"factIds":[],"factIds":["played.score"]}`), envelope(`{"FactIDs":["played.score"]}`),
-		envelope(`{"factIds":["played.score"]} {}`), envelope(`plain prose`),
-		envelope(`{"factIds":["played.placement","played.score","comparison","played.placement"]}`),
+		envelope(`{"factId":"lesson.score"}`), // Valid lesson ID, absent from this draft.
+		envelope(`{"factId":"comparison"}`), envelope(`{"factIds":["played.score"]}`),
+		envelope(`{"factIds":["lesson.floor"]}`), envelope(`{"factId":["lesson.floor","lesson.wall"]}`),
+		envelope(`{"factId":"lesson.floor","prose":"invented"}`), envelope(`{"FactId":"lesson.floor"}`),
+		envelope(`{"factId":"lesson.floor","factId":"lesson.floor"}`),
+		envelope(`{"factId":"lesson.floor","factId":"lesson.wall"}`),
+		envelope(`{"factId":"lesson.floor"} {}`), envelope(`{"factId":null}`), envelope(`{}`),
+		envelope(`{"factId":"The red tile would reach the wall."}`), envelope(`plain prose`),
 	} {
 		if _, err := selectedFacts([]byte(data), options); err != ErrUnavailable {
 			t.Fatalf("accepted invalid response: %v", err)
+		}
+	}
+}
+
+func TestTwoLessonOptions(t *testing.T) {
+	for _, selected := range []string{"lesson.floor", "lesson.score", "lesson.wall"} {
+		p := mockProvider(t, func(*http.Request) (*http.Response, error) {
+			return reply(200, envelope(`{"factId":"`+selected+`"}`)), nil
+		})
+		got, err := p.Explain(t.Context(), []game.StagedCoachFact{testFacts[0], testFacts[2]})
+		if selected == "lesson.wall" {
+			if err != ErrUnavailable || got != nil || p.Available() {
+				t.Fatal("accepted a lesson absent from this draft or replenished the attempt")
+			}
+		} else if err != nil || !slices.Equal(got, []string{selected}) {
+			t.Fatalf("selecting %s returned %v, %v", selected, got, err)
 		}
 	}
 }
@@ -162,6 +181,9 @@ func TestFailureSpendsAttemptWithoutReplay(t *testing.T) {
 			return reply(200, strings.Repeat("x", maxReplyBytes+1)), nil
 		},
 		func(*http.Request) (*http.Response, error) { return reply(200, `{"error":"private"}`), nil },
+		func(*http.Request) (*http.Response, error) {
+			return reply(200, envelope(`{"factIds":["comparison"]}`)), nil
+		},
 	} {
 		p := mockProvider(t, send)
 		if _, err := p.Explain(t.Context(), testFacts); err != ErrUnavailable {
@@ -182,7 +204,7 @@ func TestSingleConcurrentDispatch(t *testing.T) {
 		}
 		close(started)
 		<-release
-		return reply(200, envelope(`{"factIds":["played.score"]}`)), nil
+		return reply(200, envelope(`{"factId":"lesson.floor"}`)), nil
 	})
 	done := make(chan error, 1)
 	if !p.Available() {
@@ -208,10 +230,19 @@ func TestMalformedInputAndCancellationDoNotDispatch(t *testing.T) {
 	})
 	for _, facts := range [][]game.StagedCoachFact{
 		nil, testFacts[:1], {testFacts[0], testFacts[0]},
+		{testFacts[0], testFacts[1], testFacts[2], testFacts[0]},
+		{testFacts[0], {ID: "lesson.floor", Text: testFacts[1].Text}},
+		{testFacts[0], {ID: "lesson.wall", Text: testFacts[0].Text}},
+		{testFacts[0], {ID: "lesson.wall", Text: strings.ReplaceAll(strings.ToUpper(testFacts[0].Text), " ", "  ")}},
 		{testFacts[0], {ID: "roomId", Text: "identifier"}},
-		{testFacts[0], {ID: "played.score", Text: strings.Repeat("x", 513)}},
-		{testFacts[0], {ID: "played.score", Text: "hidden\nline"}},
-		{testFacts[0], {ID: "played.score", Text: string([]byte{0xff})}},
+		{testFacts[0], {ID: "comparison", Text: testFacts[1].Text}},
+		{testFacts[0], {ID: "played.placement", Text: testFacts[1].Text}},
+		{testFacts[0], {ID: "lesson.score", Text: strings.Repeat("x", 513)}},
+		{testFacts[0], {ID: "lesson.score", Text: "hidden\nline"}},
+		{testFacts[0], {ID: "lesson.score", Text: testFacts[0].Text + "\u200b"}},
+		{testFacts[0], {ID: "lesson.score", Text: string([]byte{0xff})}},
+		{testFacts[0], {ID: "lesson.score", Text: "   "}},
+		{{ID: "lesson.floor", Text: strings.Repeat("<", 512)}, {ID: "lesson.wall", Text: strings.Repeat(">", 512)}, {ID: "lesson.score", Text: strings.Repeat("&", 512)}},
 	} {
 		if _, err := p.Explain(t.Context(), facts); err != ErrUnavailable || !p.Available() {
 			t.Fatal("invalid evidence consumed grant")
