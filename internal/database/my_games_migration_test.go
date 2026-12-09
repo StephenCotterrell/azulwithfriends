@@ -86,6 +86,14 @@ func TestMyGamesUpgradeWithColumnScopedSeatWriter(t *testing.T) {
 	if err := database.CheckSchema(ctx, app); err != nil {
 		t.Fatalf("start as migrated application role: %v", err)
 	}
+	for _, table := range []string{"practice_question_attempts", "practice_question_completions"} {
+		var appendOnly bool
+		err := app.QueryRow(ctx, `SELECT has_table_privilege($1, 'SELECT') AND has_table_privilege($1, 'INSERT')
+			AND NOT has_table_privilege($1, 'UPDATE,DELETE,TRUNCATE')`, table).Scan(&appendOnly)
+		if err != nil || !appendOnly {
+			t.Fatalf("expected append-only practice question access on %s: %v", table, err)
+		}
+	}
 	session := guestSession()
 	room, _, err := database.CreateRoom(ctx, app, session, database.RoomOptions{Variant: 5})
 	if err != nil {

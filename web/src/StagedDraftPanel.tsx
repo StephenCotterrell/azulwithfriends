@@ -1,7 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Move } from "./api";
-import { requestLabs, sameMove, type TokenGetter } from "./privateCoach";
+import { AccountPracticeSession, requestLabs, sameMove, type TokenGetter } from "./privateCoach";
 import { postStage, stagePath, type StageIntent, type StageReview } from "./stagedCoach";
+import { PracticeMoveQuestion } from "./PracticeMoveQuestion";
 import { sourceName } from "./TableBoard";
 import "./staged-draft.css";
 
@@ -31,6 +32,7 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
   const request = useRef<AbortController | null>(null);
   const hint = useId();
   const detail = useId();
+  const practice = useContext(AccountPracticeSession);
   const options = offeredLessons(report);
   const canAskAI = !!getToken && options.length > 1 && report.explanationAvailable === true;
   useEffect(() => () => request.current?.abort(), []);
@@ -63,6 +65,8 @@ function MoreExplanation({ getToken, roomId, intent, report }: {
       {state === "failed" && "More detail is unavailable. You can still keep this move or try again."}
       {lesson && <div data-stage-explanation><h4>Why this matters</h4><p>{lesson}</p></div>}
     </div>
+    {practice && report.questionsAvailable === true &&
+      <PracticeMoveQuestion roomId={roomId} intent={intent} report={report} visible={lesson !== null} />}
   </div>;
 }
 

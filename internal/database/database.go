@@ -69,6 +69,9 @@ var myGamesPendingClaimsMigration string
 //go:embed migrations/019_my_games_seat_access.sql
 var myGamesSeatAccessMigration string
 
+//go:embed migrations/020_practice_question_attempts.sql
+var practiceQuestionAttemptsMigration string
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -135,6 +138,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		{17, myGamesAccountAccessMigration},
 		{18, myGamesPendingClaimsMigration},
 		{19, myGamesSeatAccessMigration},
+		{20, practiceQuestionAttemptsMigration},
 	} {
 		var applied bool
 		if err := tx.QueryRow(migrationCtx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", migration.version).Scan(&applied); err != nil {
