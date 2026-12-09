@@ -132,6 +132,32 @@ func TestStagedCoachKeepsFullFloorAndMarkerPrivilegeDistinct(t *testing.T) {
 	}
 }
 
+func TestStagedScoreExplainsOnlyClippedFloorPenalties(t *testing.T) {
+	table := classicTable(2, 1, true)
+	table.Factories[0], table.Factories[1] = []string{"blue", "blue", "blue"}, []string{"red"}
+	for _, tc := range []struct {
+		score int
+		want  string
+	}{
+		{0, "a 4-point floor penalty capped at 0 (scores cannot go below zero)"},
+		{2, "a 4-point floor penalty capped at 2 (scores cannot go below zero)"},
+		{4, "a floor deduction of 4."},
+	} {
+		table.Players[0].Score = tc.score
+		report, err := AnalyzeStagedClassicDraft(table, Move{1, "blue", 0})
+		if err != nil || report.Alternative == nil {
+			t.Fatalf("expected both staged placements: %v", err)
+		}
+		got := stagedFactText(t, report, "played.score")
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "cannot go below zero") != (tc.score < 4) {
+			t.Fatalf("score %d: got %q, want %q", tc.score, got, tc.want)
+		}
+		if alt := stagedFactText(t, report, "alternative.score"); strings.Contains(alt, "capped") {
+			t.Fatalf("alternative used the played move's floor: %q", alt)
+		}
+	}
+}
+
 func TestStagedCoachOmitsWeakAlternativeAndRejectsInvalidInput(t *testing.T) {
 	table := classicTable(1, 1, true)
 	table.Factories[0], table.Factories[1] = []string{"blue"}, []string{"red"}

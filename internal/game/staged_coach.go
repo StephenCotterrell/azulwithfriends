@@ -55,15 +55,16 @@ func AnalyzeStagedClassicDraft(before Table, move Move) (StagedDraftAnalysis, er
 	for i, factory := range after.Factories {
 		factories[i] = append([]string{}, factory...)
 	}
+	played := StagedDraftChoice{Branch: actual, Preview: humanDraftPreview(move, after.Players[0])}
 	report := StagedDraftAnalysis{
 		Round: before.Round,
 		Played: StagedPlayedDraft{
-			StagedDraftChoice: StagedDraftChoice{Branch: actual, Preview: humanDraftPreview(move, after.Players[0])},
+			StagedDraftChoice: played,
 			Supply:            StagedDraftSupply{Factories: factories, Center: append([]string{}, after.Center...), MarkerInCenter: after.MarkerInCenter},
 		},
 		Facts: []StagedCoachFact{
 			{"played.placement", stagedPlacement("Your move", actual)},
-			{"played.score", stagedScore("Your move", actual)},
+			{"played.score", stagedScore("Your move", played)},
 		},
 	}
 	if actual.TookMarker {
@@ -84,7 +85,7 @@ func AnalyzeStagedClassicDraft(before Table, move Move) (StagedDraftAnalysis, er
 		report.Alternative = &StagedDraftChoice{Branch: alternative, Preview: previewDraft(&position, alternative.Move)}
 		report.Facts = append(report.Facts,
 			StagedCoachFact{"alternative.placement", stagedPlacement("The alternative", alternative)},
-			StagedCoachFact{"alternative.score", stagedScore("The alternative", alternative)},
+			StagedCoachFact{"alternative.score", stagedScore("The alternative", *report.Alternative)},
 			StagedCoachFact{"comparison", stagedComparison(actual, alternative)})
 	}
 	return report, nil
@@ -157,17 +158,26 @@ func stagedPlacement(label string, b DraftBranch) string {
 	return text
 }
 
-func stagedScore(label string, b DraftBranch) string {
+func stagedScore(label string, choice StagedDraftChoice) string {
+	b := choice.Branch
+	printed := 0
+	for _, cost := range floorCosts[:len(choice.Preview.Floor)] {
+		printed += cost
+	}
+	floor := fmt.Sprintf("a floor deduction of %d", b.IfScoredNow.Penalty)
+	if printed > b.IfScoredNow.Penalty {
+		floor = fmt.Sprintf("a %d-point floor penalty capped at %d (scores cannot go below zero)", printed, b.IfScoredNow.Penalty)
+	}
 	if !b.RoundEnded {
-		return fmt.Sprintf("%s would leave your score at %d. If the round scored now, you would have %d after %s on the wall and a floor deduction of %d.",
-			label, b.ScoreBefore, tipScore(b), tipCount(b.IfScoredNow.Wall, "point"), b.IfScoredNow.Penalty)
+		return fmt.Sprintf("%s would leave your score at %d. If the round scored now, you would have %d after %s on the wall and %s.",
+			label, b.ScoreBefore, tipScore(b), tipCount(b.IfScoredNow.Wall, "point"), floor)
 	}
 	if b.GameEnded {
-		return fmt.Sprintf("%s would end the game and take your score from %d to %d, with %s on the wall, a floor deduction of %d and %s in endgame bonuses.",
-			label, b.ScoreBefore, b.ScoreAfter, tipCount(b.Awarded.Wall, "point"), b.Awarded.Penalty, tipCount(b.AwardedBonus.total(), "point"))
+		return fmt.Sprintf("%s would end the game and take your score from %d to %d, with %s on the wall, %s and %s in endgame bonuses.",
+			label, b.ScoreBefore, b.ScoreAfter, tipCount(b.Awarded.Wall, "point"), floor, tipCount(b.AwardedBonus.total(), "point"))
 	}
-	return fmt.Sprintf("%s would end the round and take your score from %d to %d, with %s on the wall and a floor deduction of %d.",
-		label, b.ScoreBefore, b.ScoreAfter, tipCount(b.Awarded.Wall, "point"), b.Awarded.Penalty)
+	return fmt.Sprintf("%s would end the round and take your score from %d to %d, with %s on the wall and %s.",
+		label, b.ScoreBefore, b.ScoreAfter, tipCount(b.Awarded.Wall, "point"), floor)
 }
 
 func stagedComparison(played, alt DraftBranch) string {
