@@ -1,8 +1,8 @@
 import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
-import { APIError, botPersonalities, botUndoModes, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type Move, type RematchResponse, type Room } from "./api";
+import { APIError, botPersonalities, botUndoModes, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, practiceRoomAPI, practiceRoomPath, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type Move, type RematchResponse, type Room } from "./api";
 import { rememberStartedBot } from "./botPreference";
 import { BotUndoPicker } from "./BotUndoPicker";
-import { CoachSession, isCoachingRoom, requestLabs } from "./privateCoach";
+import { AccountPracticeSession, CoachSession, isCoachingRoom, requestWithSession } from "./privateCoach";
 import { postStage, stagePath, type StageProof } from "./stagedCoach";
 import { TurnAlerts } from "./TurnAlerts";
 import { ClockSummary } from "./ChessClock";
@@ -74,8 +74,8 @@ function roomPageVisible() {
   return !document.hidden && !("prerendering" in document && document.prerendering === true);
 }
 
-function CloseRoomDialog({ busy, error, onConfirm, onCancel }: {
-  busy: boolean; error: string; onConfirm: () => void; onCancel: () => void;
+function CloseRoomDialog({ busy, error, onConfirm, onCancel, practice = false }: {
+  practice?: boolean; busy: boolean; error: string; onConfirm: () => void; onCancel: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
@@ -84,7 +84,7 @@ function CloseRoomDialog({ busy, error, onConfirm, onCancel }: {
     <dialog className="close-room-dialog" ref={dialog} aria-labelledby="close-room-heading"
       aria-describedby="close-room-description" onClose={onCancel} onCancel={event => { if (busy) event.preventDefault(); }}>
       <h2 id="close-room-heading">Leave and close this room?</h2>
-      <p id="close-room-description">Closing the room permanently removes the game and its scores. You’ll return to the lobby.</p>
+      <p id="close-room-description">Closing the room permanently removes the game and its scores. You’ll return to {practice ? "My Games" : "the lobby"}.</p>
       {error && <p className="game-error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className="secondary" disabled={busy} autoFocus onClick={() => dialog.current?.close()}>Cancel</button>
@@ -230,8 +230,9 @@ function Seats({ room, inviteLink, pending, onBot, onStart, onRefresh }: {
 
 export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string; experimentalPath: boolean; openingHandoff: string | null }) {
   const getCoachToken = useContext(CoachSession);
+  const practice = useContext(AccountPracticeSession)?.getToken;
   const privateCoaching = !!getCoachToken;
-  const path = `/api/rooms/${encodeURIComponent(id)}`;
+  const path = practice ? practiceRoomAPI(id) : `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
   const [{ room, liveRoomUpdate, draftMotion, openingMotion }, setRoomSnapshot] = useState<{
@@ -246,7 +247,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
     wasWaitingForClock.current = waitingForClock;
   }, [waitingForClock, hasClock]);
   const variant = isExperimentalVariant(room?.variant) ? room.variant : undefined;
-  const sectionHome = (room ? variant !== undefined : experimentalPath) ? "/experimental" : "/";
+  const sectionHome = practice ? "/my-games" : (room ? variant !== undefined : experimentalPath) ? "/experimental" : "/";
   const [missing, setMissing] = useState(false);
   const [readError, setReadError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -288,6 +289,11 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
     more.current?.focus({ preventScroll: true });
   }
   const writing = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const triedInvite = useRef(false);
   const currentRead = useRef<AbortController | null>(null);
   const interruptedRead = useRef(true);
@@ -320,11 +326,11 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   }, []);
 
   const slug = room?.slug;
-  const ownedSoloId = !embedded && room?.game && room.yourSeat === 1 && room.seats[1]?.isBot ? room.id : null;
+  const ownedSoloId = !practice && !embedded && room?.game && room.yourSeat === 1 && room.seats[1]?.isBot ? room.id : null;
   useEffect(() => {
     if (ownedSoloId) forgetRecoveredAttempt(ownedSoloId, variant !== undefined);
   }, [ownedSoloId, variant]);
-  const activeGameSlug = room?.yourSeat && room.game && !room.game.finished ? room.slug : null;
+  const activeGameSlug = !practice && room?.yourSeat && room.game && !room.game.finished ? room.slug : null;
   useEffect(() => {
     if (!activeGameSlug) return;
     function rememberVisibleGame() {
@@ -338,11 +344,11 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   useEffect(() => {
     if (!slug || (privateCoaching && variant)) return;
     document.title = `${roomName(slug)} · ${variant ? `${variant} × ${variant} · ` : ""}Azul with friends`;
-    const canonical = roomPath(slug, variant);
+    const canonical = practice ? practiceRoomPath(slug) : roomPath(slug, variant);
     if (window.location.pathname !== canonical) {
       window.history.replaceState(window.history.state, "", canonical + window.location.search + window.location.hash);
     }
-  }, [slug, variant, privateCoaching]);
+  }, [slug, variant, privateCoaching, practice]);
 
   useEffect(() => {
     if (pending || missing) return;
@@ -370,7 +376,8 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       try {
         const uncertain = uncertainWrite.current;
         const lookup = uncertain?.name === "close" ? uncertain.roomPath : path;
-        const snapshot = await requestJSON<Room>(lookup, { signal: request.signal });
+        const snapshot = practice ? await requestWithSession<Room>(practice, lookup, { signal: request.signal }) :
+          await requestJSON<Room>(lookup, { signal: request.signal });
         if (request.signal.aborted || waitWhileHidden()) return;
         const entry = onEntry.current;
         onEntry.current = null;
@@ -380,7 +387,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
         setReadError("");
         if (uncertain) {
           const confirmed = roomReflectsAction(snapshot, uncertain);
-          if (confirmed && !privateCoaching) rememberStartedRoomBot(snapshot, uncertain);
+          if (confirmed && !privateCoaching && !practice) rememberStartedRoomBot(snapshot, uncertain);
           if (uncertain.name === "join") {
             setRetryJoin(!confirmed);
             setActionError(confirmed ? "" : "Couldn’t join the room. Try again.");
@@ -393,7 +400,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
           setCheckingMove(false);
         }
         // A coaching visit cannot claim a seat in another game.
-        if (privateCoaching && !isCoachingRoom(snapshot)) return;
+        if ((privateCoaching || practice) && !isCoachingRoom(snapshot)) return;
         // Claim once per visit, only after a visible page has checked the guest's seat.
         if (!embedded && !resumeOnly && canJoin(snapshot) && !triedInvite.current) {
           triedInvite.current = true;
@@ -421,8 +428,8 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
         if (request.signal.aborted) return;
         onEntry.current = null;
         interruptedRead.current = true;
-        if (cause instanceof APIError && cause.status === 404) {
-          if (uncertainWrite.current?.name === "close") {
+        if (cause instanceof APIError && (cause.status === 404 || (practice && (cause.status === 401 || cause.status === 403)))) {
+          if (cause.status === 404 && uncertainWrite.current?.name === "close") {
             window.location.replace(sectionHome);
             return;
           }
@@ -464,11 +471,11 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       window.removeEventListener("online", resume);
       window.removeEventListener("offline", interrupt);
     };
-  }, [path, embedded, resumeOnly, pending, missing, revision, sectionHome, privateCoaching]);
+  }, [path, embedded, resumeOnly, pending, missing, revision, sectionHome, privateCoaching, practice]);
 
   async function act(action: RoomAction) {
     if (writing.current) return;
-    if (action.name === "moves" && action.staged && (!getCoachToken || !room?.game || !isCoachingRoom(room) ||
+    if (action.name === "moves" && action.staged && (!(getCoachToken || practice) || !room?.game || !isCoachingRoom(room) ||
       room.game.matchId !== action.staged.matchId || room.game.revision !== action.body.revision)) return;
     const boardAction = action.name === "moves" || action.name === "undo" || action.name === "rematch";
     if ((boardAction || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
@@ -485,7 +492,12 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
     }
     try {
       if (action.name === "close") {
-        const result = await postJSON<{ closed: boolean }>(`${action.roomPath}/close`);
+        const closePath = `${action.roomPath}/close`;
+        const result = practice && room?.game ? await requestWithSession<{ closed: boolean }>(practice, closePath, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ matchId: room.game.matchId, revision: room.game.revision }),
+        }) : await postJSON<{ closed: boolean }>(closePath);
+        if (practice && !mounted.current) return;
         if (result.closed !== true) throw new Error("Checking whether the room closed…");
         window.location.replace(sectionHome);
         return;
@@ -495,11 +507,17 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       let updated: Room;
       if (action.name === "moves" && action.staged) {
         const { revision, ...move } = action.body;
-        updated = await requestLabs<Room>(getCoachToken, stagePath(room!.id) + "/keep", postStage({ ...action.staged, revision, move }));
+        updated = await requestWithSession<Room>(practice ?? getCoachToken, stagePath(room!.id, !!practice) + "/keep", postStage({ ...action.staged, revision, move }));
+      } else if (practice) {
+        if (!room?.game || (action.name !== "moves" && action.name !== "undo")) return;
+        updated = await requestWithSession<Room>(practice, `${path}/${action.name}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...action.body, matchId: room.game.matchId }),
+        });
       } else {
         updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
       }
-      if (!privateCoaching) rememberStartedRoomBot(updated, action);
+      if (!practice && !privateCoaching) rememberStartedRoomBot(updated, action);
       // A concurrent room action may have taken its snapshot before the rename.
       const renamed = lastRename.current;
       setRoomSnapshot({
@@ -512,6 +530,11 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       });
       setReadError("");
     } catch (cause) {
+      if (practice && cause instanceof APIError && (cause.status === 401 || cause.status === 403 || cause.status === 404)) {
+        setRoomSnapshot({ room: null, liveRoomUpdate: false });
+        setMissing(true);
+        return;
+      }
       if (action.name === "join" && cause instanceof APIError && cause.status === 409) {
         // Another visitor took the last seat. The refresh below shows the full room.
         return;
@@ -536,7 +559,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   const host = room?.yourSeat === 1;
   const bot = room?.seats.find(seat => seat.isBot);
   const undoMode = host && bot ? room?.game?.undoMode : undefined;
-  const closeRoomPath = host && bot && room?.game ? `/api/rooms/${encodeURIComponent(room.id)}` : null;
+  const closeRoomPath = host && bot && room?.game ? (practice ? practiceRoomAPI(room.id) : `/api/rooms/${encodeURIComponent(room.id)}`) : null;
   const finishedBotGame = host && bot && room?.game?.finished ? room.game : null;
   const finishedHumanGame = seated && full && !bot && room?.game?.finished;
   const roomLink = room ? inviteURL(room.slug, variant) : "";
@@ -547,6 +570,16 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
   else if (seated && !host) status = "Waiting for the host to start.";
   else if (!seated && full) status = "Both seats are taken.";
   else if (!seated && !embedded && !retryJoin) status = "Joining room…";
+
+  if (practice && (missing || (room && !isCoachingRoom(room)))) return <main className="room-page">
+    <h1>Practice game</h1><p>This practice game is unavailable for this account and browser.</p>
+    <a href="/my-games">Back to My Games</a>
+  </main>;
+
+  if (practice && !room) return <main className="room-page"><h1>Practice game</h1>
+    {readError ? <><p role="alert">{readError}</p><button type="button" className="secondary" onClick={refresh}>Retry</button></> :
+      <p role="status">Opening practice game…</p>}<p><a href="/my-games">Back to My Games</a></p>
+  </main>;
 
   if (privateCoaching && ((room && !isCoachingRoom(room)) || missing)) return <main className="room-page">
     <h1>Private coaching</h1><p>{missing ? "Room not found." : "Coaching is available in your own unlisted Classic solo games against Beginner."}</p>
@@ -563,7 +596,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
     <main className={room?.game ? "room-page playing" : "room-page"}>
       <TilePatterns />
       <header className="room-header" data-waiting-size={room?.game ? undefined : variant} data-keep-draft>
-        <a href={sectionHome} aria-label={sectionHome === "/experimental" ? "Experimental boards home" : "Azul with friends home"}><Ceramic color="blue" />Azul <em>with friends</em></a>
+        <a href={sectionHome} aria-label={practice ? "Back to My Games" : sectionHome === "/experimental" ? "Experimental boards home" : "Azul with friends home"}><Ceramic color="blue" />Azul <em>with friends</em></a>
         <ThemeToggle />
         {room?.game && <button type="button" ref={more} id="table-more" className="secondary table-more" aria-haspopup="dialog"
           aria-expanded={menuOpen} aria-controls={menuOpen ? "table-actions" : undefined}
@@ -572,6 +605,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       {menuOpen && room?.game && <TableActions trigger={more} busy={!!pending || checkingMove} hints={draftHints} onHints={setDraftHints} onDone={closeMenu}
         help={<PlayGuide variant={room.variant} />} settings={<div className="match-settings">
           <p className="settings-room-title">{title}</p>
+          {practice && <p><a href="/my-games">Back to My Games</a></p>}
           {privateCoaching && <p><a href={roomPath(room.slug)}>Play without coaching</a> · <a href="/labs">Back to Labs</a></p>}
           {variant && <p className="room-variant">Experimental · {variant} × {variant}</p>}
           {room.clockRules && <ClockSummary rules={room.clockRules} />}
@@ -590,14 +624,14 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
           </details>
           {!bot && <InviteLink url={roomLink} />}
           {seated && !bot && !room.game.finished && <TurnAlerts roomID={room.id} />}
-          <GuestPanel onSaved={nameSaved} />
+          {!practice && <GuestPanel onSaved={nameSaved} />}
         </div>} onLeave={closeRoomPath ? () => {
           focusDraftAfterSettings.current = false;
           setMenuOpen(false);
           setActionError("");
           setConfirmClose(true);
         } : undefined} />}
-      {confirmClose && closeRoomPath && <CloseRoomDialog busy={pending?.name === "close"} error={readError || actionError}
+      {confirmClose && closeRoomPath && <CloseRoomDialog practice={!!practice} busy={pending?.name === "close"} error={readError || actionError}
         onConfirm={() => void act({ name: "close", roomPath: closeRoomPath })} onCancel={() => { setConfirmClose(false); setActionError(""); setMenuOpen(true); }} />}
       {actionError && !confirmClose && <p className="game-error" role="alert">{actionError}</p>}
       {readError && !confirmClose && !missing && (room?.game ? <aside data-keep-draft className="update-notice">
@@ -614,7 +648,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
           draftMotion={draftMotion} openingMotion={openingMotion}
           onRefresh={refresh} onMove={(move, staged) => void act({ name: "moves", body: move, staged })}
           onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
-          rematch={finishedBotGame ? {
+          rematch={finishedBotGame && !practice ? {
             pending: pending?.name === "rematch",
             onStart: () => void act({ name: "rematch", body: { revision: finishedBotGame.revision } }),
           } : undefined}
@@ -639,7 +673,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
                   onChange={event => void act({ name: "listing", body: { listed: event.target.checked } })} />List in public lobby</label>
                 <p className="hint">Offer your open seat for one hour.</p>
               </div>}
-              <GuestPanel onSaved={nameSaved} />
+              {!practice && <GuestPanel onSaved={nameSaved} />}
             </> : full ? <a href={sectionHome}>Create your own room</a> :
               embedded ? <a href={roomPath(room.slug, variant)} target="_blank" rel="noopener noreferrer">Open room</a> : retryJoin &&
               <button type="button" onClick={() => void act({ name: "join" })} disabled={!!pending}>Retry joining</button>}

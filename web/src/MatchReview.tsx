@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { requestJSON, type MatchHistory } from "./api";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { AccountPracticeSession, requestWithSession } from "./privateCoach";
+import { practiceRoomAPI, requestJSON, type MatchHistory } from "./api";
 import { MoveHistorySheet } from "./MoveHistorySheet";
 import { HistoryBoard } from "./HistoryBoard";
 import "./match-review.css";
@@ -7,6 +8,7 @@ import "./match-review.css";
 // Room polling stays small. Fetch the committed history only while it has a reader.
 export function useMatchHistory(roomId: string, matchId: string | undefined, revision: number,
   reader: "closed" | "results" | "review", refreshRoom: () => void) {
+  const practice = useContext(AccountPracticeSession)?.getToken;
   const refresh = useEffectEvent(refreshRoom);
   const [saved, setSaved] = useState<MatchHistory | null>(null);
   const [failure, setFailure] = useState<{ matchId: string; message: string } | null>(null);
@@ -18,7 +20,8 @@ export function useMatchHistory(roomId: string, matchId: string | undefined, rev
     let timer: number | undefined;
     async function read() {
       try {
-        const result = await requestJSON<MatchHistory>(`/api/rooms/${encodeURIComponent(roomId)}/history`, { signal: controller.signal });
+        const result = practice ? await requestWithSession<MatchHistory>(practice, practiceRoomAPI(roomId) + "/history", { signal: controller.signal }) :
+          await requestJSON<MatchHistory>(`/api/rooms/${encodeURIComponent(roomId)}/history`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (result.matchId !== requestMatchId) {
           setFailure({ matchId: requestMatchId, message: "A new match has started. Refreshing the room…" });
@@ -35,7 +38,7 @@ export function useMatchHistory(roomId: string, matchId: string | undefined, rev
     }
     void read();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [roomId, matchId, revision, reader, attempt]);
+  }, [roomId, matchId, revision, reader, attempt, practice]);
   return {
     history: saved?.matchId === matchId ? saved : null,
     error: failure && failure.matchId === matchId ? failure.message : "",

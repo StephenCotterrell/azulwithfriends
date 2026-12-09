@@ -46,10 +46,10 @@ func (p *browserStageExplainer) Explain(_ context.Context, lessons []game.Staged
 	return []string{"lesson.floor"}, nil
 }
 
-// Install one valid 100-tile deal in this test's isolated database. The
-// production handler must first create the enrolled owner's real private room.
-// Its guest cookies, undo policy and signed opening proof are preserved.
-func withBrowserStageDeal(t *testing.T, pool *pgxpool.Pool, handler http.Handler) http.Handler {
+// Replace only newly enrolled rooms' random opening deals in this isolated test.
+// Labs keeps its signed history proof; Practice keeps its account owner in the
+// game state. Production creates the rooms, seats and cookies before this runs.
+func withBrowserStageDeal(t *testing.T, pool *pgxpool.Pool, handler http.Handler, createPath string, limit int32) http.Handler {
 	t.Helper()
 	deal := stagedFixtureDeal([][]string{
 		{"blue", "red", "white", "black"}, {"black", "blue", "red", "white"},
@@ -64,16 +64,17 @@ func withBrowserStageDeal(t *testing.T, pool *pgxpool.Pool, handler http.Handler
 	if err != nil {
 		t.Fatal(err)
 	}
-	var seeded atomic.Bool
+	var creations atomic.Int32
+	practice := createPath == "/api/practice/solo-games"
 	mux := http.NewServeMux()
 	mux.Handle("/", handler)
-	mux.HandleFunc("POST /api/labs/solo-games", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+createPath, func(w http.ResponseWriter, r *http.Request) {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, r)
 		for k, v := range rec.Header() {
 			w.Header()[k] = v
 		}
-		if rec.Code != http.StatusCreated || !seeded.CompareAndSwap(false, true) {
+		if rec.Code != http.StatusCreated || creations.Add(1) > limit {
 			w.WriteHeader(rec.Code)
 			_, _ = w.Write(rec.Body.Bytes())
 			return
@@ -85,12 +86,14 @@ func withBrowserStageDeal(t *testing.T, pool *pgxpool.Pool, handler http.Handler
 			return
 		}
 		rows, err := pool.Exec(r.Context(), `WITH fixture AS (
-			UPDATE rooms SET game_state=$2::jsonb, game_revision=1
-			WHERE id=$1 AND game_revision=$4 RETURNING id
+			UPDATE rooms SET game_state=$2::jsonb || CASE WHEN $5
+				THEN jsonb_build_object('accountPracticeOwner',game_state->'accountPracticeOwner')
+				ELSE '{}'::jsonb END, game_revision=1
+			WHERE id=$1 AND game_revision=$4 AND (NOT $5 OR game_state ? 'accountPracticeOwner') RETURNING id
 		) UPDATE room_history SET revision=1,
 			events=jsonb_build_array(jsonb_set(events->0,'{table}',$3::jsonb))
 			FROM fixture WHERE room_id=fixture.id AND revision=$4
-			AND events->0 ? 'privateCoachOwnerV1'`, room.ID, string(state), string(opening), room.Game.Revision)
+			AND ($5 OR events->0 ? 'privateCoachOwnerV1')`, room.ID, string(state), string(opening), room.Game.Revision, practice)
 		if err != nil || rows.RowsAffected() != 1 {
 			t.Errorf("set signed fixture opening: rows=%d, err=%v", rows.RowsAffected(), err)
 			http.Error(w, "fixture opening unavailable", 500)
@@ -133,7 +136,7 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	}
 	// The first signed room on this ordinary Labs server exercises the free
 	// yellow-tile lesson. No explanation provider is installed here.
-	enabled.Config.Handler = withBrowserStageDeal(t, pool, WithAccountsAndLabs(pool, dist, false, nil, nil, labs.auth, labs))
+	enabled.Config.Handler = withBrowserStageDeal(t, pool, WithAccountsAndLabs(pool, dist, false, nil, nil, labs.auth, labs), "/api/labs/solo-games", 1)
 	enabled.Start()
 
 	// The explanation gate admits only a single development identity. Keep
@@ -151,7 +154,7 @@ func TestPrivateLabsInBrowser(t *testing.T) {
 	if err := stageLabs.EnableStagedExplanations(explainer); err != nil {
 		t.Fatal(err)
 	}
-	staged.Config.Handler = withBrowserStageDeal(t, pool, WithAccountsAndLabs(pool, dist, false, nil, nil, stageLabs.auth, stageLabs))
+	staged.Config.Handler = withBrowserStageDeal(t, pool, WithAccountsAndLabs(pool, dist, false, nil, nil, stageLabs.auth, stageLabs), "/api/labs/solo-games", 1)
 	staged.Start()
 
 	fixtures := t.TempDir()

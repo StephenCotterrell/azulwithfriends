@@ -130,6 +130,9 @@ export function roomPath(slug: string, variant?: Variant) {
   return `${section}/room/${encodeURIComponent(slug)}`;
 }
 
+export const practiceRoomPath = (slug: string) => "/practice" + roomPath(slug);
+export const practiceRoomAPI = (id: string) => "/api/practice/rooms/" + encodeURIComponent(id);
+
 export function roomName(slug: string) {
   return slug.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
@@ -222,7 +225,7 @@ export type CompletedMatch = {
   replayAvailable: boolean;
 };
 
-export type MyGamesHistory = { matches: CompletedMatch[] };
+export type MyGamesHistory = { matches: CompletedMatch[]; practiceRoom?: string };
 export type MyGameResults = {
   coachTipEligible?: true;
   botLevel?: BotLevel;

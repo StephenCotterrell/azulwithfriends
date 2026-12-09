@@ -66,13 +66,13 @@ export function usePrivateGameData<T>(path: string, request = requestJSON, reval
   }, []) };
 }
 
-export function useAccountGameRequest(getToken: () => Promise<string | null>) {
+export function useAccountGameRequest(getToken: () => Promise<string | null>, credentials: RequestCredentials = "omit") {
   return useCallback(async <T,>(path: string, options: RequestInit = {}) => {
     const token = await getToken();
     if (options.signal?.aborted) throw new DOMException("Request cancelled.", "AbortError");
     if (!token) throw new APIError(401, "Your sign-in session couldn’t be verified. Sign in again to continue.");
     const headers = new Headers(options.headers);
     headers.set("Authorization", `Bearer ${token}`);
-    return requestJSON<T>(path, { ...options, headers, credentials: options.credentials ?? "omit" });
-  }, [getToken]);
+    return requestJSON<T>(path, { ...options, headers, credentials: options.credentials ?? credentials });
+  }, [getToken, credentials]);
 }

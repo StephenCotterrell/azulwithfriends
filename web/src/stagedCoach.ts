@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { colorsForVariant, type DraftBranch, type DraftPreview, type Game, type Move } from "./api";
-import { requestLabs, sameMove, type TokenGetter } from "./privateCoach";
+import { colorsForVariant, practiceRoomAPI, type DraftBranch, type DraftPreview, type Game, type Move } from "./api";
+import { requestWithSession, sameMove, type PracticeSession, type TokenGetter } from "./privateCoach";
 import type { TileSupply } from "./TableBoard";
 
 export type StageProof = { matchId: string; receipt: string };
@@ -12,7 +12,8 @@ export type StageReview = StageProof & {
   facts: StageFact[]; lessons?: StageFact[]; explanationAvailable: boolean;
 };
 type Draft = { intent: StageIntent; keyboard: boolean; report?: StageReview; failed?: boolean };
-export const stagePath = (roomId: string) => `/api/labs/rooms/${encodeURIComponent(roomId)}/coach/stage`;
+export const stagePath = (roomId: string, practice = false) =>
+  (practice ? practiceRoomAPI(roomId) : `/api/labs/rooms/${encodeURIComponent(roomId)}`) + "/coach/stage";
 export const postStage = (body: StageIntent | (StageIntent & StageProof), signal?: AbortSignal): RequestInit =>
   ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 
@@ -35,27 +36,27 @@ function matchesReview(report: StageReview, intent: StageIntent, game: Game) {
     report.facts.some(fact => fact.id === "played.placement" && fact.text.trim());
 }
 
-export function useStagedCoach(getToken: TokenGetter | null, roomId: string, game: Game, active: boolean) {
+export function useStagedCoach(getToken: TokenGetter | null, roomId: string, game: Game, active: boolean, practice: PracticeSession | null) {
   const matchId = game.matchId;
   const [enrolled, setEnrolled] = useState<string | null>(null);
   const [modeMatch, setModeMatch] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const current = useRef<AbortController | null>(null);
-  const available = !!getToken && !!matchId && matchId === enrolled && !game.finished;
-  const enabled = available && modeMatch === matchId;
+  const available = !!getToken && !!matchId && (practice || matchId === enrolled) && !game.finished;
+  const enabled = available && (practice ? practice.coachEnabled : modeMatch === matchId);
 
   // The GET confirms this exact match was created in Labs. Shape alone also
   // matches ordinary solo games. Every stage and keep verifies ownership again.
   useEffect(() => {
-    if (!getToken || !matchId || !active || enrolled === matchId) return;
+    if (practice || !getToken || !matchId || !active || enrolled === matchId) return;
     const controller = new AbortController();
     const revision = game.revision;
     const params = new URLSearchParams({ matchId, revision: String(revision) });
-    void requestLabs<{ matchId: string; revision: number }>(getToken, `${stagePath(roomId)}?${params}`, { signal: controller.signal })
+    void requestWithSession<{ matchId: string; revision: number }>(getToken, `${stagePath(roomId)}?${params}`, { signal: controller.signal })
       .then(receipt => { if (!controller.signal.aborted && receipt.matchId === matchId && receipt.revision === revision) setEnrolled(matchId); })
       .catch(() => { /* Existing comparison and the ordinary game remain available. */ });
     return () => controller.abort();
-  }, [getToken, roomId, matchId, game.revision, active, enrolled]);
+  }, [getToken, roomId, matchId, game.revision, active, enrolled, practice]);
 
   const cancel = useCallback(() => {
     current.current?.abort();
@@ -83,7 +84,9 @@ export function useStagedCoach(getToken: TokenGetter | null, roomId: string, gam
 
   function toggle() {
     cancel();
-    if (available) setModeMatch(enabled ? null : matchId);
+    if (!available) return;
+    if (practice) practice.setCoachEnabled(!enabled);
+    else setModeMatch(enabled ? null : matchId);
   }
   async function stage(move: Move, keyboard: boolean) {
     if (!enabled || !active || !matchId || current.current || document.hidden) return;
@@ -92,7 +95,7 @@ export function useStagedCoach(getToken: TokenGetter | null, roomId: string, gam
     current.current = controller;
     setDraft({ intent, keyboard });
     try {
-      const report = await requestLabs<StageReview>(getToken, stagePath(roomId), postStage(intent, controller.signal));
+      const report = await requestWithSession<StageReview>(getToken, stagePath(roomId, !!practice), postStage(intent, controller.signal));
       if (controller.signal.aborted) return;
       if (!matchesReview(report, intent, game)) throw new Error("Mismatched draft");
       setDraft({ intent, keyboard, report });

@@ -84,6 +84,10 @@ func insertBotSeat(ctx context.Context, tx pgx.Tx, roomID string, level game.Bot
 // CloseBotGame permanently removes the room and its seats while preserving
 // the host's guest identity. It shares the room lock used by human drafts.
 func CloseBotGame(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte) error {
+	return closeBotGame(ctx, pool, key, sessionHash, nil, "", 0)
+}
+
+func closeBotGame(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, owner *VerifiedHistoryIdentity, matchID string, revision int) error {
 	if len(sessionHash) == 0 {
 		return ErrNotHost
 	}
@@ -92,9 +96,19 @@ func CloseBotGame(ctx context.Context, pool *pgxpool.Pool, key string, sessionHa
 		return err
 	}
 	defer tx.Rollback(ctx)
-	room, err := lockHostRoom(ctx, tx, key, sessionHash)
+	if err := lockRoom(ctx, tx, key); err != nil {
+		return err
+	}
+	s, err := readRoomFor(ctx, tx, key, sessionHash, owner)
 	if err != nil {
 		return err
+	}
+	room := s.publicRoom()
+	if room.YourSeat != 1 {
+		return ErrNotHost
+	}
+	if owner != nil && (s.matchID() != matchID || s.revision != revision) {
+		return ErrStaleMove
 	}
 	if room.Game == nil || len(room.Seats) != roomCapacity || !room.Seats[1].IsBot {
 		return ErrNeedBotGame

@@ -126,7 +126,7 @@ func GetMyGameReplay(ctx context.Context, pool *pgxpool.Pool, tokenHash []byte, 
 func (s roomSnapshot) saveCompletedMatch(ctx context.Context, tx pgx.Tx) error {
 	firstRevision := s.rematchFromRevision + 1
 	owners, err := matchHistoryOwners(ctx, tx, s.room.ID, firstRevision)
-	if err != nil || len(owners) == 0 {
+	if err != nil || s.practiceAccountID == "" && len(owners) == 0 {
 		return err
 	}
 	var variant int
@@ -177,6 +177,10 @@ func (s roomSnapshot) saveCompletedMatch(ctx context.Context, tx pgx.Tx) error {
 		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7::jsonb)
 		ON CONFLICT (match_id) DO NOTHING`, matchID, s.room.ID, variant, botLevel, names, winner, string(encoded))
 	if err != nil || inserted.RowsAffected() == 0 {
+		return err
+	}
+	if s.practiceAccountID != "" {
+		_, err := tx.Exec(ctx, `INSERT INTO my_game_account_links (account_id, match_id, seat) VALUES ($1, $2, 1)`, s.practiceAccountID, matchID)
 		return err
 	}
 	for _, owner := range owners {

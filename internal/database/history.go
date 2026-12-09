@@ -72,7 +72,7 @@ func rewindHistory(ctx context.Context, tx pgx.Tx, s roomSnapshot, targetRevisio
 }
 
 func GetHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte) (MatchHistory, error) {
-	return readHistory(ctx, pool, key, sessionHash, "")
+	return readHistory(ctx, pool, key, sessionHash, "", nil)
 }
 
 // ExplainHistoryDraft takes its move and both public frames from the same
@@ -82,7 +82,7 @@ func ExplainHistoryDraft(ctx context.Context, pool *pgxpool.Pool, key string, se
 	if matchID == "" {
 		return game.DraftAnalysis{}, ErrExplanationUnavailable
 	}
-	history, err := readHistory(ctx, pool, key, sessionHash, matchID)
+	history, err := readHistory(ctx, pool, key, sessionHash, matchID, nil)
 	if err != nil {
 		return game.DraftAnalysis{}, err
 	}
@@ -123,7 +123,7 @@ func matchesRecordedOutcome(analysis game.DraftAnalysis, following []game.Histor
 
 // An explanation pins the room and recording to the supplied match ID. Plain
 // replay reads also support active matches, multiplayer, variants and gaps.
-func readHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, explanationMatchID string) (MatchHistory, error) {
+func readHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, explanationMatchID string, owner *VerifiedHistoryIdentity) (MatchHistory, error) {
 	if len(sessionHash) == 0 {
 		return MatchHistory{}, ErrNoSeat
 	}
@@ -134,7 +134,7 @@ func readHistory(ctx context.Context, pool *pgxpool.Pool, key string, sessionHas
 		return MatchHistory{}, err
 	}
 	defer tx.Rollback(ctx)
-	s, err := readRoom(ctx, tx, key, sessionHash)
+	s, err := readRoomFor(ctx, tx, key, sessionHash, owner)
 	if err != nil {
 		return MatchHistory{}, err
 	}

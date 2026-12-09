@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { checkAccountPractice } from './account-practice.mjs';
 import { openAllGames, openRecentGames } from './recent-games.mjs';
 
 const enabled = loopback(process.env.AZUL_MY_GAMES_ACCOUNT_TEST_ORIGIN);
@@ -27,7 +28,7 @@ function loopback(value) {
 function offlineClerk({origin, sessions, initial, signInAs, signUpAs, standalone}) {
   if (location.origin !== origin) return;
   if (standalone) Object.defineProperty(navigator, 'standalone', {value: true});
-  if (location.pathname !== '/' && !/^\/my-games(?:\/|$)/.test(location.pathname)) return;
+  if (location.pathname !== '/' && !/^\/my-games(?:\/|$)/.test(location.pathname) && !location.pathname.startsWith('/practice/room/')) return;
   const key = 'azul.test.clerk-status';
   const listeners = new Set();
   function activate(name, save = true) {
@@ -63,8 +64,8 @@ function offlineClerk({origin, sessions, initial, signInAs, signUpAs, standalone
   });
 }
 
-async function openContext(browser, origin, {initial = null, signInAs = null, signUpAs = signInAs, standalone = false} = {}) {
-  const context = await browser.newContext({baseURL: origin, viewport: {width: 390, height: 844}, serviceWorkers: 'block'});
+async function openContext(browser, origin, {initial = null, signInAs = null, signUpAs = signInAs, standalone = false, touch = false} = {}) {
+  const context = await browser.newContext({baseURL: origin, viewport: {width: 390, height: 844}, hasTouch: touch, serviceWorkers: 'block'});
   const offOrigin = [];
   // Leave the loopback requests to the page's transfer/retry handlers.
   await context.route(url => url.origin !== origin, route => {
@@ -595,5 +596,6 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});
 try {
   await verifyDisabled(browser);
+  await checkAccountPractice({openProfile: options => openContext(browser, enabled, options), openMyGames, bearer});
   await verifySeparateProfiles(browser, await verifyOwner(browser));
 } finally { await browser.close(); }

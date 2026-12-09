@@ -183,7 +183,7 @@ export function MyGamesPage() {
         <p>Sign in or create an account to save games from this browser automatically and keep them if you switch devices or clear your browser data.</p>
         <div className="my-games-account-actions">{controls}</div>
       </section>}
-      signedIn={session => <SignedInMyGames session={session} accountBar={accountBar} refreshBrowser={retry}
+      signedIn={(session, practiceEnabled) => <SignedInMyGames session={session} practiceEnabled={practiceEnabled} accountBar={accountBar} refreshBrowser={retry}
         preferBrowserUntilLinked={result.status === "loading" || (result.status === "ready" && result.data.matches.length > 0)}
         onBrowserVisibility={setBrowserVisible}
         showMatches={matches => <MatchList matches={matches} account />} />}

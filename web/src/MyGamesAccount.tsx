@@ -1,12 +1,13 @@
 import { Component, lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { FullGameHandoff } from "./FullGameHandoff";
 import { createPortal } from "react-dom";
-import { APIError, requestJSON, type CompletedMatch, type MyGamesHistory } from "./api";
+import { APIError, practiceRoomPath, requestJSON, type CompletedMatch, type MyGamesHistory } from "./api";
 import { useAccountGameRequest, usePrivateGameData } from "./myGamesData";
 import type { MyGamesSession } from "./MyGamesClerk";
 
 const MyGamesClerk = lazy(() => import("./MyGamesClerk"));
 const claimPath = "/api/my-games/account/claim";
-type AccountConfig = { enabled: boolean; publishableKey?: string };
+type AccountConfig = { enabled: boolean; practiceEnabled?: boolean; publishableKey?: string };
 type ClaimOffer = { count: number; confirmation?: string };
 type ConfirmedClaim = { count: number; confirmation: string };
 type ClaimReceipt = { gameCount: number; addedCount: number };
@@ -26,17 +27,18 @@ class MyGamesSignInBoundary extends Component<{ children: ReactNode; failure: Re
   render() { return this.state.failed ? this.props.failure : this.props.children; }
 }
 
-export function MyGamesAccount({ redirectPath, fallback, loading = fallback, showFailure, signedOut, signedIn }: {
+export function MyGamesAccount({ redirectPath, fallback, loading = fallback, showFailure, signedOut, signedIn, requirePractice = false }: {
   redirectPath: string;
+  requirePractice?: boolean;
   fallback: ReactNode;
   loading?: ReactNode;
   showFailure?: (notice: ReactNode) => ReactNode;
   signedOut: (controls: ReactNode) => ReactNode;
-  signedIn: (session: MyGamesSession) => ReactNode;
+  signedIn: (session: MyGamesSession, practiceEnabled: boolean) => ReactNode;
 }) {
   const { result, retry } = usePrivateGameData<AccountConfig>("/api/my-games/account/config", readConfig);
   if (result.status === "loading") return loading;
-  if (result.status === "ready" && !result.data.enabled) return fallback;
+  if (result.status === "ready" && (!result.data.enabled || (requirePractice && !result.data.practiceEnabled))) return fallback;
   function failure(notice: ReactNode) {
     return showFailure ? showFailure(notice) : <>{notice}{fallback}</>;
   }
@@ -54,7 +56,7 @@ export function MyGamesAccount({ redirectPath, fallback, loading = fallback, sho
   return <MyGamesSignInBoundary failure={sdkFailure}>
     <Suspense fallback={loading}>
       <MyGamesClerk publishableKey={result.data.publishableKey} redirectPath={redirectPath} loading={loading}
-        failure={sdkFailure} signedOut={signedOut} signedIn={signedIn} />
+        failure={sdkFailure} signedOut={signedOut} signedIn={session => signedIn(session, result.data.practiceEnabled === true)} />
     </Suspense>
   </MyGamesSignInBoundary>;
 }
@@ -184,8 +186,9 @@ export function BrowserGameTransferStatus({ transfer, accountLabel }: {
   </div>;
 }
 
-export function SignedInMyGames({ session, accountBar, showMatches, refreshBrowser, preferBrowserUntilLinked, onBrowserVisibility }: {
+export function SignedInMyGames({ session, practiceEnabled, accountBar, showMatches, refreshBrowser, preferBrowserUntilLinked, onBrowserVisibility }: {
   session: MyGamesSession;
+  practiceEnabled: boolean;
   accountBar: HTMLDivElement | null;
   showMatches: (matches: CompletedMatch[]) => ReactNode;
   refreshBrowser: () => void;
@@ -213,13 +216,14 @@ export function SignedInMyGames({ session, accountBar, showMatches, refreshBrows
     }
   }
 
-  return <SignedInHistory session={session} showMatches={showMatches} accountBar={accountBar}
+  return <SignedInHistory session={session} practiceEnabled={practiceEnabled} showMatches={showMatches} accountBar={accountBar}
     onBrowserVisibility={onBrowserVisibility} refreshBrowser={refreshBrowser} preferBrowserUntilLinked={preferBrowserUntilLinked}
     onSignOut={() => void signOut()} signOutError={signOutError} />;
 }
 
-function SignedInHistory({ session, showMatches, accountBar, onBrowserVisibility, refreshBrowser, preferBrowserUntilLinked, onSignOut, signOutError }: {
+function SignedInHistory({ session, practiceEnabled, showMatches, accountBar, onBrowserVisibility, refreshBrowser, preferBrowserUntilLinked, onSignOut, signOutError }: {
   session: MyGamesSession;
+  practiceEnabled: boolean;
   showMatches: (matches: CompletedMatch[]) => ReactNode;
   accountBar: HTMLDivElement | null;
   onBrowserVisibility: (visible: boolean) => void;
@@ -228,7 +232,7 @@ function SignedInHistory({ session, showMatches, accountBar, onBrowserVisibility
   onSignOut: () => void;
   signOutError: boolean;
 }) {
-  const request = useAccountGameRequest(session.getToken);
+  const request = useAccountGameRequest(session.getToken, "same-origin");
   const { result, retry } = usePrivateGameData<MyGamesHistory>("/api/my-games/account", request, true);
   const transfer = useBrowserGameTransfer(request, () => { retry(); refreshBrowser(); });
   const transferPending = transfer.state.status === "checking" || transfer.state.status === "transferring";
@@ -244,6 +248,8 @@ function SignedInHistory({ session, showMatches, accountBar, onBrowserVisibility
       {session.accountLabel && <p className="my-games-account-profile">Signed in as <strong>{session.accountLabel}</strong></p>}
       <button type="button" className="text-button my-games-sign-out" onClick={onSignOut}>Sign out</button>
     </div>
+    {practiceEnabled && result.status === "ready" && (result.data.practiceRoom ?
+      <a href={practiceRoomPath(result.data.practiceRoom)}>Resume practice</a> : <FullGameHandoff practice={session.getToken} />)}
     {signOutError && <p role="alert">Couldn’t sign out. Please try again.</p>}
     {transfer.state.status === "checking" && <p role="status">Checking browser games…</p>}
     <BrowserGameTransferStatus transfer={transfer} />

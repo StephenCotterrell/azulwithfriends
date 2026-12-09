@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -82,11 +83,7 @@ func ClaimGuestHistory(ctx context.Context, pool *pgxpool.Pool, identity Verifie
 	if claim.GameCount == 0 {
 		return claim, ErrHistoryClaimEmpty
 	}
-	var accountID string
-	err = tx.QueryRow(ctx, `
-		INSERT INTO history_accounts (issuer, subject) VALUES ($1, $2)
-		ON CONFLICT (issuer, subject) DO UPDATE SET subject = EXCLUDED.subject
-		RETURNING id::text`, identity.Issuer, identity.Subject).Scan(&accountID)
+	accountID, err := ensureHistoryAccount(ctx, tx, identity)
 	if err != nil {
 		return GuestHistoryClaim{}, err
 	}
@@ -116,4 +113,13 @@ func ClaimGuestHistory(ctx context.Context, pool *pgxpool.Pool, identity Verifie
 		return GuestHistoryClaim{}, err
 	}
 	return claim, tx.Commit(ctx)
+}
+
+func ensureHistoryAccount(ctx context.Context, tx pgx.Tx, identity VerifiedHistoryIdentity) (string, error) {
+	var accountID string
+	err := tx.QueryRow(ctx, `
+		INSERT INTO history_accounts (issuer, subject) VALUES ($1, $2)
+		ON CONFLICT (issuer, subject) DO UPDATE SET subject = EXCLUDED.subject
+		RETURNING id::text`, identity.Issuer, identity.Subject).Scan(&accountID)
+	return accountID, err
 }

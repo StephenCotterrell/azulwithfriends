@@ -149,7 +149,7 @@ func run(ctx context.Context, args []string) error {
 	}()
 	defer func() { stopClock(); <-clockDone }()
 	server := &http.Server{
-		Handler:           httpapp.WithAccountsAndLabs(pool, dist, secureCookies, push, clockChanges, clerk, labs),
+		Handler:           httpapp.WithAccountPractice(pool, dist, secureCookies, push, clockChanges, clerk, labs, os.Getenv("AZUL_ACCOUNT_PRACTICE_ENABLED") == "true"),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

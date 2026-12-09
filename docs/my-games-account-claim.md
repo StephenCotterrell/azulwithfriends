@@ -72,6 +72,21 @@ The import covers completed matches already shown in My Games while signed out i
 
 The browser keeps the consumed history credential for same-account retry until new play needs a fresh one. Newly started games and rematches continue to use the guest flow and are eligible for automatic linking when My Games checks while signed in. Sign-out clears the account view while the room-seat cookie continues to serve its separate purpose.
 
+## Free Coach practice for accounts
+
+With practice enabled, **My Games** offers a signed-in player **Start practice game**. This opens a Classic game against Beginner with **Coach mode** on. Draft normally to see a tentative placement. **Why this move?** shows another engine-verified lesson when one is available. **Try again** discards the preview. **Keep move** commits the draft and lets Beginner play. **Undo** is available once per round under the usual bot-game rules. Switching Coach off allows normal drafts in the same practice game.
+
+**Resume practice** reopens the latest unfinished practice on its original browser. The link and all game actions require the signed-in creator and that browser’s separate practice seat cookie. When the match finishes, its scores and ordinary replay are saved directly to the creator’s My Games account and can be read from another signed-in browser. Closing an unfinished practice ends it.
+
+The game computes lessons locally on the server. Account practice has its own authorized routes and never invokes an explanation provider. Private Labs keeps its own invitation check and separate coaching capabilities.
+
+### Rollout and rollback
+
+1. Use an application revision containing the account practice routes with `AZUL_ACCOUNT_PRACTICE_ENABLED` unset or `false`. Let older application instances drain before starting practice games.
+2. Confirm that My Games sign-in already works on its configured origin. Enable `AZUL_ACCOUNT_PRACTICE_ENABLED=true` on that revision and restart the service. The practice flag requires the existing My Games Clerk configuration. This slice uses the existing database schema.
+3. Sign in, open **My Games**, and start a practice. Stage a draft, try again, then keep it. Return to **My Games** and resume. In a different account, open the same practice URL and confirm that the board stays private.
+4. To pause the beta, set the practice flag to `false` on the same revision and restart. Active practice rooms become inaccessible until the flag is enabled again. Completed results and ordinary replays stay in their owner's signed-in My Games history.
+
 ## Verify locally
 
 Use a disposable PostgreSQL database in `TEST_DATABASE_URL`, a built frontend, and Playwright Chromium.

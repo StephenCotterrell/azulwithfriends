@@ -41,6 +41,7 @@ func FindResumableGame(ctx context.Context, pool *pgxpool.Pool, sessionHash []by
 		JOIN room_seats seat ON seat.player_id = s.player_id
 		JOIN rooms r ON r.id = seat.room_id
 		WHERE s.token_hash = $1 AND s.expires_at > now()
+		  AND `+ordinaryRoom+`
 		  AND (r.variant <> 5) = $3
 		  AND r.game_revision > 0 AND r.game_state->>'finished' = 'false'
 		ORDER BY (r.slug = $2) DESC, r.created_at DESC, r.id

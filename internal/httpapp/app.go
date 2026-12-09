@@ -36,6 +36,7 @@ type app struct {
 	historyGuests creationWindow
 	clerk         *ClerkAuth
 	labs          *Labs
+	practice      *accountPractice
 }
 
 func New(db *pgxpool.Pool, dist string, secureCookies bool) http.Handler {
@@ -55,11 +56,20 @@ func WithWorkersAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push 
 }
 
 func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs) http.Handler {
+	return WithAccountPractice(db, dist, secureCookies, push, clockChanges, clerk, labs, false)
+}
+
+func WithAccountPractice(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs, enabled bool) http.Handler {
 	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk, labs: labs}
+	if enabled && clerk != nil && (secureCookies || strings.HasPrefix(clerk.origin, "http://")) {
+		_, host, _ := strings.Cut(clerk.origin, "://")
+		a.practice = &accountPractice{host: host}
+	}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"
 	}
 	mux := http.NewServeMux()
+	a.registerPractice(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
@@ -103,6 +113,8 @@ func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push
 		problem(w, http.StatusNotFound, "Unknown API endpoint.")
 	})
 	files := staticFiles(http.Dir(dist))
+	mux.Handle("GET /practice/room/{id}", files)
+	mux.Handle("GET /practice/room/{id}/{$}", files)
 	mux.Handle("GET /room/{id}", files)
 	mux.Handle("GET /room/{id}/{$}", files)
 	mux.Handle("GET /r/{id}", files)
