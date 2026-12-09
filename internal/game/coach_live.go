@@ -81,7 +81,10 @@ func CoachClassicTurn(before Table, prediction *Move) (TurnAdvice, error) {
 
 func previewDraft(position *State, move Move) DraftPreview {
 	after := position.simulateDraft(move)
-	player := after.Players[0]
+	return humanDraftPreview(move, after.Players[0])
+}
+
+func humanDraftPreview(move Move, player Player) DraftPreview {
 	return DraftPreview{
 		Move: move, Lines: slices.Clone(player.Lines),
 		Floor: append([]string{}, player.Floor...), Wall: cloneWall(player.Wall),

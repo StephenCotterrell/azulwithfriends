@@ -31,6 +31,8 @@ type Labs struct {
 	host         string
 	allowedUsers map[string]bool
 	tipBusy      atomic.Bool
+	stages       stageReceipts
+	explainer    stagedExplainer
 }
 
 type labsIdentityKey struct{}
@@ -126,6 +128,10 @@ func (l *Labs) routes(site http.Handler, a *app) http.Handler {
 	private.HandleFunc("POST /api/labs/solo-games", a.createPrivateCoachGame)
 	private.HandleFunc("GET /api/labs/matches/{match}/final-score-tip", a.finalScoreTip)
 	private.HandleFunc("POST /api/labs/rooms/{id}/coach", a.liveCoach)
+	private.HandleFunc("GET /api/labs/rooms/{id}/coach/stage", a.stagedCapability)
+	private.HandleFunc("POST /api/labs/rooms/{id}/coach/stage", a.stageDraft)
+	private.HandleFunc("POST /api/labs/rooms/{id}/coach/stage/keep", a.keepStagedDraft)
+	private.HandleFunc("POST /api/labs/rooms/{id}/coach/stage/explain", a.explainStagedDraft)
 	private.HandleFunc("POST /api/labs/rooms/{id}/bot-pick", a.botPick)
 	private.HandleFunc("GET /api/labs/rooms/{id}/history/explain", a.explainHistoryDraft)
 	protected := l.requireAccess(private)

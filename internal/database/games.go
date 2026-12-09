@@ -120,22 +120,37 @@ func StartGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash [
 	if !undoMode.Valid() {
 		return Room{}, ErrInvalidUndoMode
 	}
-	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode, nil)
+	return changeGame(ctx, pool, id, sessionHash, start, 0, game.Move{}, undoMode, nil, nil)
 }
 
 func PlayMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, move game.Move) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil)
+	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil, nil)
+}
+
+type stagedOwner struct {
+	matchID string
+	proof   string
+}
+
+// KeepStagedMove uses the ordinary draft/undo/bot/replay transaction. The
+// opening provenance and match are rechecked under the same room write lock.
+func KeepStagedMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, matchID string, revision int, move game.Move, identity VerifiedHistoryIdentity) (Room, error) {
+	if !identity.present() || matchID == "" {
+		return Room{}, pgx.ErrNoRows
+	}
+	owner := stagedOwner{matchID, privateCoachProof(matchID, identity)}
+	return changeGame(ctx, pool, id, sessionHash, draft, revision, move, UndoOff, nil, &owner)
 }
 
 func RematchGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int, historyHash []byte) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff, historyHash)
+	return changeGame(ctx, pool, id, sessionHash, rematch, revision, game.Move{}, UndoOff, historyHash, nil)
 }
 
 func UndoMove(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, revision int) (Room, error) {
-	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff, nil)
+	return changeGame(ctx, pool, id, sessionHash, undo, revision, game.Move{}, UndoOff, nil, nil)
 }
 
-func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode, historyHash []byte) (Room, error) {
+func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash []byte, action gameAction, revision int, move game.Move, undoMode UndoMode, historyHash []byte, owner *stagedOwner) (Room, error) {
 	if len(sessionHash) == 0 {
 		return Room{}, ErrNoSeat
 	}
@@ -163,6 +178,20 @@ func changeGame(ctx context.Context, pool *pgxpool.Pool, id string, sessionHash 
 	isBotGame := snapshot.isBotGame()
 	if isBotGame && snapshot.room.ClockRules != nil {
 		return Room{}, ErrClockPrivate
+	}
+	if owner != nil {
+		proof, err := openingCoachProof(ctx, tx, snapshot.room.ID, snapshot.rematchFromRevision+1)
+		if err != nil {
+			return Room{}, err
+		}
+		if proof != owner.proof || owner.matchID != snapshot.matchID() {
+			return Room{}, pgx.ErrNoRows
+		}
+		if snapshot.room.YourSeat != 1 || !isBotGame || snapshot.room.Seats[1].BotLevel != game.BotBeginner ||
+			snapshot.hasListing || snapshot.room.ClockRules != nil || snapshot.room.Variant != game.ClassicSize ||
+			snapshot.state == nil || snapshot.state.Finished || snapshot.state.Turn != 1 {
+			return Room{}, ErrCoachUnavailable
+		}
 	}
 	var history historyWrite
 	switch action {

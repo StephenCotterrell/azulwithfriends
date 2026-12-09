@@ -6,6 +6,9 @@ on:
       - web/src/RoomPage.tsx
       - web/src/GameTable.tsx
       - web/src/LiveCoach.tsx
+      - web/src/StagedDraftPanel.tsx
+      - web/src/stagedCoach.ts
+      - web/src/staged-draft.css
       - web/src/LiveCoachComparison.tsx
       - web/src/CoachBoardPreview.tsx
       - web/src/coach-board-preview.css
@@ -32,11 +35,15 @@ on:
       - web/src/HumanRematch.tsx
       - internal/httpapp/**
       - internal/game/coach_live.go
+      - internal/game/staged_coach*
+      - internal/coachexplain/**
+      - cmd/server/coach_smoke*
       - internal/game/final_score_tip*
       - internal/database/**
       - qa/render/multiplayer-sync.mjs
       - qa/render/labs.mjs
       - qa/render/live-coach.mjs
+      - qa/render/staged-coach.mjs
       - qa/render/coach-board-preview.mjs
       - qa/render/replay-coach.mjs
       - qa/render/final-score-tip.mjs

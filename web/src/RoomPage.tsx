@@ -2,7 +2,8 @@ import { useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, 
 import { APIError, botPersonalities, botUndoModes, experimentalBotLevels, inviteURL, isExperimentalVariant, postJSON, prepareHistoryBrowser, requestJSON, roomName, roomPath, runningMilliseconds, seatName, type BotLevel, type BotUndoMode, type DraftMotion, type Move, type RematchResponse, type Room } from "./api";
 import { rememberStartedBot } from "./botPreference";
 import { BotUndoPicker } from "./BotUndoPicker";
-import { CoachSession, isCoachingRoom } from "./privateCoach";
+import { CoachSession, isCoachingRoom, requestLabs } from "./privateCoach";
+import { postStage, stagePath, type StageProof } from "./stagedCoach";
 import { TurnAlerts } from "./TurnAlerts";
 import { ClockSummary } from "./ChessClock";
 import { Ceramic, TilePatterns } from "./Ceramic";
@@ -30,7 +31,7 @@ type RoomAction =
   | { name: "join"; body?: never }
   | { name: "start"; body?: { undoMode: BotUndoMode } }
   | { name: "close"; roomPath: string }
-  | { name: "moves"; body: Move & { revision: number } }
+  | { name: "moves"; body: Move & { revision: number }; staged?: StageProof }
   | { name: "rematch" | "undo"; body: { revision: number } }
   | { name: "rematch-offer"; body: { attempt: number; response: RematchResponse } }
   | { name: "listing"; body: { listed: boolean } }
@@ -41,6 +42,7 @@ function roomReflectsAction(room: Room, action: RoomAction) {
     case "join": return !canJoin(room);
     case "start": return !!room.game && (!action.body || (room.game.undoMode ?? "off") === action.body.undoMode);
     case "moves":
+      return (!action.staged || room.game?.matchId === action.staged.matchId) && (room.game?.revision ?? 0) > action.body.revision;
     case "undo":
     case "rematch": return (room.game?.revision ?? 0) > action.body.revision;
     case "rematch-offer": {
@@ -227,7 +229,8 @@ function Seats({ room, inviteLink, pending, onBot, onStart, onRefresh }: {
 }
 
 export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string; experimentalPath: boolean; openingHandoff: string | null }) {
-  const privateCoaching = !!useContext(CoachSession);
+  const getCoachToken = useContext(CoachSession);
+  const privateCoaching = !!getCoachToken;
   const path = `/api/rooms/${encodeURIComponent(id)}`;
   const embedded = window.top !== window.self;
   const resumeOnly = new URLSearchParams(location.search).get("turn-alert") === "1";
@@ -465,6 +468,8 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
 
   async function act(action: RoomAction) {
     if (writing.current) return;
+    if (action.name === "moves" && action.staged && (!getCoachToken || !room?.game || !isCoachingRoom(room) ||
+      room.game.matchId !== action.staged.matchId || room.game.revision !== action.body.revision)) return;
     const boardAction = action.name === "moves" || action.name === "undo" || action.name === "rematch";
     if ((boardAction || action.name === "rematch-offer") && (readError || uncertainWrite.current)) return;
     const renameAtStart = lastRename.current;
@@ -487,7 +492,13 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
       }
       if (action.name === "join" || action.name === "rematch" || (action.name === "rematch-offer" &&
         (action.body.response === "offer" || action.body.response === "accept"))) await prepareHistoryBrowser();
-      const updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
+      let updated: Room;
+      if (action.name === "moves" && action.staged) {
+        const { revision, ...move } = action.body;
+        updated = await requestLabs<Room>(getCoachToken, stagePath(room!.id) + "/keep", postStage({ ...action.staged, revision, move }));
+      } else {
+        updated = await postJSON<Room>(`${path}/${action.name}`, action.body ?? {});
+      }
       if (!privateCoaching) rememberStartedRoomBot(updated, action);
       // A concurrent room action may have taken its snapshot before the rename.
       const renamed = lastRename.current;
@@ -601,7 +612,7 @@ export function RoomPage({ id, experimentalPath, openingHandoff }: { id: string;
         <GameTable key={room.id} room={room} game={room.game} busy={!!pending} savingMove={pending?.name === "moves"} networkPaused={!!readError || checkingMove}
           draftHints={draftHints} keyboardShortcuts={keyboardShortcuts} tileAnimations={tileAnimations} liveRoomUpdate={liveRoomUpdate}
           draftMotion={draftMotion} openingMotion={openingMotion}
-          onRefresh={refresh} onMove={move => void act({ name: "moves", body: move })}
+          onRefresh={refresh} onMove={(move, staged) => void act({ name: "moves", body: move, staged })}
           onUndo={undoMode && undoMode !== "off" ? revision => void act({ name: "undo", body: { revision } }) : undefined}
           rematch={finishedBotGame ? {
             pending: pending?.name === "rematch",

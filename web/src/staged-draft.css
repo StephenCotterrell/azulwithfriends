@@ -1,0 +1,18 @@
+.stage-switch { display: inline-flex; flex: none; align-items: center; gap: .4rem; background: transparent; color: var(--text-muted); border: 0; min-height: 44px; padding: 0 .25rem; font: 600 .8rem/1.2 system-ui,sans-serif; }
+.stage-switch:hover { background: transparent; color: var(--text); }
+.stage-switch span { display: inline-block; padding: .22rem .45rem; border-radius: .35rem; background: var(--surface-muted); }
+.stage-switch[aria-checked="true"] span { background: var(--selected); color: var(--text-accent); }
+.player-board:has(> .board-header .stage-switch[aria-checked="true"]) { box-shadow: inset 3px 0 0 var(--border-selected); }
+.player-board[data-staged-board] { border-color: var(--border-selected); }
+.stage-board-label { display: block; font-size: .75rem; line-height: 1.3; font-weight: 650; color: var(--text-accent); }
+.player-board[data-staged-board] .ceramic[data-preview-arrival] { outline: 2px solid var(--text-heading); outline-offset: 1px; }
+.staged-draft-panel { grid-column: 1 / -1; min-width: 0; padding: .7rem 0 0; border-top: 1px solid var(--border-subtle); margin-top: .5rem; }
+.staged-draft-panel h3 { margin: 0; font: 650 1rem/1.3 system-ui, sans-serif; color: var(--text-heading); }
+.staged-draft-panel p, .stage-more [role=status] { margin: .35rem 0; font-size: .87rem; line-height: 1.45; overflow-wrap: anywhere; }
+.stage-lesson strong { display: block; }
+.stage-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.stage-actions button, .stage-more button { min-height: 44px; }
+.stage-more [role=status]:empty { display: none; }
+.stage-more h4 { margin: .35rem 0 0; font-size: .87rem; }
+.stage-ai-hint { margin-left: .55rem; font-size: .78rem; color: var(--text-muted); }
+.stage-more [aria-disabled=true] { color: var(--text-muted); cursor: default; }
