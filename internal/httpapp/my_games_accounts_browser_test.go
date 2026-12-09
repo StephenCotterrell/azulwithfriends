@@ -1,20 +1,42 @@
 package httpapp
 
 import (
+	"context"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/StephenCotterrell/azulwithfriends/internal/coachchat"
+	"github.com/StephenCotterrell/azulwithfriends/internal/database"
 	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Only the Clerk browser session and signing authority are simulated. Both
+// The first two questions demonstrate success for separate verified accounts.
+// The third simulates a definitive provider error. Playwright holds the fourth
+// successful response while its owner discards the reviewed move.
+type browserPracticeSelector struct{ calls atomic.Int32 }
+
+func (p *browserPracticeSelector) Select(_ context.Context, question string, facts []coachchat.Fact) (coachchat.Selection, error) {
+	call := p.calls.Add(1)
+	want, ok := coachchat.NormalizeQuestion("How would this affect my score?")
+	if !ok || question != want || len(facts) != 1 || facts[0].ID != "played.score" || facts[0].Text == "" {
+		return coachchat.Selection{}, errors.New("expected the normalized topic and only its public score evidence")
+	}
+	if call == 3 {
+		return coachchat.Selection{}, errors.New("fixture provider unavailable")
+	}
+	return coachchat.Selection{FactIDs: []string{facts[0].ID}}, nil
+}
+
+// The browser session, signing authority, and optional question provider are simulated. Both
 // servers use the production HTTP handlers, built React app and PostgreSQL.
 func TestMyGamesAccountsInBrowser(t *testing.T) {
 	if os.Getenv("AZUL_MY_GAMES_ACCOUNT_BROWSER_TEST") != "1" {
@@ -34,7 +56,14 @@ func TestMyGamesAccountsInBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enabled.Config.Handler = withBrowserStageDeal(t, pool, WithAccountPractice(pool, dist, false, nil, nil, clerk, nil, true), "/api/practice/solo-games", 2)
+	const paidA, paidB = "user_PracticeBrowserPaidA", "user_PracticeBrowserPaidB"
+	selector := &browserPracticeSelector{}
+	questions, err := NewPracticeQuestions(paidA+","+paidB, selector, database.PracticeQuestionLimits{Global: 12, PerAccount: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := WithPracticeQuestions(pool, dist, false, nil, nil, clerk, nil, true, questions)
+	enabled.Config.Handler = withBrowserStageDeal(t, pool, handler, "/api/practice/solo-games", 4)
 	enabled.Start()
 
 	_, unrelatedKey := clerkVerifierFixture(t, config.Issuer, config.Origin, "pk_test_")
@@ -56,6 +85,8 @@ func TestMyGamesAccountsInBrowser(t *testing.T) {
 		return session{token, claims}
 	}
 	sessions, err := json.Marshal(map[string]session{
+		"paidA":      makeSession(key, paidA, "sess_PracticeBrowserPaidA"),
+		"paidB":      makeSession(key, paidB, "sess_PracticeBrowserPaidB"),
 		"owner":      makeSession(key, "user_HistoryBrowserOwner", "sess_HistoryBrowserFirst"),
 		"elsewhere":  makeSession(key, "user_HistoryBrowserOwner", "sess_HistoryBrowserSecond"),
 		"other":      makeSession(key, "user_HistoryBrowserOther", "sess_HistoryBrowserOther"),
@@ -77,6 +108,9 @@ func TestMyGamesAccountsInBrowser(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("My Games account browser check: %v\n%s", err, output)
+	}
+	if calls := selector.calls.Load(); calls != 4 {
+		t.Fatalf("fake question provider got %d calls, want four deliberate submissions", calls)
 	}
 	t.Logf("%s", output)
 }

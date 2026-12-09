@@ -99,19 +99,26 @@ type stageInput struct {
 
 func (a *app) readStage(w http.ResponseWriter, r *http.Request) (stagedDraft, string, bool) {
 	var input stageInput
-	if !a.readJSON(w, r, &input) || !input.valid(w) {
+	if !a.readJSON(w, r, &input) {
 		return stagedDraft{}, "", false
+	}
+	draft, ok := input.boundDraft(w, a.stageAccess(r))
+	return draft, input.Receipt, ok
+}
+
+func (input stageInput) boundDraft(w http.ResponseWriter, access stageAccess) (stagedDraft, bool) {
+	if !input.valid(w) {
+		return stagedDraft{}, false
 	}
 	if input.Move.Source == nil || input.Move.Color == "" || input.Move.Row == nil {
 		problem(w, http.StatusBadRequest, "Choose a source, color and destination row.")
-		return stagedDraft{}, "", false
+		return stagedDraft{}, false
 	}
-	access := a.stageAccess(r)
 	draft := stagedDraft{
 		coachTurn: input.coachTurn, owner: access.owner, sessionHash: string(access.seat),
 		move: game.Move{Source: *input.Move.Source, Color: input.Move.Color, Row: *input.Move.Row},
 	}
-	return draft, input.Receipt, true
+	return draft, true
 }
 
 func analyzeStage(w http.ResponseWriter, table game.Table, move game.Move) (game.StagedDraftAnalysis, bool) {
@@ -146,7 +153,12 @@ func (a *app) stageDraft(w http.ResponseWriter, r *http.Request) {
 		game.StagedDraftAnalysis
 		Receipt              string `json:"receipt"`
 		ExplanationAvailable bool   `json:"explanationAvailable"`
-	}{draft.coachTurn, report, access.receipts.issue(draft), !access.practice && len(report.Lessons) >= 2 && a.labs.explanationAvailable()})
+		QuestionsAvailable   bool   `json:"questionsAvailable,omitempty"`
+	}{
+		coachTurn: draft.coachTurn, StagedDraftAnalysis: report, Receipt: access.receipts.issue(draft),
+		ExplanationAvailable: !access.practice && len(report.Lessons) >= 2 && a.labs.explanationAvailable(),
+		QuestionsAvailable:   access.practice && a.offerPracticeQuestion(ctx, draft, report),
+	})
 }
 
 func (s *stageReceipts) validStage(w http.ResponseWriter, receipt string, draft stagedDraft, reserve bool) bool {

@@ -9,7 +9,7 @@ type StageChoice = { branch: DraftBranch; preview: DraftPreview };
 type StageFact = { id: string; text: string };
 export type StageReview = StageProof & {
   revision: number; round: number; played: StageChoice & { supply: TileSupply }; alternative?: StageChoice;
-  facts: StageFact[]; lessons?: StageFact[]; explanationAvailable: boolean;
+  facts: StageFact[]; lessons?: StageFact[]; explanationAvailable: boolean; questionsAvailable?: true;
 };
 type Draft = { intent: StageIntent; keyboard: boolean; report?: StageReview; failed?: boolean };
 export const stagePath = (roomId: string, practice = false) =>

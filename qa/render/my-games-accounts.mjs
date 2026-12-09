@@ -4,6 +4,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { checkAccountPractice } from './account-practice.mjs';
+import { checkPracticeQuestions } from './practice-questions.mjs';
 import { openAllGames, openRecentGames } from './recent-games.mjs';
 
 const enabled = loopback(process.env.AZUL_MY_GAMES_ACCOUNT_TEST_ORIGIN);
@@ -205,17 +206,23 @@ async function verifyEmptyGuest(page, showAccount) {
 async function verifyHistoryFirst(page, matchId) {
   const releaseConfig = Promise.withResolvers();
   const configURL = `${enabled}${accountPath}/config`;
-  await page.route(configURL, async route => {
+  const configRequested = Promise.withResolvers();
+  const holdConfig = async route => {
+    configRequested.resolve();
     await releaseConfig.promise;
     await route.continue();
-  }, {times: 1});
+  };
+  await page.route(configURL, holdConfig, {times: 1});
   const browserHistory = page.getByRole('region', {name: 'Browser game history'});
   const row = matchList(browserHistory).first();
   const opponent = browserHistory.getByLabel('Opponent', {exact: true});
   const noMatches = browserHistory.getByText('No games match these filters.', {exact: true});
   try {
-    await openMyGames(page);
-    await row.waitFor();
+    // The lobby menu also reads account configuration. Load this history
+    // page directly so the delayed request is unambiguously its own.
+    await page.bringToFront();
+    await page.goto('/my-games');
+    await Promise.all([configRequested.promise, row.waitFor()]);
     assert.equal(await page.getByRole('button', {name: 'Sign in', exact: true}).count(), 0,
       'guest history should render while account configuration is pending');
     await opponent.selectOption({label: 'People'});
@@ -596,6 +603,8 @@ async function verifySeparateProfiles(browser, {matches, otherMatch, consumedCoo
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});
 try {
   await verifyDisabled(browser);
-  await checkAccountPractice({openProfile: options => openContext(browser, enabled, options), openMyGames, bearer});
+  const fixture = {openProfile: options => openContext(browser, enabled, options), openMyGames, bearer};
+  await checkAccountPractice(fixture);
+  await checkPracticeQuestions(fixture);
   await verifySeparateProfiles(browser, await verifyOwner(browser));
 } finally { await browser.close(); }

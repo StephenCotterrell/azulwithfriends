@@ -148,8 +148,16 @@ func run(ctx context.Context, args []string) error {
 		database.RunClockWorker(clockCtx, pool, clockChanges)
 	}()
 	defer func() { stopClock(); <-clockDone }()
+	practiceEnabled := os.Getenv("AZUL_ACCOUNT_PRACTICE_ENABLED") == "true"
+	var questions *httpapp.PracticeQuestions
+	if !smoke {
+		questions, err = configuredPracticeQuestions(practiceEnabled && clerk != nil, os.Getenv)
+		if err != nil {
+			slog.Warn("paid practice questions disabled", "reason", err)
+		}
+	}
 	server := &http.Server{
-		Handler:           httpapp.WithAccountPractice(pool, dist, secureCookies, push, clockChanges, clerk, labs, os.Getenv("AZUL_ACCOUNT_PRACTICE_ENABLED") == "true"),
+		Handler:           httpapp.WithPracticeQuestions(pool, dist, secureCookies, push, clockChanges, clerk, labs, practiceEnabled, questions),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      20 * time.Second,

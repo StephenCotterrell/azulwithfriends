@@ -1,4 +1,4 @@
-// Run against the ordinary Clerk account app with Labs and providers disabled.
+// These ordinary accounts receive free practice and are outside the paid allowlist.
 // Only the two isolated owners’ opening deals and Clerk sessions are fixtures.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -69,6 +69,7 @@ async function playOwnPractice({page, name, width, openMyGames, bearer}) {
   const draft = async () => stageDraft(page, stagePath, before.room.game, yellow, !touch, false);
   const first = await draft();
   checkYellow(first.advice);
+  assert.notEqual(first.advice.questionsAvailable, true);
   const why = panel(page).getByRole('button', {name: 'Why this move?', exact: true});
   if (touch) await why.tap();
   else await why.press('Enter');
@@ -76,6 +77,12 @@ async function playOwnPractice({page, name, width, openMyGames, bearer}) {
   await answer.getByRole('heading', {name: 'Why this matters', exact: true}).waitFor();
   assert.deepEqual(await answer.locator('p').allTextContents(), [floorText]);
   assert.equal(await panel(page).getByRole('button', {name: 'Explain with AI'}).count(), 0);
+  assert.equal(await panel(page).getByRole('button', {name: 'Ask about this move'}).count(), 0);
+  const unentitled = await page.request.post(stagePath + '/question', {headers, data: {
+    matchId: before.room.game.matchId, revision: before.room.game.revision, move: yellow,
+    receipt: first.advice.receipt, question: 'How would this affect my score?',
+  }});
+  await rejected(unentitled, [404]);
   assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move]').count(), 0);
   await capture(page, width);
   await tryAgain(page, yellow, !touch, first.scroll);
@@ -221,3 +228,5 @@ export async function checkAccountPractice({openProfile, openMyGames, bearer}) {
     console.log('Two ordinary accounts started and resumed separate free practice games through My Games. Desktop keyboard and 390px touch revealed the rule-based yellow lesson; Try again restored the board, and Keep recorded one draft plus one bot reply. Guest, wrong-account, wrong-seat, public-room and multiplayer paths were denied coaching.');
   } finally { await Promise.all(profiles.map(profile => profile.context.close())); }
 }
+
+export { panel, pathname, payload, position, start };

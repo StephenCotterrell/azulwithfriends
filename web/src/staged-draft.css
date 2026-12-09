@@ -16,3 +16,10 @@
 .stage-more h4 { margin: .35rem 0 0; font-size: .87rem; }
 .stage-ai-hint { margin-left: .55rem; font-size: .78rem; color: var(--text-muted); }
 .stage-more [aria-disabled=true] { color: var(--text-muted); cursor: default; }
+.stage-question form { display: grid; justify-items: start; gap: .35rem; max-width: 42rem; }
+.stage-question label { font-size: .87rem; font-weight: 600; }
+.stage-question textarea {
+  width: 100%; min-width: 0; padding: .5rem; font: inherit; font-size: 1rem; resize: vertical;
+  color: var(--text); background: var(--control); border: 1px solid var(--border-control); border-radius: 6px;
+}
+.stage-question form > p { margin: 0; color: var(--text-muted); font-size: .8rem; }

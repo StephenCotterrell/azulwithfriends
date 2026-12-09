@@ -78,7 +78,7 @@ With practice enabled, **My Games** offers a signed-in player **Start practice g
 
 **Resume practice** reopens the latest unfinished practice on its original browser. The link and all game actions require the signed-in creator and that browser’s separate practice seat cookie. When the match finishes, its scores and ordinary replay are saved directly to the creator’s My Games account and can be read from another signed-in browser. Closing an unfinished practice ends it.
 
-The game computes lessons locally on the server. Account practice has its own authorized routes and never invokes an explanation provider. Private Labs keeps its own invitation check and separate coaching capabilities.
+The server computes each free lesson with the game engine. A separately enabled invitation allows up to two verified accounts to ask a paid follow-up. Private Labs keeps its own invitation check. [Paid practice questions and operator checklist](practice-questions.md)
 
 ### Rollout and rollback
 

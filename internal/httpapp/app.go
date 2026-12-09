@@ -60,10 +60,14 @@ func WithAccountsAndLabs(db *pgxpool.Pool, dist string, secureCookies bool, push
 }
 
 func WithAccountPractice(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs, enabled bool) http.Handler {
+	return WithPracticeQuestions(db, dist, secureCookies, push, clockChanges, clerk, labs, enabled, nil)
+}
+
+func WithPracticeQuestions(db *pgxpool.Pool, dist string, secureCookies bool, push *turnpush.Service, clockChanges chan<- struct{}, clerk *ClerkAuth, labs *Labs, enabled bool, questions *PracticeQuestions) http.Handler {
 	a := &app{db: db, push: push, clockChanges: clockChanges, secureCookies: secureCookies, cookieName: "__Host-azul_guest", origins: http.NewCrossOriginProtection(), clerk: clerk, labs: labs}
 	if enabled && clerk != nil && (secureCookies || strings.HasPrefix(clerk.origin, "http://")) {
 		_, host, _ := strings.Cut(clerk.origin, "://")
-		a.practice = &accountPractice{host: host}
+		a.practice = &accountPractice{host: host, questions: questions}
 	}
 	if !secureCookies {
 		a.cookieName = "azul_guest_local"

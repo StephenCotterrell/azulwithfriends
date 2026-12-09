@@ -14,8 +14,9 @@ import (
 )
 
 type accountPractice struct {
-	host   string
-	stages stageReceipts
+	host      string
+	stages    stageReceipts
+	questions *PracticeQuestions
 }
 
 func (p *accountPractice) enabledFor(r *http.Request) bool {
@@ -67,7 +68,15 @@ func (a *app) registerPractice(site *http.ServeMux) {
 	mux.HandleFunc("POST /api/practice/rooms/{id}/moves", a.practiceMove)
 	mux.HandleFunc("POST /api/practice/rooms/{id}/undo", a.practiceUndo)
 	mux.HandleFunc("POST /api/practice/rooms/{id}/close", a.practiceClose)
-	protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	protected := a.authorizedPractice(mux, 10*time.Second)
+	site.Handle("GET /api/practice/", protected)
+	site.Handle("POST /api/practice/", protected)
+	site.Handle("POST /api/practice/rooms/{id}/coach/stage/question",
+		a.authorizedPractice(http.HandlerFunc(a.askPracticeQuestion), 15*time.Second))
+}
+
+func (a *app) authorizedPractice(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		privatePage(w)
 		w.Header().Set("Cache-Control", "no-store")
 		if !a.practice.enabledFor(r) {
@@ -78,12 +87,10 @@ func (a *app) registerPractice(site *http.ServeMux) {
 		if !ok {
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		mux.ServeHTTP(w, r.WithContext(context.WithValue(ctx, practiceIdentityKey{}, identity)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, practiceIdentityKey{}, identity)))
 	})
-	site.Handle("GET /api/practice/", protected)
-	site.Handle("POST /api/practice/", protected)
 }
 
 // Prepare the credential before the first game so the same seat can retry the
