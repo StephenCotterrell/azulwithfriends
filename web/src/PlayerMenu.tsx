@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Ceramic } from "./Ceramic";
 import { GuestPanel } from "./GuestPanel";
+import { HomeScreenApp } from "./HomeScreenApp";
 import { ThemeToggle } from "./ThemeToggle";
 
-export function PlayerMenu(props: ComponentProps<typeof GuestPanel>) {
+export function PlayerMenu({ appDisabled, ...props }: ComponentProps<typeof GuestPanel> & { appDisabled: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -35,6 +36,7 @@ export function PlayerMenu(props: ComponentProps<typeof GuestPanel>) {
     <section id="player-settings" aria-label="Player settings" hidden={!open}>
       {open && <GuestPanel {...props} />}
       <ThemeToggle appearance />
+      {open && <HomeScreenApp disabled={appDisabled} />}
     </section>
   </div>;
 }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { verifyTutorialHandoff } from './tutorial-handoff.mjs';
 import { prepareTutorial, prepareBeginnerExchange } from './tutorial.mjs';
 import { fixtureID, fixtureSlug, installMockApi } from './mock-api.mjs';
+import { homeScreenApp, openHomeScreenApp } from './home-screen-app.mjs';
 import { openAllGames, openRecentGames, recentGamesDialog, recentGamesTrigger } from './recent-games.mjs';
 
 export const screens = [];
@@ -260,7 +261,49 @@ onHome('classic-bot-preference', 'Classic bot choice, failed start, and confirme
 });
 onHome('player-menu', 'Open player menu', 5, {}, async p => {
   await button(p, 'Player menu').click(); await visible(p, '.appearance-toggle');
+  await homeScreenApp(p).getByText('Home Screen app', {exact:true}).waitFor();
 });
+onHome('home-screen-install', 'iPhone installation directions in Player menu', 5, {}, async p => {
+  const trigger = button(p, 'Player menu');
+  const settings = p.getByRole('region', {name:'Player settings', exact:true});
+  const app = homeScreenApp(p);
+  const directions = app.getByText(/On iPhone,.*Safari.*Add to Home Screen.*Open as Web App/);
+  assert.equal(await p.getByText('Home Screen app', {exact:true}).isVisible(), false);
+  await trigger.press('Enter');
+  for (const control of [button(settings, 'Display name'), settings.getByRole('button', {name:/^Appearance:/}), app.locator('summary')]) {
+    await p.keyboard.press('Tab');
+    await control.and(p.locator(':focus')).waitFor();
+  }
+  await p.keyboard.press('Enter');
+  await directions.waitFor();
+  assert.equal(await app.getByLabel('Invite link', {exact:true}).count(), 0);
+  await p.keyboard.press('Escape');
+  await settings.waitFor({state:'hidden'});
+  await trigger.and(p.locator(':focus')).waitFor();
+  await openHomeScreenApp(p);
+  await directions.waitFor();
+});
+onHome('home-screen-invite', 'Installed guest previews a friend’s invitation', 5, {yourSeat:0}, async p => {
+  const roomReads = [];
+  const writes = [];
+  p.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET') writes.push(path);
+    if (path.startsWith('/api/rooms/')) roomReads.push(path);
+  });
+  const app = await openHomeScreenApp(p);
+  const invite = app.getByLabel('Invite link', {exact:true});
+  await invite.fill('https://example.invalid/room/not-this-site');
+  await invite.press('Enter');
+  await app.getByRole('alert').filter({hasText:'Paste a room invitation from this site.'}).waitFor();
+  assert.deepEqual(roomReads, [], 'Another site’s invitation must not send a room request');
+  await invite.fill(new URL(roomPath(5), p.url()).href);
+  await invite.press('Enter');
+  const join = button(app, 'Join open seat');
+  await join.scrollIntoViewIfNeeded();
+  assert.deepEqual(roomReads, [`/api/rooms/${fixtureSlug(5)}`]);
+  assert.deepEqual(writes, [], 'Checking an invitation must not claim a seat or create a guest');
+}, {standalone:true});
 onHome('display-name', 'Edit guest display name', 5, {}, async p => {
   await button(p,'Player menu').click(); await button(p,'Display name').click(); await visible(p,'#guest-name:enabled');
 });
@@ -272,6 +315,7 @@ onHome('experimental', 'Experimental board-size selection', 4, {}, async p => {
   await visible(p, '.board-size-picker');
   if (await difficultyPicker(p).count()) throw Error('4 × 4 should offer Beginner only');
   assert.equal(await p.getByRole('link', {name:'My Games', exact:true}).getAttribute('href'), '/my-games');
+  await visible(p, '.entry-community .home-screen-app > summary');
 });
 onHome('experimental-resume', 'Experimental resumable 7 × 7 game', 7, {resume:true}, async p => {
   await chooseSize(p,7); await visible(p, '.entry-resume');
@@ -546,6 +590,9 @@ inRoom('rematch-declined','Decline a 7 × 7 rematch','Results',7,offerFromGuest,
 
 export async function prepareScreen(page, screen, baseURL, fixtureData) {
   const guard = await installMockApi(page, baseURL, screen, fixtureData);
+  if (screen.standalone) {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', {value:true}));
+  }
   if (screen.unavailableClipboard) {
     await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {configurable:true, value:undefined}));
   }

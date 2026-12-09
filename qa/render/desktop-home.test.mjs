@@ -20,21 +20,22 @@ test('Classic home leads with a bot on narrow and wide screens', async () => {
           await page.goto(server.baseURL);
           const card = page.locator('.bot-play-card');
           await card.waitFor();
-          const [solo, invite, learn, experimental, lobby, install] = await Promise.all([
+          const [solo, invite, learn, experimental, lobby] = await Promise.all([
             card,
             page.getByRole('button', {name:/^Invite a friend/}),
             page.getByRole('link', {name:'Learn to play', exact:true}),
             page.getByRole('link', {name:'Experimental boards', exact:true}),
             page.locator('.public-lobby > summary'),
-            page.locator('.home-screen-app'),
           ].map(locator => locator.boundingBox()));
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `No horizontal overflow at ${width}`);
-          assert.ok(solo.y < invite.y && invite.y < learn.y && lobby.y < install.y);
+          assert.ok(solo.y < invite.y && invite.y < learn.y);
+          assert.equal(await page.locator('.entry-community .home-screen-app').count(), 0, 'Classic install belongs in Player menu');
+          assert.equal(await page.getByText('Home Screen app', {exact: true}).isVisible(), false, 'Install action starts inside the closed menu');
           assert.equal(await page.locator('.entry-resume').count(), 0, 'Classic resume belongs in My Games');
           assert.equal(await page.locator('.lobby').isVisible(), false, 'Public room list starts collapsed');
           if (width >= 1024) {
             assert.ok(lobby.x > experimental.x && Math.abs(lobby.y - learn.y) < 8);
-            assert.ok(install.y + install.height <= height, `Setup link fits at ${width}×${height}`);
+            assert.ok(lobby.y + lobby.height <= height, `Public lobby fits at ${width}×${height}`);
             assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `No page scroll at ${width}×${height}`);
           } else if (width <= 390) {
             assert.ok(learn.y < lobby.y && experimental.y < lobby.y, 'Quiet links precede public play on phones');
@@ -53,6 +54,7 @@ test('Classic home leads with a bot on narrow and wide screens', async () => {
         assert.ok(await page.locator('.lobby-list').evaluate(node => node.scrollTop > 0), 'Keyboard focus reaches the last room');
         await page.goto(server.baseURL + '/experimental');
         assert.equal(await page.locator('main').evaluate(node => getComputedStyle(node).display), 'block');
+        assert.ok(await page.locator('.entry-community .home-screen-app > summary').isVisible(), 'Experimental still shows its install action');
       } finally {
         await browser.close();
       }

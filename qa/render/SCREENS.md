@@ -1,6 +1,6 @@
 # Screens in the render matrix
 
-The lobby includes the open player menu and its display-name editor. The runner crosses every selected screen with every selected device, including portrait and landscape profiles where listed. Run `./qa/render/check.sh --list` for the exact cell IDs. The representative dark-theme screen is `match-dark`; all other screens use light mode. The browser starts each cell with fresh guest storage.
+The lobby includes the open player menu, its display-name editor, and its Home Screen app disclosure. The runner crosses every selected screen with every selected device, including portrait and landscape profiles where listed. Run `./qa/render/check.sh --list` for the exact cell IDs. The representative dark-theme screen is `match-dark`; all other screens use light mode. The browser starts each cell with fresh guest storage.
 
 ## Routes into a game
 
