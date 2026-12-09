@@ -120,11 +120,24 @@ async function startBeginner(page, undo = false) {
   await opponent.waitFor();
   if (undo) {
     await opponent.click();
-    await page.getByLabel('Undo', { exact: true }).selectOption('unlimited');
-    await page.getByRole('button', { name: 'Close computer difficulty', exact: true }).click();
+    const picker = page.getByRole('dialog', { name: 'Choose a bot', exact: true });
+    await picker.getByRole('button', { name: 'Undo off', exact: true }).click();
+    await picker.getByRole('group', { name: 'Undo options', exact: true })
+      .getByRole('button', { name: 'Unlimited undo', exact: true }).click();
+    await picker.getByRole('button', { name: 'Close computer difficulty', exact: true }).click();
   }
+  const started = undo ? page.waitForResponse(onResponse('solo-games')) : undefined;
   await page.getByRole('button', { name: 'Start game', exact: true }).click();
   await page.locator(table).waitFor();
+  if (started) {
+    const response = await started;
+    assert.ok(response.ok());
+    assert.equal(response.request().postDataJSON().undoMode, 'unlimited');
+    const room = new URL(page.url()).pathname.split('/').at(-1);
+    const snapshot = await page.request.get(new URL(`/api/rooms/${room}`, origin).href);
+    assert.ok(snapshot.ok());
+    assert.equal((await snapshot.json()).game.undoMode, 'unlimited');
+  }
   await watch(page);
 }
 

@@ -202,15 +202,54 @@ onHome('bot-picker', 'Classic computer opponents', 5, {}, async p => {
   const current = button(picker, 'Beginner');
   assert.equal(await current.getAttribute('aria-pressed'), 'true');
   assert.equal(await current.evaluate(node => getComputedStyle(node).borderTopLeftRadius), '0px');
-  const undo = picker.getByRole('combobox', {name:'Undo', exact:true});
-  assert.equal(await undo.inputValue(), 'off');
-  assert.deepEqual(await undo.locator('option').allTextContents(), ['Undo off', 'Undo once per round', 'Unlimited undo']);
+  assert.equal(await button(picker, 'Undo off').getAttribute('aria-expanded'), 'false');
   await p.keyboard.press('Tab');
   await button(picker, 'Close computer difficulty').and(p.locator(':focus')).waitFor();
   await p.keyboard.press('Escape');
   await picker.waitFor({state:'hidden'});
   await botChip(p, 'Beginner').and(p.locator(':focus')).waitFor();
   await botChip(p, 'Beginner').click();
+});
+onHome('bot-undo-open', 'Classic Undo choices with one undo per round selected', 5, {}, async p => {
+  const opponent = botChip(p, 'Beginner');
+  const picker = botPicker(p);
+  const chip = name => button(picker, name).and(picker.locator('button[aria-expanded]'));
+  const options = picker.getByRole('group', {name:'Undo options', exact:true});
+  const choice = name => button(options, name);
+  const off = chip('Undo off');
+  const once = 'Undo once per round';
+  const scope = picker.getByText('Current round only', {exact:true});
+
+  await opponent.press('Enter');
+  await off.press('Enter');
+  await off.and(p.locator(':focus')).waitFor();
+  assert.equal(await off.getAttribute('aria-expanded'), 'true');
+  await scope.waitFor();
+  assert.equal(await choice('Undo off').getAttribute('aria-pressed'), 'true');
+  await choice('Unlimited undo').waitFor();
+  await p.keyboard.press('Tab');
+  await choice('Undo off').and(p.locator(':focus')).waitFor();
+  await p.keyboard.press('Escape');
+  await off.and(p.locator(':focus')).waitFor();
+  assert.equal(await off.getAttribute('aria-expanded'), 'false');
+  await picker.waitFor();
+  await options.waitFor({state:'hidden'});
+  await scope.waitFor({state:'hidden'});
+  await p.keyboard.press('Escape');
+  await picker.waitFor({state:'hidden'});
+  await opponent.and(p.locator('button[aria-expanded="false"]:focus')).waitFor();
+
+  await opponent.press('Enter');
+  await off.press('Enter');
+  await choice(once).press('Enter');
+  const selected = chip(once);
+  await selected.and(p.locator(':focus')).waitFor();
+  assert.equal(await selected.getAttribute('aria-expanded'), 'false');
+  await scope.waitFor();
+  await selected.press('Enter');
+  assert.equal(await choice(once).getAttribute('aria-pressed'), 'true');
+  assert.equal(await choice('Undo off').getAttribute('aria-pressed'), 'false');
+  await choice('Unlimited undo').scrollIntoViewIfNeeded();
 });
 onHome('bot-picker-master', 'Last of seven computer opponents', 5, {}, async p => {
   await botChip(p, 'Beginner').click();
@@ -314,6 +353,7 @@ onHome('display-name-error', 'Display name validation', 5, {}, async p => {
 onHome('experimental', 'Experimental board-size selection', 4, {}, async p => {
   await visible(p, '.board-size-picker');
   if (await difficultyPicker(p).count()) throw Error('4 × 4 should offer Beginner only');
+  assert.equal(await p.getByRole('combobox', {name:'Undo', exact:true}).inputValue(), 'off');
   assert.equal(await p.getByRole('link', {name:'My Games', exact:true}).getAttribute('href'), '/my-games');
   await visible(p, '.entry-community .home-screen-app > summary');
 });
@@ -499,6 +539,7 @@ inRoom('room-bot-settings','Select difficulty before seating a Classic computer'
   await open.getByRole('button',{name:'Add computer',exact:true}).click();
   if ((await selected).request().postDataJSON().level !== 'tactical') throw Error('The room did not seat the selected computer');
   await button(p,'Remove computer').waitFor();
+  assert.equal(await p.getByRole('combobox', {name:'Undo', exact:true}).inputValue(), 'off');
 });
 inRoom('room-start','Host starts a two-player 6 × 6 game','Room',6,{seats:'full'},async (p,d)=>{
   await button(p,'Start 6 × 6 game').click(); await showBoard(p,d.rooms.opening.game);
