@@ -131,6 +131,11 @@
 .match-layout .supply-hint { background: var(--cue-ink); color: var(--cue-on-ink); border-color: var(--cue-ink); }
 
 @media (360px <= width <= 640px) and (min-height: 700px) and (orientation: portrait) {
+  .game-table:not([data-variant]) .match-layout:not(.human-match, :has(> .match-main > .supply .plate[data-factory-key])) {
+    row-gap: 3px;
+    & > .match-main > .boards { margin-block-start: 3px; }
+  }
+
   /* Keep the strip's margins and grid gap, and match the hidden animation supply to the live one. */
   .game-table:not([data-variant]) .match-layout:not(.human-match)
     .match-main:has(> .supply:not([data-draft-stage]) > .supply-title)
