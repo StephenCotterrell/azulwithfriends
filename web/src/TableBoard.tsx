@@ -1,4 +1,5 @@
-import type { Board, Color, HistoricalTable, Move, RoundScore } from "./api";
+import type { ReactNode } from "react";
+import type { Board, Color, DraftBranch, HistoricalTable, Move, RoundScore } from "./api";
 import { Ceramic } from "./Ceramic";
 import { TableIcon } from "./TableActions";
 
@@ -106,11 +107,12 @@ export function FloorPenalties({ floor, previewMarker = false, added }: {
   </ol>;
 }
 
-export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorOnlyFocus, guideId, scoredRows }: {
+export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorOnlyFocus, guideId, scoredRows, modeSwitch, tentative, children }: {
   player: Board; palette: readonly Color[]; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: TileGroup | null; legalMoves: Move[];
   previewMarker: boolean; busy: boolean;
   onPlace: (row: number, clickCount: number) => void; instruction?: string; saving: boolean; previous?: RoundScore; round?: number; compact?: boolean; alignedFloor?: boolean;
   floorOnlyFocus?: boolean; guideId?: string; scoredRows?: number[];
+  modeSwitch?: ReactNode; tentative?: DraftBranch; children?: ReactNode;
 }) {
   const allowed = (row: number) => own && !!selected && legalMoves.some(move =>
     move.source === selected.source && move.color === selected.color && move.row === row);
@@ -118,13 +120,16 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
   const savingSelection = !!selected && saving;
   const floorHeading = <h3 className="board-heading" data-floor-only={floorOnlyFocus || undefined}
     tabIndex={floorOnlyFocus ? -1 : undefined} aria-describedby={floorOnlyFocus ? "draft-selection" : undefined}>Floor</h3>;
-  const floor = <FloorPenalties floor={player.floor} previewMarker={previewMarker} />;
-  return <section className={`player-board${own ? " own" : ""}${compact ? " compact" : ""}`} data-draft-seat={seat}
+  const floor = <FloorPenalties floor={player.floor} previewMarker={previewMarker}
+    added={tentative && tentative.toFloor + Number(tentative.markerToFloor)} />;
+  return <section className={`player-board${own ? " own" : ""}${compact ? " compact" : ""}`} data-draft-seat={seat} data-staged-board={tentative ? true : undefined}
     aria-label={`${name}, seat ${seat}${compact ? ", opponent board" : ""}`}>
     <header className="board-header">
       <div className="board-player">{compact && <span className="opponent-label">Opponent</span>}
         <h2 title={name}>{name} {own && !guideId && <small>You</small>}</h2>
+        {tentative && <span className="stage-board-label">Tentative · before scoring</span>}
       </div>
+      {modeSwitch}
       <p className="points"><strong>{player.score}</strong><span className="sr-only"> points</span>{showAnticipatedScore && <>{" "}
         <strong className="score-preview" title="Includes bonuses for completed wall rows, columns and colors" aria-hidden="true">({anticipatedScore})</strong>
         <span className="sr-only">, {anticipatedScore} points with bonuses for completed wall rows, columns and colors</span>
@@ -151,7 +156,8 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
         const projected = enabled ? Math.min(capacity, selected!.count) : 0;
         const blocked = !selected || enabled || guideId ? "" : line.count >= row ? "line full" :
           line.count && line.color !== selected.color ? `line already holds ${line.color}` : `${selected.color} already on this wall row`;
-        const description = `Pattern line ${row}, ${line.count} of ${row}${line.color ? " " + line.color : ""}`;
+        const added = tentative?.move.row === row ? tentative.placed : 0;
+        const description = `Pattern line ${row}, ${line.count} of ${row}${line.color ? " " + line.color : ""}${added ? `, ${added} newly placed` : ""}`;
         return <div key={row} className="board-row">
           {own ? <button type="button" className="pattern-row" data-row={row} data-draft-pattern={row} data-legal={enabled ? "yes" : undefined}
             data-tutorial-target={guideId && enabled ? true : undefined} disabled={!enabled || busy}
@@ -161,7 +167,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
               <span className="line-number">{row}</span>
               {overflow > 0 && <span className="overflow-note" title={floorLabel}>{overflow} to floor</span>}
             </span>
-            <span className="pattern-tiles"><PatternTiles row={row} line={line} projected={projected} pick={selected?.color} /></span>
+            <span className="pattern-tiles"><PatternTiles row={row} line={line} projected={projected} pick={selected?.color} added={added} /></span>
           </button> : <ReadOnlyPatternRow row={row} line={line} compact={compact} />}
           <BoardWallRow row={row} wall={player.wall[index]} line={line} palette={palette} scored={scoredRows?.includes(row)} />
         </div>;
@@ -174,6 +180,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
       </>}
     </div>
     {!alignedFloor && <><div className="floor-caption">{floorHeading}</div>{floor}</>}
+    {children}
     {previous && !compact && <p className="round-score">Round {round} <span>+{previous.wall} wall</span><span>−{previous.penalty} floor</span></p>}
   </section>;
 }

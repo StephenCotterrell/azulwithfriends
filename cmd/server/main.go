@@ -39,8 +39,9 @@ func privateCoachEnabled(publishableKey string) bool {
 
 func run(ctx context.Context, args []string) error {
 	migrate := len(args) == 1 && args[0] == "migrate"
-	if len(args) > 0 && !migrate {
-		return errors.New("usage: server [migrate]")
+	smoke := len(args) == 1 && args[0] == "coach-smoke"
+	if len(args) > 0 && !migrate && !smoke {
+		return errors.New("usage: server [migrate|coach-smoke]")
 	}
 	dbEnv := "DATABASE_URL"
 	if migrate {
@@ -49,6 +50,9 @@ func run(ctx context.Context, args []string) error {
 	url := os.Getenv(dbEnv)
 	if url == "" {
 		return fmt.Errorf("%s is required", dbEnv)
+	}
+	if smoke && (!localSmokeDatabase(url) || os.Getenv("PGSERVICE") != "" || os.Getenv("PGSERVICEFILE") != "") {
+		return errors.New("coach-smoke requires an explicit local disposable PostgreSQL endpoint without service configuration")
 	}
 	pool, err := database.Open(ctx, url)
 	if err != nil {
@@ -106,8 +110,15 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		slog.Warn("private Labs disabled", "reason", err)
 	}
+	bindHost := ""
+	if smoke {
+		if labs == nil || !strings.HasPrefix(publishableKey, "pk_test_") || !validSmokeOrigin(os.Getenv("AZUL_LABS_ORIGIN"), port) {
+			return errors.New("coach-smoke requires development Labs on this server's exact HTTP loopback origin")
+		}
+		bindHost = "127.0.0.1"
+	}
 	var push *turnpush.Service
-	if os.Getenv("WEB_PUSH_ENABLED") == "true" {
+	if !smoke && os.Getenv("WEB_PUSH_ENABLED") == "true" {
 		push, err = turnpush.New(pool, os.Getenv("WEB_PUSH_VAPID_PRIVATE_KEY"), os.Getenv("WEB_PUSH_CONTACT"))
 		if err != nil {
 			slog.Warn("turn alerts disabled", "reason", err)
@@ -118,9 +129,15 @@ func run(ctx context.Context, args []string) error {
 			defer func() { stopWorker(); <-workerDone }()
 		}
 	}
-	listener, err := net.Listen("tcp", net.JoinHostPort("", port))
+	listener, err := net.Listen("tcp", net.JoinHostPort(bindHost, port))
 	if err != nil {
 		return err
+	}
+	defer listener.Close()
+	if smoke {
+		if err := armCoachSmoke(ctx, labs); err != nil {
+			return err
+		}
 	}
 	clockChanges := make(chan struct{}, 1)
 	// Keep processing committed clock changes until in-flight handlers drain.

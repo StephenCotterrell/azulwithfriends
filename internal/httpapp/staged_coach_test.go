@@ -1,0 +1,303 @@
+package httpapp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/StephenCotterrell/azulwithfriends/internal/coachexplain"
+	"github.com/StephenCotterrell/azulwithfriends/internal/database"
+	"github.com/StephenCotterrell/azulwithfriends/internal/database/dbtest"
+	"github.com/StephenCotterrell/azulwithfriends/internal/game"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+type stagedSelectorFixture struct {
+	facts       []game.StagedCoachFact
+	selectFacts func() ([]string, error)
+	calls       int
+	spent       bool
+}
+
+func (s *stagedSelectorFixture) Explain(_ context.Context, facts []game.StagedCoachFact) ([]string, error) {
+	s.calls++
+	s.facts = facts
+	return s.selectFacts()
+}
+func (s *stagedSelectorFixture) Available() bool { return !s.spent }
+
+func TestStagedCoachVerifiedReviewKeepAndExplanation(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	key := newLabsTestKey(t)
+	cfg := labsTestConfig(t, key)
+	labs, err := NewLabs(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock := &stagedSelectorFixture{selectFacts: func() ([]string, error) { return []string{"played.score"}, nil }}
+	if err := labs.EnableStagedExplanations(mock); err != nil {
+		t.Fatal(err)
+	}
+	site := WithWorkersAndLabs(pool, t.TempDir(), true, nil, nil, labs)
+	owner := withCoachBearer(site, signLabsTestToken(t, key, nil))
+	otherCfg := cfg
+	otherCfg.AllowedUserIDs = "user_SecondInvited"
+	otherLabs, err := NewLabs(otherCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := otherLabs.EnableStagedExplanations(mock); err != nil {
+		t.Fatal(err)
+	}
+	other := withCoachBearer(WithWorkersAndLabs(pool, t.TempDir(), true, nil, nil, otherLabs), signLabsTestToken(t, key, jwt.MapClaims{"sub": "user_SecondInvited"}))
+	created := sendRequest(owner, "POST", "/api/labs/solo-games", `{"id":"5b5c5792-7b0c-47e2-986f-d318392def11"}`, nil)
+	room := readGameRoom(t, created)
+	seat := created.Result().Cookies()[0]
+	path := "/api/labs/rooms/" + room.Slug + "/coach/stage"
+	publicPath := "/api/rooms/" + room.Slug
+	var turn = coachTurn{room.Game.MatchID, room.Game.Revision}
+	before := storedRoomAndHistory(t, pool, room.ID)
+	body := func(m game.Move, receipt string) string {
+		b, e := json.Marshal(struct {
+			coachTurn
+			Move    game.Move `json:"move"`
+			Receipt string    `json:"receipt,omitempty"`
+		}{turn, m, receipt})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return string(b)
+	}
+	check := func(handler http.Handler, method, endpoint, payload string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		got := sendRequest(handler, method, endpoint, payload, cookie)
+		if got.Code != status || got.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, endpoint, got.Code, status, got.Body)
+		}
+		return got
+	}
+	capability := func() string { return fmt.Sprintf("%s?matchId=%s&revision=%d", path, turn.MatchID, turn.Revision) }
+	type review struct {
+		coachTurn
+		game.StagedDraftAnalysis
+		Receipt              string
+		ExplanationAvailable bool
+	}
+	stage := func(m game.Move) review {
+		t.Helper()
+		got := check(owner, "POST", path, body(m, ""), seat, 200)
+		var result review
+		if err := json.Unmarshal(got.Body.Bytes(), &result); err != nil || result.Receipt == "" || result.coachTurn != turn || result.Played.Branch.Move != m {
+			t.Fatal("stage did not echo the exact public move and turn")
+		}
+		for _, private := range []string{"privateCoachOwnerV1", labsTestUser, `"bag"`, `"discard"`, `"seed"`} {
+			if strings.Contains(got.Body.String(), private) {
+				t.Fatal("stage leaked private fields")
+			}
+		}
+		return result
+	}
+	m := room.Game.LegalMoves[0]
+	alternative := room.Game.LegalMoves[1]
+	check(owner, "GET", capability(), "", seat, 200)
+	for _, endpoint := range []string{path, path + "/explain", path + "/keep"} {
+		check(site, "POST", endpoint, body(m, "bad"), seat, 401)
+		check(owner, "POST", endpoint, body(m, "bad"), nil, 403)
+		check(other, "POST", endpoint, body(m, "bad"), seat, 404)
+	}
+	check(owner, "POST", path, body(game.Move{Color: "unavailable"}, ""), seat, 409)
+	check(owner, "POST", path, fmt.Sprintf(`{"matchId":%q,"revision":%d,"move":{"color":"blue","row":0}}`, turn.MatchID, turn.Revision), seat, 400)
+	check(owner, "POST", path+"/explain", body(m, ""), seat, 409)
+	first := stage(m)
+	second := stage(alternative)
+	check(owner, "POST", path+"/keep", body(m, first.Receipt), seat, 409)
+	check(owner, "POST", path+"/explain", body(m, second.Receipt), seat, 409)
+	if mock.calls != 0 || !first.ExplanationAvailable || !second.ExplanationAvailable {
+		t.Fatal("implicit provider dispatch or missing grant")
+	}
+	out := check(owner, "POST", path+"/explain", body(alternative, second.Receipt), seat, 200)
+	var answer struct {
+		coachTurn
+		Move       game.Move
+		Statements []string
+	}
+	if json.Unmarshal(out.Body.Bytes(), &answer) != nil || answer.coachTurn != turn || answer.Move != alternative ||
+		!slices.Equal(mock.facts, second.Facts) || !slices.Equal(answer.Statements, selectedStageFacts(second.Facts, []string{"played.score"})) {
+		t.Fatal("explanation did not render canonical facts for the exact move")
+	}
+	check(owner, "POST", path+"/explain", body(alternative, second.Receipt), seat, 409)
+	if mock.calls != 1 || before != storedRoomAndHistory(t, pool, room.ID) {
+		t.Fatal("analysis or explanation changed the game or dispatched twice")
+	}
+
+	// Race identical Keeps after Ask. Only one draft and its normal bot reply
+	// are recorded; recovery reads the committed room even if the reply was lost.
+	keepBody := body(alternative, second.Receipt)
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- sendRequest(owner, "POST", path+"/keep", keepBody, seat) }()
+	}
+	var codes []int
+	for range 2 {
+		codes = append(codes, (<-results).Code)
+	}
+	slices.Sort(codes)
+	if !slices.Equal(codes, []int{200, 409}) {
+		t.Fatalf("duplicate Keep: %v", codes)
+	}
+	kept := readGameRoom(t, sendRequest(site, "GET", publicPath, "", seat))
+	if kept.Game.Revision != turn.Revision+2 || !kept.Game.CanUndo {
+		t.Fatal("Keep did not create exactly one normal turn and Undo checkpoint")
+	}
+	history := getHistory(t, site, publicPath, seat, kept.Game)
+	var humanDrafts int
+	for _, event := range history.Events {
+		if event.Kind == "draft" && event.Table.LastMove.Seat == 1 {
+			humanDrafts++
+			if event.Table.LastMove.Move != alternative {
+				t.Fatal("wrong move committed")
+			}
+		}
+	}
+	if humanDrafts != 1 {
+		t.Fatal("Keep duplicated the human draft")
+	}
+	check(owner, "POST", path+"/explain", keepBody, seat, 409)
+	undo := readGameRoom(t, sendRequest(site, "POST", publicPath+"/undo", fmt.Sprintf(`{"revision":%d}`, kept.Game.Revision), seat))
+	check(owner, "POST", path+"/keep", keepBody, seat, 409)
+	turn.Revision = undo.Game.Revision
+	third := stage(m)
+	check(owner, "POST", path+"/explain", body(m, second.Receipt), seat, 409)
+
+	// A genuine authorized move while the fake provider is in flight makes
+	// the finished response stale, including after Undo restored similar tiles.
+	mock.selectFacts = func() ([]string, error) {
+		readGameRoom(t, sendRequest(site, "POST", publicPath+"/moves", moveBody(t, turn.Revision, m), seat))
+		return []string{"played.score"}, nil
+	}
+	stale := check(owner, "POST", path+"/explain", body(m, third.Receipt), seat, 409)
+	if strings.Contains(stale.Body.String(), "statements") || mock.calls != 2 {
+		t.Fatal("stale provider result exposed")
+	}
+	next := readGameRoom(t, sendRequest(site, "GET", publicPath, "", seat))
+	turn.Revision = next.Game.Revision
+	mock.spent = true
+	fourth := stage(next.Game.LegalMoves[0])
+	if fourth.ExplanationAvailable {
+		t.Fatal("stage advertised an exhausted grant")
+	}
+	mock.selectFacts = func() ([]string, error) { return nil, coachexplain.ErrSpent }
+	check(owner, "POST", path+"/explain", body(next.Game.LegalMoves[0], fourth.Receipt), seat, 429)
+	mock.spent = false
+	fifth := stage(next.Game.LegalMoves[0])
+	mock.selectFacts = func() ([]string, error) { return []string{"untrusted text"}, errors.New("secret upstream response") }
+	failed := check(owner, "POST", path+"/explain", body(next.Game.LegalMoves[0], fifth.Receipt), seat, 503)
+	if strings.Contains(failed.Body.String(), "untrusted") || strings.Contains(failed.Body.String(), "secret") {
+		t.Fatal("provider error reflected")
+	}
+	final := finishBotGame(t, site, publicPath, seat, next.Game)
+	check(owner, "GET", fmt.Sprintf("%s?matchId=%s&revision=%d", path, final.MatchID, final.Revision), "", seat, 409)
+	rematch := readGameRoom(t, sendRequest(site, "POST", publicPath+"/rematch", fmt.Sprintf(`{"revision":%d}`, final.Revision), seat))
+	turn = coachTurn{rematch.Game.MatchID, rematch.Game.Revision}
+	check(owner, "GET", capability(), "", seat, 404)
+	for _, suffix := range []string{"", "/keep", "/explain"} {
+		check(owner, "POST", path+suffix, body(rematch.Game.LegalMoves[0], fifth.Receipt), seat, 404)
+	}
+	check(owner, "POST", strings.TrimSuffix(path, "/stage"), liveCoachBody(t, rematch.Game, nil), seat, 200)
+}
+
+func TestStageReceiptExpiryBoundAndCanonicalReferences(t *testing.T) {
+	var store stageReceipts
+	draft := stagedDraft{coachTurn: coachTurn{"private", 1}, owner: database.VerifiedHistoryIdentity{Issuer: "issuer", Subject: "subject"}, sessionHash: "seat"}
+	token := store.issue(draft)
+	entry := store.entries[token]
+	entry.expires = time.Now().Add(-time.Second)
+	store.entries[token] = entry
+	if store.accepts(token, draft, true) {
+		t.Fatal("expired receipt accepted")
+	}
+	for i := range maxStages + 2 {
+		draft.MatchID = fmt.Sprint(i)
+		store.issue(draft)
+	}
+	if len(store.entries) != maxStages {
+		t.Fatal("unbounded stage receipts")
+	}
+	facts := []game.StagedCoachFact{{ID: "played.score", Text: "Canonical sentence."}}
+	for _, ids := range [][]string{nil, {"missing"}, {"played.score", "played.score"}, {"a", "b", "c", "d"}} {
+		if selectedStageFacts(facts, ids) != nil {
+			t.Fatal("invalid provider reference accepted")
+		}
+	}
+}
+
+func TestStagedCoachRequiresEnrolledGameAndExplicitProvider(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	key := newLabsTestKey(t)
+	cfg := labsTestConfig(t, key)
+	labs, err := NewLabs(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := WithWorkersAndLabs(pool, t.TempDir(), true, nil, nil, labs)
+	owner := withCoachBearer(site, signLabsTestToken(t, key, nil))
+	created := sendRequest(owner, "POST", "/api/labs/solo-games", `{"id":"c38d40c1-bad8-4438-bc11-72d046184a0a"}`, nil)
+	room := readGameRoom(t, created)
+	seat := created.Result().Cookies()[0]
+	turn := room.Game
+	move, err := json.Marshal(turn.LegalMoves[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"matchId":%q,"revision":%d,"move":%s}`, turn.MatchID, turn.Revision, move)
+	path := "/api/labs/rooms/" + room.Slug + "/coach/stage"
+	got := sendRequest(owner, "POST", path, body, seat)
+	if got.Code != 200 || !strings.Contains(got.Body.String(), `"explanationAvailable":false`) || !strings.Contains(got.Body.String(), `"receipt":"`) {
+		t.Fatal("deterministic review unavailable without an explainer")
+	}
+	if got := sendRequest(owner, "POST", path+"/explain", body, seat); got.Code != 404 {
+		t.Fatal("unarmed explanation route dispatched")
+	}
+	pub := sendRequest(owner, "POST", "/api/solo-games", `{"id":"af7f0d31-c44d-4011-9ec7-190f23306587","level":"beginner"}`, seat)
+	ordinary := readGameRoom(t, pub)
+	ordinaryPath := "/api/labs/rooms/" + ordinary.Slug + "/coach/stage"
+	lookup := func(path string, g *database.RoomGame) string {
+		return fmt.Sprintf("%s?matchId=%s&revision=%d", path, g.MatchID, g.Revision)
+	}
+	if got := sendRequest(owner, "GET", lookup(ordinaryPath, ordinary.Game), "", seat); got.Code != 404 {
+		t.Fatal("ordinary private game became enrolled")
+	}
+	if got := sendRequest(owner, "GET", lookup(strings.Replace(path, "/labs/", "/", 1), turn), "", seat); got.Code != 404 {
+		t.Fatal("public stage route exposed")
+	}
+	// Even genuine opening proof cannot turn a listed room or another bot into
+	// a private Beginner training game.
+	for _, q := range []string{`UPDATE rooms SET listed_at=now() WHERE id=$1`, `UPDATE room_seats SET bot_level='advanced' WHERE room_id=$1 AND number=2`} {
+		if _, err := pool.Exec(t.Context(), q, room.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := sendRequest(owner, "GET", lookup(path, turn), "", seat); got.Code != 409 {
+			t.Fatalf("unsupported game exposed stage: %d", got.Code)
+		}
+		if _, err := pool.Exec(t.Context(), `UPDATE rooms SET listed_at=NULL WHERE id=$1`, room.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mock := new(stagedSelectorFixture)
+	tooMany := cfg
+	tooMany.AllowedUserIDs += ",user_Second"
+	multi, err := NewLabs(tooMany)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if (*Labs)(nil).EnableStagedExplanations(mock) == nil || multi.EnableStagedExplanations(mock) == nil || labs.EnableStagedExplanations(nil) == nil {
+		t.Fatal("provider enabled outside configured single-user development Labs")
+	}
+}

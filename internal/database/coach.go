@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/StephenCotterrell/azulwithfriends/internal/game"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -17,7 +18,7 @@ type LiveCoach struct {
 }
 
 func GetLiveCoach(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, revision int, prediction *game.Move) (LiveCoach, error) {
-	table, err := readCoachPosition(ctx, pool, key, sessionHash, matchID, revision)
+	table, err := readCoachPosition(ctx, pool, key, sessionHash, matchID, revision, "")
 	if err != nil {
 		return LiveCoach{}, err
 	}
@@ -37,7 +38,7 @@ type BotPick struct {
 
 // GetBotPick applies the eligible room's Beginner opponent policy to the human seat.
 func GetBotPick(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, revision int) (BotPick, error) {
-	table, err := readCoachPosition(ctx, pool, key, sessionHash, matchID, revision)
+	table, err := readCoachPosition(ctx, pool, key, sessionHash, matchID, revision, "")
 	if err != nil {
 		return BotPick{}, err
 	}
@@ -48,17 +49,31 @@ func GetBotPick(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash
 	return BotPick{MatchID: matchID, Revision: revision, Difficulty: game.BotBeginner, Move: move}, nil
 }
 
+// GetStagedCoachPosition requires the signed creator's match-bound opening
+// proof as well as the still-active human seat on this exact board.
+func GetStagedCoachPosition(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, revision int, identity VerifiedHistoryIdentity) (game.Table, error) {
+	if !identity.present() || matchID == "" {
+		return game.Table{}, pgx.ErrNoRows
+	}
+	return readCoachPosition(ctx, pool, key, sessionHash, matchID, revision, privateCoachProof(matchID, identity))
+}
+
 // Read the participant, opponent, position and revision in one statement.
 // Only public board fields cross the database boundary. A pre-variant game
 // inherits its room's size, just as it does when reading durable game state.
-func readCoachPosition(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, revision int) (game.Table, error) {
+func readCoachPosition(ctx context.Context, pool *pgxpool.Pool, key string, sessionHash []byte, matchID string, revision int, ownerProof string) (game.Table, error) {
 	if len(sessionHash) == 0 {
 		return game.Table{}, ErrNoSeat
 	}
 	var s roomSnapshot
 	var table *game.Table
+	var owned bool
 	err := pool.QueryRow(ctx, `
 		SELECT r.id::text, r.game_revision, r.rematch_from_revision, COALESCE(viewer.number, 0),
+		       CASE WHEN $5::text = '' THEN true ELSE COALESCE((
+		           SELECT events #>> '{0,kind}' = 'opening' AND events #>> '{0,privateCoachOwnerV1}' = $5
+		           FROM room_history WHERE room_id = r.id AND revision > r.rematch_from_revision
+		           ORDER BY revision LIMIT 1), false) END,
 		       CASE WHEN viewer.number = 1 AND opponent.is_bot AND opponent.bot_level = $3
 		                 AND r.variant = $4 AND r.game_state IS NOT NULL
 		                 AND r.listed_at IS NULL AND r.clock_initial_minutes IS NULL THEN
@@ -73,13 +88,16 @@ func readCoachPosition(ctx context.Context, pool *pgxpool.Pool, key string, sess
 		LEFT JOIN sessions sess ON sess.token_hash = $2 AND sess.expires_at > now()
 		LEFT JOIN room_seats viewer ON viewer.room_id = r.id AND viewer.player_id = sess.player_id
 		LEFT JOIN room_seats opponent ON opponent.room_id = r.id AND opponent.number = 2
-		WHERE `+roomKeyColumn(key)+` = $1`, key, sessionHash, game.BotBeginner, game.ClassicSize).Scan(
-		&s.room.ID, &s.revision, &s.rematchFromRevision, &s.room.YourSeat, &table)
+		WHERE `+roomKeyColumn(key)+` = $1`, key, sessionHash, game.BotBeginner, game.ClassicSize, ownerProof).Scan(
+		&s.room.ID, &s.revision, &s.rematchFromRevision, &s.room.YourSeat, &owned, &table)
 	if err != nil {
 		return game.Table{}, err
 	}
 	if s.room.YourSeat == 0 {
 		return game.Table{}, ErrNoSeat
+	}
+	if !owned {
+		return game.Table{}, pgx.ErrNoRows
 	}
 	if table == nil || table.Variant != game.ClassicSize || table.Finished || table.TimedOutSeat != 0 || table.Turn != 1 {
 		return game.Table{}, ErrCoachUnavailable

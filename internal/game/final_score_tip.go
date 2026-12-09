@@ -154,7 +154,31 @@ func matchesTipTable(expected *State, recorded Table) bool {
 
 func chooseTipPlacement(s *State, move Move, index int, best *FinalScoreTip, bestRank [4]int) (*FinalScoreTip, [4]int) {
 	actual := analyzeBranch(s, move)
-	color := colorIndex(move.Color) // The recorded move was just checked against legalMoves.
+	alternative, rank := bestPlacementAlternative(s, actual)
+	if slices.Compare(rank[:], bestRank[:]) <= 0 {
+		return best, bestRank
+	}
+	horizon := "if-scored-now"
+	if actual.RoundEnded {
+		horizon = "round-end"
+	}
+	reason := tipPlacementReason(s, actual, alternative)
+	if actual.GameEnded {
+		reason += " Both moves would end the game here, so the scores include their endgame bonuses."
+	}
+	return &FinalScoreTip{
+		PreEventIndex: index - 1, DraftEventIndex: index, Round: s.Round,
+		Actual: tipBranch(actual), Alternative: tipBranch(alternative), Reason: reason, Horizon: horizon,
+	}, rank
+}
+
+// bestPlacementAlternative returns a nonzero rank only for a demonstrable
+// placement benefit without a worse score at the same horizon.
+func bestPlacementAlternative(s *State, actual DraftBranch) (DraftBranch, [4]int) {
+	move := actual.Move
+	color := colorIndex(move.Color) // Callers have checked this move against legalMoves.
+	var best DraftBranch
+	var bestRank [4]int
 	// Keep the source, color, marker and opponent's remaining offers fixed.
 	// At most five other legal pattern lines need the one-draft scorer.
 	for row := 1; row <= ClassicSize; row++ {
@@ -166,19 +190,7 @@ func chooseTipPlacement(s *State, move Move, index int, best *FinalScoreTip, bes
 		if slices.Compare(rank[:], bestRank[:]) <= 0 {
 			continue
 		}
-		horizon := "if-scored-now"
-		if actual.RoundEnded {
-			horizon = "round-end"
-		}
-		reason := tipPlacementReason(s, actual, alternative)
-		if actual.GameEnded {
-			reason += " Both moves would end the game here, so the scores include their endgame bonuses."
-		}
-		bestRank = rank
-		best = &FinalScoreTip{
-			PreEventIndex: index - 1, DraftEventIndex: index, Round: s.Round,
-			Actual: tipBranch(actual), Alternative: tipBranch(alternative), Reason: reason, Horizon: horizon,
-		}
+		best, bestRank = alternative, rank
 	}
 	return best, bestRank
 }

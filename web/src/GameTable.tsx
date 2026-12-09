@@ -5,6 +5,8 @@ import { MatchClocks } from "./ChessClock";
 import { floorCosts, placementPrompt, PlayerBoard, sourceName, SupplyTiles, type TileGroup, type TileSupply } from "./TableBoard";
 import { MatchReviewDialog, HistoryStatus, useMatchHistory } from "./MatchReview";
 import { LiveCoach } from "./LiveCoach";
+import { StagedDraftPanel } from "./StagedDraftPanel";
+import { useStagedCoach, type StageProof } from "./stagedCoach";
 import { CoachSession, isCoachingRoom } from "./privateCoach";
 import { ScoreHistory } from "./ScoreHistory";
 import { FinalScoreTip } from "./FinalScoreTip";
@@ -205,7 +207,7 @@ function Results({ game, name, yourSeat, busy, rematch, rematchControls, childre
 export function GameTable({ room, game, busy, savingMove, networkPaused, draftHints, keyboardShortcuts, tileAnimations, liveRoomUpdate, draftMotion, openingMotion, onMove, onUndo, onRefresh, rematch, humanRematch }: {
   room: Room; game: Game; busy: boolean; savingMove: boolean; networkPaused: boolean; draftHints: boolean;
   keyboardShortcuts: boolean; tileAnimations: boolean; liveRoomUpdate: boolean; draftMotion?: DraftMotion; openingMotion?: Room["openingMotion"];
-  onRefresh: () => void; onMove: (move: Move & { revision: number }) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
+  onRefresh: () => void; onMove: (move: Move & { revision: number }, staged?: StageProof) => void; onUndo?: (revision: number) => void; rematch?: Rematch; humanRematch?: HumanRematchActions;
 }) {
   const [review, setReview] = useState<{ matchId: string; revision: number; full: boolean; trigger: HTMLButtonElement } | null>(null);
   const reviewOpen = !!review && review.matchId === game.matchId;
@@ -230,18 +232,24 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const palette = colorsForVariant(game.variant);
   const experimental = palette.length !== 5;
   const humanMatch = room.seats.length === 2 && room.seats.every(seat => !seat.isBot);
-  const coaching = useContext(CoachSession) && isCoachingRoom(room);
+  const getCoachToken = useContext(CoachSession);
+  const coaching = !!getCoachToken && isCoachingRoom(room);
   const coachRoomId = game.finished && coaching ? room.id : undefined;
   const yourTurn = !game.finished && room.yourSeat > 0 && game.turn === room.yourSeat;
   const locked = busy || networkPaused;
   const active = yourTurn && !locked;
+  const reviewDraft = useStagedCoach(coaching ? getCoachToken : null, room.id, game, active);
+  const candidate = reviewDraft.pending;
+  const played = candidate?.report?.played;
+  const restoreRow = useRef<{ row: number; keyboard: boolean } | null>(null);
+  const beforeReviewScroll = useRef<{ x: number; y: number } | null>(null);
   const selected = yourTurn && pick?.revision === game.revision && pick.matchId === game.matchId ? pick : null;
   const takesMarker = selected?.source === 0 && game.markerInCenter;
 
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     const { target, key } = event;
     const root = table.current;
-    if (!root || !active || !keyboardShortcuts || reviewOpen || draftKeyUnavailable(event) ||
+    if (!root || !active || candidate || !keyboardShortcuts || reviewOpen || draftKeyUnavailable(event) ||
       !(target instanceof HTMLElement) || target !== document.activeElement || target.isContentEditable ||
       document.querySelector("dialog[open]")) return;
 
@@ -284,6 +292,20 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   }, [selected]);
 
   useLayoutEffect(() => {
+    const restore = restoreRow.current;
+    if (candidate || !restore) return;
+    restoreRow.current = null;
+    if (selected) {
+      const target = table.current?.querySelector<HTMLButtonElement>(`button[data-row="${restore.row}"]:enabled`);
+      focusControl(target, false);
+      const old = beforeReviewScroll.current;
+      if (old) window.scrollTo(old.x, old.y);
+      else if (restore.keyboard) target?.scrollIntoView({ block: "nearest" });
+    }
+    beforeReviewScroll.current = null;
+  }, [candidate, selected]);
+
+  useLayoutEffect(() => {
     const previous = focusedPlacement.current;
     if (!pick || selected || !previous || submission.current) return;
     focusedPlacement.current = null;
@@ -300,14 +322,14 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   }, [game.finished]);
 
   useEffect(() => {
-    if (!selected || locked) return;
+    if (!selected || locked || candidate) return;
     function handleClickAway(event: MouseEvent) {
       if (event.target instanceof Element && (event.target.closest("[data-keep-draft], dialog") || table.current?.contains(event.target.closest("button")))) return;
       clearPick();
     }
     document.addEventListener("click", handleClickAway, true);
     return () => document.removeEventListener("click", handleClickAway, true);
-  }, [selected, locked]);
+  }, [selected, locked, candidate]);
 
   useLayoutEffect(() => {
     const submitted = submission.current;
@@ -340,9 +362,25 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
 
   function place(row: number, clickCount: number) {
     // Ignore the second click of a double tap while handing off to a destination.
-    if (!selected || !active || clickCount > 1 || !destinations.includes(row)) return;
+    if (!selected || !active || candidate || clickCount > 1 || !destinations.includes(row)) return;
+    const move = { source: selected.source, color: selected.color, row };
+    if (reviewDraft.enabled) {
+      beforeReviewScroll.current = { x: window.scrollX, y: window.scrollY };
+      void reviewDraft.stage(move, clickCount === 0);
+      return;
+    }
     submission.current = { revision: selected.revision, keyboard: clickCount === 0 };
-    onMove({ source: selected.source, color: selected.color, row, revision: selected.revision });
+    onMove({ ...move, revision: selected.revision });
+  }
+  function tryAgain() {
+    if (candidate) restoreRow.current = { row: candidate.intent.move.row, keyboard: candidate.keyboard };
+    reviewDraft.cancel();
+  }
+  function keep() {
+    const kept = reviewDraft.consume();
+    if (!kept || !candidate || game.matchId !== kept.matchId || game.revision !== kept.revision) return;
+    submission.current = { revision: kept.revision, keyboard: candidate.keyboard };
+    onMove({ ...kept.move, revision: kept.revision }, { matchId: kept.matchId, receipt: kept.receipt });
   }
   function preventRepeatedEnter(event: ReactKeyboardEvent<HTMLDivElement>) {
     // Repeated Enter must not activate the destination reached by the original press.
@@ -362,7 +400,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
   const status = game.timedOutSeat ? game.timedOutSeat === room.yourSeat ? "You lost on time." : "You won on time." :
     yourTurn ? "Your turn" : `${seatLabel(game.turn)}’s turn`;
   const turnStatus = <p className={game.clock ? "turn sr-only" : "turn"} role="status"><i className={game.turn === room.yourSeat ? "active" : ""} /><span title={status}>{status}</span></p>;
-  const canUndo = !locked && game.canUndo;
+  const canUndo = !locked && !candidate && game.canUndo;
   const undoNote = coaching && !game.finished ? coachingUndoNote(game) : "";
   const move = game.lastMove;
   const actor = move && move.seat !== room.yourSeat ? seatLabel(move.seat) : "You";
@@ -387,13 +425,24 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       markerNote, instruction && instruction + ".", next,
     ].filter(Boolean).join(" ");
   }
-  const renderBoard = (seat: number, compact = false) =>
-    <PlayerBoard key={seat} palette={palette} seat={seat} name={name(seat)} own={seat === room.yourSeat} player={game.players[seat - 1]}
-      anticipatedScore={game.finished ? undefined : game.anticipatedScores?.[seat - 1]} alignedFloor={!game.finished && seat === room.yourSeat}
-      selected={seat === room.yourSeat ? selected : null} previewMarker={seat === room.yourSeat && takesMarker} legalMoves={game.legalMoves}
+  const modeSwitch = reviewDraft.available && <button type="button" className="stage-switch" role="switch" aria-label="Coach mode"
+    aria-description="Review each draft before deciding whether to keep it." title="Review each draft before deciding whether to keep it."
+    onKeyDown={event => { if (event.key === "Enter" && event.repeat) event.preventDefault(); }}
+    aria-checked={reviewDraft.enabled} data-keep-draft onClick={reviewDraft.toggle}>Coach mode <span>{reviewDraft.enabled ? "On" : "Off"}</span></button>;
+  const renderBoard = (seat: number, compact = false) => {
+    const own = seat === room.yourSeat;
+    const live = game.players[seat - 1];
+    const player = own && played ? { ...live, lines: played.preview.lines, wall: played.preview.wall, floor: played.preview.floor } : live;
+    return <PlayerBoard key={seat} palette={palette} seat={seat} name={name(seat)} own={own} player={player}
+      tentative={own ? played?.branch : undefined} modeSwitch={own && modeSwitch}
+      anticipatedScore={game.finished || (own && played) ? undefined : game.anticipatedScores?.[seat - 1]} alignedFloor={!game.finished && own}
+      selected={own && !candidate ? selected : null} previewMarker={own && !candidate && takesMarker} legalMoves={game.legalMoves}
       floorOnlyFocus={seat === room.yourSeat && floorOnly && selected?.keyboard}
-      busy={locked} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact} />;
-  const coach = coaching && active && game.matchId ? <LiveCoach key={game.matchId + ":" + game.revision}
+      busy={locked || !!candidate} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact}>
+      {own && candidate && getCoachToken && <StagedDraftPanel getToken={getCoachToken} roomId={room.id} {...candidate} onKeep={keep} onRetry={tryAgain} />}
+    </PlayerBoard>;
+  };
+  const coach = coaching && active && !candidate && game.matchId ? <LiveCoach key={game.matchId + ":" + game.revision}
     roomId={room.id} matchId={game.matchId} game={game} selected={selected}
     onResumeDraft={selected ? () => { if (table.current) focusControl(currentDestination(table.current), true); } : undefined} /> : null;
   return <div ref={table} className="game-table" data-variant={experimental ? palette.length : undefined} data-game-revision={game.revision} data-turn={game.turn} data-hints={draftHints ? "on" : "off"}
@@ -419,7 +468,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       {game.matchId && <button type="button" aria-haspopup="dialog" className="text-button history-entry"
         onClick={event => openReview(event.currentTarget, false)}><TableIcon name="history" />History</button>}
     </div>}
-    <span id="draft-selection" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionStatus}</span>
+    <span id="draft-selection" className="sr-only" role="status" aria-live="polite" aria-atomic="true">{candidate ? "" : selectionStatus}</span>
     <div className={game.finished ? "finished-table" : humanMatch ? "match-layout human-match" : "match-layout"}>
       {!game.finished && <aside ref={opponent} className="opponent-overview" aria-label="Opponent overview">
         {renderBoard(3 - room.yourSeat, true)}
@@ -434,11 +483,11 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
             onClick={event => openReview(event.currentTarget, true)}><TableIcon name="history" />Replay match</button>}
           {coaching && resultHistory && <FinalScoreTip history={resultHistory} names={names} yourSeat={room.yourSeat} />}
         </Results> :
-          <Supply game={game} palette={palette} active={active} selected={selected} showHint={active && draftHints} showFactoryKeys={keyboardShortcuts} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
+          <Supply game={played ? { ...game, ...played.supply } : game} palette={palette} active={active && !candidate} selected={candidate ? null : selected} showHint={active && !candidate && draftHints} showFactoryKeys={keyboardShortcuts} markerNote={markerNote} onChange={changeTiles} onPick={(nextPick, button) => {
             sourceButton.current = button;
             setPick(nextPick);
           }} />}
-        {staged && <Supply game={staged} palette={palette} active={false} selected={null} showHint={false}
+        {staged && !candidate && <Supply game={staged} palette={palette} active={false} selected={null} showHint={false}
           showFactoryKeys={keyboardShortcuts} markerNote="" onChange={() => {}} onPick={() => {}} staged />}
         {game.finished && lastDraft}
         <div className="boards">{(game.finished ? [room.yourSeat, 3 - room.yourSeat] : [room.yourSeat]).map(seat => renderBoard(seat))}</div>
@@ -449,7 +498,7 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       returnLabel={game.finished ? "Return to final scores" : yourTurn ? "Return to draft" : "Return to table"}
       interrupted={networkPaused} onClose={() => setReview(null)} />}
     <OpponentDraftMotion ref={motion} table={table} game={game} yourSeat={room.yourSeat} liveRoomUpdate={liveRoomUpdate}
-      acceptedDraft={draftMotion} opening={openingMotion} enabled={animateDrafts} />
+      acceptedDraft={draftMotion} opening={openingMotion} enabled={animateDrafts && !candidate} />
   </div>;
 }
 

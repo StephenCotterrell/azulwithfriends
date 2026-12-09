@@ -37,6 +37,29 @@ ALLOW_INSECURE_COOKIES=true go run ./cmd/server
 
 The allowlist accepts comma-separated Clerk user IDs. Removing an ID and restarting Go denies that user’s next request. Session revocation at Clerk takes effect for a previously issued token when the short-lived token expires. To disable Labs entirely, unset `AZUL_LABS_ENABLED` and restart. If Clerk rotates the development instance’s signing key, replace the local PEM and restart Go.
 
+## Review a draft before playing it
+
+Start a fresh coaching game in Labs. On your turn, switch on **Coach mode**, then select tiles and a destination normally. Your board and the remaining supply show the tentative placement before wall scoring. Coach explains one consequence of the draft and, when the engine finds one, a legal alternative. The saved board and replay still show the position before your draft.
+
+**Try again** restores the position and keeps your round’s Undo available. **Keep move** submits the reviewed draft once. The computer then takes its normal turn. The original comparison coach is still available before you stage a move.
+
+### Try one OpenAI explanation locally
+
+The ordinary server serves the engine explanation on its own. The separate `coach-smoke` command lets the invited owner make one optional Responses API request on a loopback development server. The model chooses which verified facts to emphasize. Go supplies the wording, the score comparison and both move choices.
+
+1. Use the development Labs setup above with one invited Clerk user, a disposable local PostgreSQL database, and a built frontend. Set `PORT=8080`, `AZUL_LABS_ORIGIN=http://127.0.0.1:8080` and `ALLOW_INSECURE_COOKIES=true` in the server’s environment. Give `DATABASE_URL` an explicit local address. For a disposable `azul_dev` database on Linux’s standard PostgreSQL socket, use `export DATABASE_URL='postgresql:///azul_dev?host=/var/run/postgresql'`. A numeric loopback address also works. The database needs the repository’s existing schema.
+2. Before spending, check the dedicated project’s enforced hard limit, the organization’s remaining credit, and its auto-recharge setting. An alert alone allows requests to continue. Provider-side limit enforcement can lag. The app independently limits this command to one attempt. [OpenAI spend limits](https://developers.openai.com/api/docs/guides/spend-limits) · [Model and pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+3. Build the server first. In your own interactive terminal, supply the dedicated key to that process with 1Password. Replace the example secret reference with your own reference. [1Password CLI guide](https://developer.1password.com/docs/cli/secrets-environment-variables)
+
+   ```sh
+   go build -o ./bin/azul-server ./cmd/server
+   OPENAI_API_KEY='op://VAULT/ITEM/FIELD' op run -- ./bin/azul-server coach-smoke
+   ```
+
+4. Confirm the fresh challenge printed in the terminal, visit `http://127.0.0.1:8080/labs`, stage a draft and select **Explain with AI**. The server reserves the attempt before contacting the pinned model, `gpt-5.4-mini-2026-03-17`. A cancellation, timeout or error after dispatch uses that attempt. You can keep or redo the move while the request is pending.
+
+The request contains only a small set of engine-verified facts about the public placement. The server caps the request at 8 KiB and output at 128 tokens, sets the Responses API’s `store` option to `false` and sends no tools. Another paid attempt requires a new interactive confirmation. Ordinary launches and unattended restarts do not arm the provider.
+
 ## Revisit a placement after the game
 
 Start a fresh game from **Start coaching game** in Labs and play it to completion. On **Final scores**, Coach can show one of your drafts beside another legal destination for the same tiles. The comparison uses the board as it stood when you played. It distinguishes points awarded on the turn from what your lines and floor would score if the round ended there.
@@ -68,4 +91,4 @@ npm --prefix qa/render ci
 AZUL_LABS_BROWSER_TEST=1 go test -v ./internal/httpapp -run '^TestPrivateLabsInBrowser$' -count=1
 ```
 
-The check starts two local servers, generates a temporary test signing key and blocks off-origin browser requests. It plays a guest turn, checks admitted and denied sessions, reveals and compares live moves, plays and undoes a draft, and reviews a finished game from its room and My Games. It checks the tip’s replay position, focus return and layout on desktop and at 320px and 390px. The test supplies the Clerk browser session. The production React adapter, Go authorization and PostgreSQL are real. Use the account walkthrough above to check a hosted Clerk sign-in.
+The check starts local servers, generates a temporary signing key and blocks off-origin browser requests. In a fresh signed coaching game it stages a draft, compares the board and replay before and after **Try again**, then double-clicks **Keep move** and checks the recorded drafts. A local fake provider exercises success, failure and a late response on desktop and at 390px. The check also plays a guest turn, checks admitted and denied sessions, uses the original comparison coach and Undo, and reviews a finished game from its room and My Games. It checks the final tip’s replay position, focus return and layout on desktop and at 320px and 390px. The test supplies the Clerk browser session and exercises the production React adapter, Go authorization and PostgreSQL. Use the account walkthrough above to check a hosted Clerk sign-in.

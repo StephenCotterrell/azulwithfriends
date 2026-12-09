@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium, devices, webkit } from 'playwright';
 import { checkIPhonePreview, checkLiveCoach } from './live-coach.mjs';
 import { checkReplayCoach } from './replay-coach.mjs';
+import { checkStagedCoach, checkStageOwner } from './staged-coach.mjs';
 import { readInviteLink } from './invite-link.mjs';
 import { openRecentGames } from './recent-games.mjs';
 
@@ -277,6 +278,8 @@ async function assertIneligibleRoom(page) {
 async function assertNoCoaching(page) {
   assert.equal(await page.locator('[data-live-coach], [data-live-bot-pick], [data-explain-move], [data-coach-board-preview]').count(), 0);
   assert.equal(await page.getByRole('region', {name: 'Coach tip', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('switch', {name: 'Coach mode'}).count(), 0);
+  assert.equal(await page.getByRole('region', {name: 'Tentative draft'}).count(), 0);
 }
 
 async function startCoachingGame(page, {touch = false} = {}) {
@@ -298,7 +301,7 @@ async function startCoachingGame(page, {touch = false} = {}) {
   const room = await saved.json();
   assert.equal(room.id, id);
   assert.equal(room.yourSeat, 1);
-  await page.waitForURL(url => url.origin === enabled && url.pathname === '/room/' + room.slug && url.searchParams.get('coach') === '1');
+  await page.waitForURL(url => url.origin === new URL(response.url()).origin && url.pathname === '/room/' + room.slug && url.searchParams.get('coach') === '1');
   await page.locator('.game-table[data-turn="1"]').waitFor();
   return room;
 }
@@ -313,6 +316,7 @@ async function privateCoaching(browser, identity, width, otherInvitee) {
     });
     const room = await checkLiveCoach(page, startCoachingGame, width);
     if (width === 320) {
+      await checkStageOwner(page, room, identity, otherInvitee);
       const event = await checkReplayCoach(page, room, {identity, otherInvitee});
       await checkOtherSeat(browser, identity, room, event);
       await checkOtherTipOwner(browser, otherInvitee, room.game.matchId);
@@ -477,6 +481,13 @@ try {
     await multiplayer(browser, allowed);
     await listedBotRoom(browser, allowed);
     await otherDifficulty(browser, allowed);
+    const staged = localOrigin(process.env.AZUL_LABS_STAGED_ORIGIN);
+    const stageOwner = await readFixtureToken(process.env.AZUL_LABS_STAGED_OWNER_FILE, staged);
+    const stageDenied = await readFixtureToken(process.env.AZUL_LABS_STAGED_DENIED_FILE, staged);
+    await withPage(browser, staged, async (page, context) => {
+      await context.addInitScript(offlineBrowserClient, {origin: staged, identity: stageOwner});
+      await checkStagedCoach(page, startCoachingGame, stageOwner, stageDenied);
+    }, {hasTouch: true});
     await privateCoaching(browser, allowed, 320, otherInvitee);
     await privateCoaching(browser, allowed, 375);
   }
