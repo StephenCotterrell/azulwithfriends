@@ -176,7 +176,7 @@ function Welcome({ experimental }: { experimental: boolean }) {
       <TilePatterns />
       <header>
         <div className="masthead">
-          {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <PlayerMenu disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
+          {experimental ? <a href="/" className="classic-home-link"><Ceramic color="blue" />Classic Azul</a> : <PlayerMenu disabled={entering !== null} appDisabled={busy} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
           <span className="masthead-rule" />
           {experimental ? <a className="entry-my-games" href={busy ? undefined : "/my-games"} aria-disabled={busy || undefined}>
             <TableIcon name="history" />My Games
@@ -262,8 +262,10 @@ function Welcome({ experimental }: { experimental: boolean }) {
         </nav>}
         <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
           onJoin={joinRoom} onOpenPublic={() => createRoom(true)} onResumeGame={experimental ? setResumeGame : undefined} />
-        {experimental && <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />}
-        <HomeScreenApp disabled={busy} />
+        {experimental && <>
+          <GuestPanel disabled={entering !== null} onSaving={setSavingName} onSaved={() => setRefreshKey(value => value + 1)} />
+          <HomeScreenApp disabled={busy} />
+        </>}
       </div>
       {inviteTrigger && <EntrySheet trigger={inviteTrigger} busy={busy} error={createError}
         onClose={() => setInviteTrigger(null)} onCreate={clockRules => createRoom(false, clockRules)} />}
