@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -299,5 +300,119 @@ func TestStagedCoachRequiresEnrolledGameAndExplicitProvider(t *testing.T) {
 	}
 	if (*Labs)(nil).EnableStagedExplanations(mock) == nil || multi.EnableStagedExplanations(mock) == nil || labs.EnableStagedExplanations(nil) == nil {
 		t.Fatal("provider enabled outside configured single-user development Labs")
+	}
+}
+
+func TestStagedCoachRoundEndingKeepMatchesOrdinaryMove(t *testing.T) {
+	pool := openTestDB(t, dbtest.IsolatedDSN(t))
+	owner := newCoachTestHandler(t, pool)
+	// A legal 100-tile deal in which Beginner takes the marker before the
+	// last human draft. It must open the next round only after the real refill.
+	deal := game.New()
+	deal.Turn, deal.FirstSeat, deal.ShuffleSeed = 1, 1, [32]byte{1}
+	deal.Factories = [][]string{
+		{"red", "blue", "blue", "blue"}, {"yellow", "black", "black", "black"},
+		{"white", "white", "white", "white"}, {"red", "red", "red", "red"}, {"yellow", "yellow", "yellow", "yellow"},
+	}
+	deal.Bag = nil
+	for _, color := range []string{"blue", "yellow", "red", "black", "white"} {
+		remaining := 20
+		for _, factory := range deal.Factories {
+			for _, tile := range factory {
+				if tile == color {
+					remaining--
+				}
+			}
+		}
+		deal.Bag = append(deal.Bag, slices.Repeat([]string{color}, remaining)...)
+	}
+	encoded, err := json.Marshal(deal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening, err := json.Marshal(deal.PublicTable())
+	if err != nil {
+		t.Fatal(err)
+	}
+	type seat struct {
+		room   database.Room
+		cookie *http.Cookie
+		path   string
+	}
+	start := func(id string) seat {
+		t.Helper()
+		got := sendRequest(owner, "POST", "/api/labs/solo-games", fmt.Sprintf(`{"id":%q}`, id), nil)
+		room := readGameRoom(t, got)
+		host := got.Result().Cookies()[0]
+		// Replace only the random opening deal. Retain its server-created proof.
+		_, err := pool.Exec(t.Context(), `WITH fixture AS (
+			UPDATE rooms SET game_state=$2::jsonb, game_revision=1 WHERE id=$1 RETURNING id
+		) UPDATE room_history SET revision=1,
+			events=jsonb_build_array(jsonb_set(events->0,'{table}',$3::jsonb))
+			FROM fixture WHERE room_id=fixture.id`, id, string(encoded), string(opening))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/rooms/" + room.Slug
+		room = readGameRoom(t, sendRequest(owner, "GET", path, "", host))
+		for _, m := range []game.Move{{Source: 1, Color: "red", Row: 1}, {Source: 2, Color: "yellow", Row: 2}, {Source: 5, Color: "yellow", Row: 4}} {
+			room = readGameRoom(t, sendRequest(owner, "POST", path+"/moves", moveBody(t, room.Game.Revision, m), host))
+		}
+		return seat{room, host, path}
+	}
+	reviewed := start("eefe0c11-68ad-47ac-8000-000000000001")
+	control := start("eefe0c11-68ad-47ac-8000-000000000002")
+	turn := reviewed.room.Game
+	if !reflect.DeepEqual(turn.View, control.room.Game.View) || !turn.CanUndo || turn.UndoUsedThisRound ||
+		len(turn.Center) != 3 || turn.Center[0] != turn.Center[1] || turn.Center[1] != turn.Center[2] || !slices.Contains(turn.Players[1].Floor, "first") {
+		t.Fatal("expected identical last-human-draft positions and an unused, available Undo")
+	}
+	before := storedRoomAndHistory(t, pool, reviewed.room.ID)
+	history := getHistory(t, owner, reviewed.path, reviewed.cookie, turn)
+	move := game.Move{Source: 0, Color: turn.Center[0], Row: 3}
+	body := func(m game.Move, receipt string) string {
+		b, err := json.Marshal(map[string]any{"matchId": turn.MatchID, "revision": turn.Revision, "move": m, "receipt": receipt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	stage := labsCoachRoomPath(reviewed.path) + "/coach/stage"
+	// Try the floor first, discard that review, and choose a completed line.
+	var receipt string
+	for _, m := range []game.Move{{Source: 0, Color: move.Color, Row: 0}, move} {
+		got := sendRequest(owner, "POST", stage, body(m, ""), reviewed.cookie)
+		var result struct {
+			game.StagedDraftAnalysis
+			Receipt string
+		}
+		if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &result) != nil || result.Receipt == "" || result.Receipt == receipt ||
+			result.Round != turn.Round || !result.Played.Branch.RoundEnded || result.Played.Branch.Move != m || len(result.Played.Supply.Center) != 0 ||
+			slices.ContainsFunc(result.Played.Supply.Factories, func(f []string) bool { return len(f) != 0 }) {
+			t.Fatalf("expected empty tentative supply before scoring/refill: %d %s", got.Code, got.Body)
+		}
+		receipt = result.Receipt
+		if got := storedRoomAndHistory(t, pool, reviewed.room.ID); got != before {
+			t.Fatal("stage changed stored game/Undo state, hidden supply or recorded history")
+		}
+	}
+	ordinary := readGameRoom(t, sendRequest(owner, "POST", control.path+"/moves", moveBody(t, turn.Revision, move), control.cookie))
+	keepBody := body(move, receipt)
+	kept := readGameRoom(t, sendRequest(owner, "POST", stage+"/keep", keepBody, reviewed.cookie))
+	committed := storedRoomAndHistory(t, pool, reviewed.room.ID)
+	if again := sendRequest(owner, "POST", stage+"/keep", keepBody, reviewed.cookie); again.Code != 409 || storedRoomAndHistory(t, pool, reviewed.room.ID) != committed {
+		t.Fatal("duplicate Keep changed the committed round")
+	}
+	actual := getHistory(t, owner, reviewed.path, reviewed.cookie, kept.Game)
+	expected := getHistory(t, owner, control.path, control.cookie, ordinary.Game)
+	if !reflect.DeepEqual(actual.Events, expected.Events) || !reflect.DeepEqual(kept.Game.View, ordinary.Game.View) ||
+		actual.Revision != expected.Revision || kept.Game.Round != turn.Round+1 {
+		t.Fatal("Keep diverged from normal play's scoring, refill, bot response or revision")
+	}
+	added := actual.Events[len(history.Events):]
+	if len(added) != 4 || added[0].Kind != "draft" || added[0].Table.LastMove.Seat != 1 || added[0].Table.LastMove.Move != move ||
+		added[1].Kind != "scoring" || added[1].Table.Players[0].Score <= turn.Players[0].Score ||
+		added[2].Kind != "refill" || len(added[2].Table.Factories[0]) != 4 || added[3].Kind != "draft" || added[3].Table.LastMove.Seat != 2 {
+		t.Fatal("expected one human draft, a score award, a new deal and one bot opening draft")
 	}
 }
