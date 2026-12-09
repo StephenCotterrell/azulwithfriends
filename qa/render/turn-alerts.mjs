@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 import { chromium, devices } from 'playwright';
+import { openHomeScreenApp } from './home-screen-app.mjs';
 import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
@@ -29,9 +30,9 @@ async function room(page, invite) {
 
 async function inspectInvite(installed, invite) {
   await installed.goto(base.origin);
-  await installed.getByText('Home Screen app', { exact: true }).click();
-  await installed.getByLabel('Invite link', { exact: true }).fill(invite.href);
-  await installed.getByRole('button', { name: 'Check invitation' }).click();
+  const app = await openHomeScreenApp(installed);
+  await app.getByLabel('Invite link', { exact: true }).fill(invite.href);
+  await app.getByRole('button', { name: 'Check invitation' }).click();
 }
 
 async function installSurface(page) {
@@ -214,11 +215,15 @@ async function alerts(installed) {
   assert((await subscribed).ok(), 'The device subscription was accepted by the room API');
   await disable.waitFor();
   assert.equal(await installed.evaluate(() => localStorage.qaPrompts), '1');
-  await installed.reload();
-  await alertSettings(installed);
+  const gameURL = installed.url();
+  await installed.goto(base.origin);
+  const app = await openHomeScreenApp(installed);
+  const lobbyDisable = app.getByRole('button', { name: 'Turn off turn alerts', exact: true });
   const unsubscribed = installed.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/unsubscribe'));
-  await disable.click();
+  await lobbyDisable.click();
   assert((await unsubscribed).ok(), 'The server removed the device subscription');
+  await installed.goto(gameURL);
+  await alertSettings(installed);
   await enable.waitFor();
   assert.equal(await installed.evaluate(() => localStorage.qaSubscription), undefined);
   assert.equal(await installed.evaluate(() => localStorage.qaPrompts), '1');
@@ -232,8 +237,8 @@ try {
   const installed = await context.newPage();
   await host.goto(base.origin);
   await installSurface(host);
-  await host.getByText('Home Screen app', { exact: true }).click();
-  await host.getByText(/Add to Home Screen/).waitFor();
+  const install = await openHomeScreenApp(host);
+  await install.getByText(/Add to Home Screen/).waitFor();
   await classicPlay(host, installed);
   const invite = await installedGuest(host, installed);
   await alerts(installed);

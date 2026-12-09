@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, webkit } from 'playwright';
+import { openHomeScreenApp } from './home-screen-app.mjs';
 import { readInviteLink } from './invite-link.mjs';
 
 const base = new URL(process.env.AZUL_TEST_ORIGIN || 'http://127.0.0.1:8080');
@@ -126,11 +127,11 @@ async function timedGame(browser) {
     // Exercise the Home Screen app invitation entry with its standalone display signal.
     await guest.addInitScript(() => Object.defineProperty(navigator, 'standalone', {value: true}));
     await guest.goto(base.href);
-    await guest.getByText('Home Screen app', {exact: true}).click();
-    await guest.getByLabel('Invite link').fill(invite);
-    await guest.getByRole('button', {name: 'Check invitation'}).click();
-    await guest.getByText(rules).first().waitFor();
-    await guest.getByRole('button', {name: 'Join open seat'}).click();
+    const install = await openHomeScreenApp(guest);
+    await install.getByLabel('Invite link').fill(invite);
+    await install.getByRole('button', {name: 'Check invitation'}).click();
+    await install.getByText(rules).waitFor();
+    await install.getByRole('button', {name: 'Join open seat'}).click();
     await Promise.all(pages.map(page => page.getByText(rules).first().waitFor()));
     await screenshot(host, 'configured-rules');
     const firstSeat = await start(host, guest);
