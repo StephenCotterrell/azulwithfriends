@@ -118,7 +118,7 @@ async function assertUndoOutlineFits(trigger) {
 onHome('home', 'Classic entry with empty lobby and Beginner selected', 5, {}, async p => {
   await botChip(p, 'Beginner').waitFor();
   await button(p, 'Start game').waitFor();
-  const rules = p.locator('summary[aria-label="Game rules"]');
+  const rules = button(p, 'Game rules');
   await rules.click();
   await p.getByRole('link', {name:'Publisher’s rulebook', exact:true}).waitFor();
   await rules.click();

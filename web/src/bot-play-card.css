@@ -40,27 +40,36 @@
   .bot-start .table-icon { display: none; }
 }
 .bot-board-details {
-  margin-top: 13px;
-  border-top: 1px solid var(--border-subtle);
-}
-.bot-board-details summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  min-height: 44px;
-  padding-block: 6px;
-  list-style: none;
-  cursor: pointer;
+  column-gap: 14px;
+  margin-top: 13px;
+  border-top: 1px solid var(--border-subtle);
   font-size: .88rem;
 }
-.bot-board-details summary::-webkit-details-marker { display: none; }
-.bot-board-details summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.bot-board-name { color: var(--text-muted); }
-.bot-rules-label { display: inline-flex; align-items: center; gap: 4px; color: var(--link); font-weight: 600; }
-.bot-board-details[open] .bot-rules-label .table-icon { transform: rotate(90deg); }
-.bot-board-details summary:hover .bot-rules-label { text-decoration: underline; text-underline-offset: .2em; }
+.bot-board-name { margin-inline-end: auto; color: var(--text-muted); }
+.bot-board-details > div { flex-basis: 100%; min-width: 0; }
+.bot-board-details > a, .bot-board-details > .bot-rules-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: none;
+}
+.bot-board-details > a[aria-disabled="true"] { opacity: .65; }
+.bot-rules-label[aria-expanded="true"] .table-icon { transform: rotate(90deg); }
+.bot-board-details > a[href]:hover, .bot-rules-label:hover { text-decoration: underline; text-underline-offset: .2em; }
+.bot-board-details > :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 380px) {
+  .bot-board-name { flex-basis: 100%; padding-top: 8px; }
+  .bot-board-details > a { margin-inline-end: auto; }
+}
 .bot-board-details .play-guide { margin: 0 0 12px; font-size: .9rem; }
 .bot-board-details .play-guide a { overflow-wrap: anywhere; min-height: 44px; padding-block: 12px; }
 

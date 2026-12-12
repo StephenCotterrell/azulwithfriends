@@ -15,26 +15,32 @@ test('Classic home leads with a bot on narrow and wide screens', async () => {
         await page.route('**/api/**', route => route.fulfill({json: {
           rooms, resumeGame: 'amber-blue-game-table',
         }}));
-        for (const [width, height] of [[320, 667], [390, 844], [1023, 768], [1024, 768], [1280, 720], [2048, 1029]]) {
+        for (const [width, height] of [[320, 568], [375, 667], [390, 844], [1023, 768], [1024, 768], [1280, 720], [2048, 1029]]) {
           await page.setViewportSize({width, height});
           await page.goto(server.baseURL);
           const card = page.locator('.bot-play-card');
           await card.waitFor();
-          const [solo, invite, learn, experimental, lobby] = await Promise.all([
+          const [solo, invite, learn, rules, experimental, lobby] = await Promise.all([
             card,
             page.getByRole('button', {name:/^Invite a friend/}),
-            page.getByRole('link', {name:'Learn to play', exact:true}),
+            card.getByRole('link', {name:'Learn to play', exact:true}),
+            card.getByRole('button', {name:'Game rules', exact:true}),
             page.getByRole('link', {name:'Experimental boards', exact:true}),
             page.locator('.public-lobby > summary'),
           ].map(locator => locator.boundingBox()));
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `No horizontal overflow at ${width}`);
-          assert.ok(solo.y < invite.y && invite.y < learn.y);
+          assert.ok(learn.y + learn.height <= solo.y + solo.height && solo.y < invite.y && invite.y < experimental.y);
+          assert.ok(learn.x + learn.width <= rules.x && Math.abs(learn.y - rules.y) < 1);
+          await card.getByRole('button', {name:'Start game'}).press('Tab');
+          assert.equal(await page.locator(':focus').getAttribute('href'), '/learn');
+          await page.keyboard.press('Tab');
+          assert.equal(await page.locator(':focus').innerText(), 'Game rules');
           assert.equal(await page.locator('.entry-community .home-screen-app').count(), 0, 'Classic install belongs in Player menu');
           assert.equal(await page.getByText('Home Screen app', {exact: true}).isVisible(), false, 'Install action starts inside the closed menu');
           assert.equal(await page.locator('.entry-resume').count(), 0, 'Classic resume belongs in My Games');
           assert.equal(await page.locator('.lobby').isVisible(), false, 'Public room list starts collapsed');
           if (width >= 1024) {
-            assert.ok(lobby.x > experimental.x && Math.abs(lobby.y - learn.y) < 8);
+            assert.ok(lobby.x > experimental.x && Math.abs(lobby.y - experimental.y) < 8);
             assert.ok(lobby.y + lobby.height <= height, `Public lobby fits at ${width}×${height}`);
             assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `No page scroll at ${width}×${height}`);
           } else if (width <= 390) {

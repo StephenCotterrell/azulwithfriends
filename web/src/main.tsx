@@ -258,7 +258,6 @@ function Welcome({ experimental }: { experimental: boolean }) {
       </details>}
       <div className="entry-community">
         {!experimental && <nav className="entry-links" aria-label="Other ways to play">
-          <a href={busy ? undefined : "/learn"} aria-disabled={busy || undefined}>Learn to play</a>
           <a href={busy ? undefined : "/experimental"} aria-disabled={busy || undefined}>Experimental boards</a>
         </nav>}
         <Lobby experimental={experimental} entering={entering} disabled={busy} joinError={joinError} refreshKey={refreshKey}
