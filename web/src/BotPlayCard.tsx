@@ -23,6 +23,7 @@ type Props = {
 export function BotPlayCard({
   level, undoMode, disabled, starting, error, retry, onLevelChange, onUndoChange, onStart,
 }: Props) {
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [picking, setPicking] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -31,6 +32,7 @@ export function BotPlayCard({
   const undoPicker = useRef<HTMLDivElement>(null);
   const undoTrigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
+  const rulesId = useId();
   const boardId = useId();
   const pickerId = useId();
   const pickerTitleId = useId();
@@ -69,13 +71,15 @@ export function BotPlayCard({
     {retry && <button type="button" className="text-button bot-retry" disabled={disabled} onClick={retry.onClick}>
       {retry.label}
     </button>}
-    <details className="bot-board-details">
-      <summary aria-label="Game rules" aria-describedby={boardId}>
-        <span id={boardId} className="bot-board-name">Classic board</span>
-        <span className="bot-rules-label">Game rules<TableIcon name="forward" /></span>
-      </summary>
-      <PlayGuide />
-    </details>
+    <div className="bot-board-details">
+      <span id={boardId} className="bot-board-name">Classic board</span>
+      <a href={disabled ? undefined : "/learn"} aria-disabled={disabled || undefined}>Learn to play</a>
+      <button type="button" className="bot-rules-label" aria-describedby={boardId}
+        aria-expanded={rulesOpen} aria-controls={rulesId} onClick={() => setRulesOpen(!rulesOpen)}>
+        Game rules<TableIcon name="forward" />
+      </button>
+      <div id={rulesId} hidden={!rulesOpen}><PlayGuide /></div>
+    </div>
 
     {picking && <dialog id={pickerId} className="entry-sheet bot-picker" ref={dialog} aria-labelledby={pickerTitleId}
       onCancel={event => {
