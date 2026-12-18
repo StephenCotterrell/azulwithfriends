@@ -125,18 +125,25 @@ async function practiceUntil(page, stage) {
   await line(0).waitFor();
   if (stage === 'free-place') return;
 
+  const score = async (yourPoints, opponentPoints) => {
+    await line(1).click();
+    await ready('last-turn');
+    await button(page, 'See round scores').click();
+    await ready('done');
+    assert.equal(await exchange.locator('.player-board.own .points strong').first().innerText(), yourPoints);
+    assert.equal(await exchange.locator('.practice-points').innerText(), opponentPoints);
+    await button(page, 'Play a full game').waitFor();
+  };
+  await score('1', '3 pts');
   if (stage === 'white-result') {
-    await button(page, 'Change tiles').click();
+    // Retry the final decision, not the scripted exchange. The board, eligible
+    // tiles, and Beginner's score should return to the same pre-draft position.
+    await button(page, 'Try another draft').press('Enter');
     await ready('free-pick');
+    assert(await group(0, 'yellow').evaluate(node => node === document.activeElement), 'Keyboard retry focuses the restored choice');
+    assert.equal(await exchange.locator('.practice-points').innerText(), '0 pts');
     await group(0, 'white').click();
     await ready('free-place');
+    await score('2', '5 pts');
   }
-  await line(1).click();
-  await ready('last-turn');
-  await button(page, 'See round scores').click();
-  await ready('done');
-  const white = stage === 'white-result';
-  assert.equal(await exchange.locator('.player-board.own .points strong').first().innerText(), white ? '2' : '1');
-  assert.equal(await exchange.locator('.practice-points').innerText(), white ? '5 pts' : '3 pts');
-  await button(page, 'Play a full game').waitFor();
 }

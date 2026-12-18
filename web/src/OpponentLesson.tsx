@@ -102,6 +102,12 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
     setStep("guide-pick");
   }
 
+  function retryDraft() {
+    select(null);
+    setReply(null);
+    setStep("free-pick");
+  }
+
   const instructions: Record<Step, [string, string]> = {
     "guide-pick": ["Take both red diamonds from the factory.", "You and Beginner take turns choosing from these same tiles."],
     "guide-place": ["Put both reds on line 2.", "Then Beginner takes a turn."],
@@ -162,7 +168,8 @@ export function OpponentLesson({ handoff, onBack }: { handoff: ReactNode; onBack
     </div>
     {done && <footer className="lesson-finish">
       <div className="lesson-actions">
-        <button className="secondary" type="button" onClick={replay}>Replay practice</button>
+        <button className="secondary" type="button" onClick={retryDraft}>Try another draft</button>
+        <button className="text-button" type="button" onClick={replay}>Replay practice</button>
         <button className="text-button" type="button" onClick={onBack}>Back to round 1</button>
       </div>
     </footer>}
