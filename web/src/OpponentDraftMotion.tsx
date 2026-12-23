@@ -11,6 +11,7 @@ type FlightFrame = {
   layer: HTMLDivElement;
   paths: { piece: HTMLSpanElement; keyframes: Keyframe[] }[];
   arriving: HTMLElement[];
+  endDelay?: number;
   centerMasks: HTMLElement[];
   priorCounts: { group: HTMLElement; badge: HTMLElement }[];
 };
@@ -275,6 +276,12 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
           holdAt(firstFrame.layer, ceramic.cloneNode(true) as HTMLElement, start, transfer.from.kind);
         }
       }
+      // Hold only when the bot takes a group this draft just fed. The
+      // completed first frame keeps the landed tile painted during the pause.
+      const botTakesNewArrival = sources.some(({ transfer: own }) =>
+        replySources.some(({ transfer: bot }) =>
+          own.to.kind === "center" && bot.from.kind === "center" && own.to.color === bot.from.color));
+      if (botTakesNewArrival) firstFrame.endDelay = 70;
       frames.push(replyFrame);
     }
     this.playFrames(table, frames, focusScrolled);
@@ -314,13 +321,14 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       table.append(frame.layer);
       try {
         const duration = 310;
+        const endDelay = frame.endDelay ?? 0;
         // Cubic smoothstep, with progress 3t² − 2t³.
         animations = frame.paths.map(({ piece, keyframes }) => piece.animate(keyframes,
-          { duration, easing: "cubic-bezier(0.3333333333, 0, 0.6666666667, 1)", fill: "both" }));
+          { duration, endDelay, easing: "cubic-bezier(0.3333333333, 0, 0.6666666667, 1)", fill: "both" }));
         if (startTime !== undefined) for (const animation of animations) animation.startTime = startTime;
         const lead = animations[0];
         void lead.finished.then(() => {
-          playNext(typeof lead.startTime === "number" ? lead.startTime + duration : undefined);
+          playNext(typeof lead.startTime === "number" ? lead.startTime + duration + endDelay : undefined);
         }, stop);
       } catch {
         stop();
