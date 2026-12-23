@@ -97,7 +97,7 @@ function observePaints() {
     const lead = layer.querySelector('.opponent-draft-tile').getAnimations()[0];
     const phase = { revision: Number(layer.dataset.revision), frames: 0, snapshots: [], scrollY,
       ready: table.querySelector('.turn').textContent.trim() === 'Your turn' && !!table.querySelector('button.tile-group:enabled'),
-      duration: lead.effect.getTiming().duration, start: null };
+      duration: lead.effect.getTiming().duration, endDelay: lead.effect.getTiming().endDelay, start: null };
     probe.phases.push(phase);
     function sample() {
       if (!layer.isConnected) return;
@@ -245,8 +245,9 @@ async function coverage(browser) {
     await page.locator(`${live} button[data-source]:enabled:focus`).waitFor();
     let overlap = false;
     let consumedNewGroup = false;
+    let immediate = false;
     let batches = 0;
-    for (let n = 0; n < 36 && (!overlap || !consumedNewGroup); n++) {
+    for (let n = 0; n < 36 && (!overlap || !consumedNewGroup || !immediate); n++) {
       const legal = game.legalMoves.filter(move => move.source > 0 && move.row > 0);
       const score = move => {
         const rest = game.factories[move.source - 1].filter(color => color !== move.color);
@@ -288,7 +289,14 @@ async function coverage(browser) {
         const own = checkPhase(state, game, inside);
         const bot = checkPhase(state, inside, final);
         assert.equal(state.firstPaint[final.revision], inside.revision);
-        assert.ok(Math.abs(bot.start - own.start - 310) < 1, 'back-to-back flights share a timeline');
+        const handoff = inside.lastMove.source > 0 && final.lastMove.source === 0 &&
+          game.factories[inside.lastMove.source - 1].some(color =>
+            color !== inside.lastMove.color && color === final.lastMove.color);
+        const pause = handoff ? 70 : 0;
+        assert.equal(own.endDelay, pause, 'only a bot taking freshly landed tiles waits');
+        assert.equal(bot.endDelay, 0, 'the bot flight has no hold after it lands');
+        assert.ok(Math.abs(bot.start - own.start - 310 - pause) < 1, 'paired flights share a timeline with the targeted pause');
+        immediate ||= !handoff;
         overlap ||= inside.center.some(color => game.center.includes(color) &&
           inside.center.filter(tile => tile === color).length > game.center.filter(tile => tile === color).length);
         consumedNewGroup ||= final.lastMove.source === 0 && !game.center.includes(final.lastMove.color);
@@ -299,6 +307,7 @@ async function coverage(browser) {
       game = final;
     }
     assert.ok(batches && overlap, 'observed factory leftovers joining an existing center color');
+    assert.ok(immediate, 'observed a reply without a center handoff pause');
     assert.ok(consumedNewGroup, 'observed a new center group immediately taken by the recorded bot reply');
     await disableDuringFlight(page);
     await botFirst(page, false);
