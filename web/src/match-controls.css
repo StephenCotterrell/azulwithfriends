@@ -169,6 +169,47 @@
   font-size: .8rem; font-weight: 650; text-decoration: underline; text-underline-offset: 3px;
 }
 .board-caption { grid-column: 1 / -1; }
+.compact-draft-selection { display: none; }
+
+@media (360px <= width <= 640px) and (min-height: 700px) and (orientation: portrait) {
+  .game-table:not([data-variant]) .match-layout:not(.human-match)
+    .match-main:has(> .supply:not([data-draft-stage]) > .supply-summary)
+    > .supply:not(:has(.plate[data-factory-key])) > .supply-summary {
+    visibility: hidden;
+    overflow: hidden;
+  }
+
+  /* Use exactly the same track height for selected and idle Classic games. */
+  .game-table[data-hints="off"]:not([data-variant]) .match-layout:not(.human-match)
+    .match-main:has(> .supply:not([data-draft-stage]) > .supply-summary)
+    > .supply:not(:has(.plate[data-factory-key])) > :is(.supply-summary, .supply-title) {
+    block-size: 0;
+    min-block-size: 0;
+    border-block-end: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  .game-table:not([data-variant]) .match-layout:not(.human-match)
+    .match-main:not(:has(> .supply .plate[data-factory-key])) {
+    & .board-caption:has(> .compact-draft-selection) > :is(.board-columns, .board-hint) { display: none; }
+
+    & .compact-draft-selection {
+      min-block-size: 25px; display: grid; align-items: center;
+      grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px;
+    }
+    & .compact-draft-selection .picked-info > span:last-child { min-width: 0; }
+    & .compact-draft-selection .picked-info strong {
+      display: block; font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    & .compact-draft-selection .picked-info small {
+      position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
+    & .compact-draft-selection .change-draft { min-block-size: 25px; padding-block: 0; }
+    & .compact-wall-label { font-size: .76rem; font-weight: 650; color: var(--text-muted); }
+  }
+}
 .board-prompt, .board-message, .board-columns {
   min-height: 25px; border-radius: 4px; padding: 3px 7px; line-height: 1.25; overflow-wrap: anywhere;
 }
