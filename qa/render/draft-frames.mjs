@@ -330,12 +330,15 @@ async function coverage(browser) {
 async function compactSelectionCoverage(browser, width, height, compact) {
   const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
   try {
+    await page.addInitScript(() => {
+      localStorage.setItem('azul.draftHints.v1', 'off');
+      localStorage.setItem('azul.keyboardShortcuts.v1', 'off');
+    });
     await page.goto(origin.href);
     await page.getByRole('button', { name: 'Start game', exact: true }).click();
     const table = page.locator('.game-table');
     await table.waitFor();
-    await settings(page, 'Draft hints', false);
-    await settings(page, 'Keyboard shortcuts', false);
+    assert.equal(await table.getAttribute('data-hints'), 'off');
 
     const first = page.locator(`${live} .plate button[data-source]:enabled`).first();
     const measure = () => page.evaluate(() => [...document.querySelectorAll(
