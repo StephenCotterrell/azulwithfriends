@@ -222,11 +222,22 @@ async function interruptDuringFlight(page, interruption) {
   if (interruption === 'viewport scroll') {
     const cleared = await page.evaluate(() => {
       const before = [window.scrollX, window.scrollY];
-      window.visualViewport.dispatchEvent(new Event('scroll'));
-      return before[0] === window.scrollX && before[1] === window.scrollY &&
-        !document.querySelector('.opponent-draft-flight, [data-draft-arriving]');
+      const viewport = window.visualViewport;
+      viewport.dispatchEvent(new Event('scroll'));
+      const unchangedKeptFlight = Boolean(document.querySelector('.opponent-draft-flight')) &&
+        Boolean(document.querySelector('[data-draft-arriving]'));
+      const initialOffset = viewport.offsetTop;
+      Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: initialOffset + 24 });
+      try {
+        viewport.dispatchEvent(new Event('scroll'));
+        return { unchangedKeptFlight, cleared: before[0] === window.scrollX && before[1] === window.scrollY &&
+          !document.querySelector('.opponent-draft-flight, [data-draft-arriving]') };
+      } finally {
+        delete viewport.offsetTop;
+      }
     });
-    assert.equal(cleared, true, 'visual viewport scroll alone drops the flight and reveals the live board');
+    assert.equal(cleared.unchangedKeptFlight, true, 'a mirrored scroll with unchanged visual offsets keeps the flight');
+    assert.equal(cleared.cleared, true, 'an independent visual viewport pan drops the flight and reveals the live board');
   } else {
     await settings(page, 'Tile animations', false);
     assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
