@@ -371,9 +371,11 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       // Ignore notifications that only mirror document scroll, including the
       // focus-settle event above. An independent visual viewport pan invalidates
       // the flight's captured coordinates even if layout scroll is unchanged.
-      visualViewport.addEventListener("scroll", () => {
-        if (visualViewport.offsetLeft !== offsetLeft || visualViewport.offsetTop !== offsetTop) stop();
-      }, { passive: true, signal });
+      if (navigator.maxTouchPoints > 0) {
+        visualViewport.addEventListener("scroll", () => {
+          if (visualViewport.offsetLeft !== offsetLeft || visualViewport.offsetTop !== offsetTop) stop();
+        }, { passive: true, signal });
+      }
       visualViewport.addEventListener("resize", stop, { signal });
     }
     playNext();
