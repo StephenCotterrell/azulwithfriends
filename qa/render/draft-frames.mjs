@@ -194,13 +194,13 @@ async function placeWithPointer(page, move) {
   return (await response.json()).game;
 }
 
-async function disableDuringFlight(page) {
+async function interruptDuringFlight(page, interruption) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const withNewCenterGroup = game => game.legalMoves.find(move => move.source > 0 && move.row === 0 &&
     game.factories[move.source - 1].some(color => color !== move.color && !game.center.includes(color)));
   const game = await botFirst(page, true, withNewCenterGroup);
   // Let the real write start the flight. Pause it only to synchronize the
-  // settings interaction across browser speeds.
+  // interruption across browser speeds.
   await page.evaluate(() => {
     document.addEventListener('click', event => {
       if (event.target.closest('[role="switch"]')) {
@@ -219,8 +219,18 @@ async function disableDuringFlight(page) {
   await page.locator('[data-draft-resting="centerSlot"]').first().waitFor();
   assert.deepEqual(await page.evaluate(() => window.draftSurface().players), expected(game).players,
     'both boards keep all their slots while the floor placement is in flight');
-  await settings(page, 'Tile animations', false);
-  assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
+  if (interruption === 'viewport scroll') {
+    const cleared = await page.evaluate(() => {
+      const before = [window.scrollX, window.scrollY];
+      window.visualViewport.dispatchEvent(new Event('scroll'));
+      return before[0] === window.scrollX && before[1] === window.scrollY &&
+        !document.querySelector('.opponent-draft-flight, [data-draft-arriving]');
+    });
+    assert.equal(cleared, true, 'visual viewport scroll alone drops the flight and reveals the live board');
+  } else {
+    await settings(page, 'Tile animations', false);
+    assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
+  }
   await settled(page, after);
 }
 
@@ -309,7 +319,8 @@ async function coverage(browser) {
     assert.ok(batches && overlap, 'observed factory leftovers joining an existing center color');
     assert.ok(immediate, 'observed a reply without a center handoff pause');
     assert.ok(consumedNewGroup, 'observed a new center group immediately taken by the recorded bot reply');
-    await disableDuringFlight(page);
+    await interruptDuringFlight(page, 'viewport scroll');
+    await interruptDuringFlight(page, 'settings change');
     await botFirst(page, false);
     await settings(page, 'Tile animations', true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
