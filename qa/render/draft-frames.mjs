@@ -330,7 +330,6 @@ async function coverage(browser) {
     assert.ok(batches && overlap, 'observed factory leftovers joining an existing center color');
     assert.ok(immediate, 'observed a reply without a center handoff pause');
     assert.ok(consumedNewGroup, 'observed a new center group immediately taken by the recorded bot reply');
-    await interruptDuringFlight(page, 'viewport scroll');
     await interruptDuringFlight(page, 'settings change');
     await botFirst(page, false);
     await settings(page, 'Tile animations', true);
@@ -344,6 +343,19 @@ async function coverage(browser) {
       phases: window.draftPaints?.phases.map(p => ({ revision: p.revision, frames: p.frames, startScroll: p.scrollY })) }));
     console.error('At failure', JSON.stringify({ focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length }));
     throw error;
+  } finally {
+    await page.close();
+  }
+}
+
+async function touchViewportCoverage(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 }, hasTouch: true, reducedMotion: 'no-preference',
+  });
+  try {
+    await page.addInitScript(observePaints);
+    assert.ok(await page.evaluate(() => navigator.maxTouchPoints > 0), 'touch viewport is enabled');
+    await interruptDuringFlight(page, 'viewport scroll');
   } finally {
     await page.close();
   }
@@ -395,6 +407,7 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['ch
   const browser = await engines[engine].launch(engine === 'chromium' && process.env.CHROMIUM_EXECUTABLE ?
     { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
   try { console.log(engine, browser.version()); await coverage(browser);
+    await touchViewportCoverage(browser);
     await compactSelectionCoverage(browser, 375, 812, true);
     await compactSelectionCoverage(browser, 390, 844, true);
     await compactSelectionCoverage(browser, 1280, 800, false); }
