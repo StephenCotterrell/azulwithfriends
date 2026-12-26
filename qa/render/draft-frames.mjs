@@ -199,6 +199,9 @@ async function interruptDuringFlight(page, interruption) {
   const withNewCenterGroup = game => game.legalMoves.find(move => move.source > 0 && move.row === 0 &&
     game.factories[move.source - 1].some(color => color !== move.color && !game.center.includes(color)));
   const game = await botFirst(page, true, withNewCenterGroup);
+  if (interruption === 'viewport scroll') {
+    assert.ok(await page.evaluate(() => navigator.maxTouchPoints > 0), 'touch viewport is enabled');
+  }
   // Let the real write start the flight. Pause it only to synchronize the
   // interruption across browser speeds.
   await page.evaluate(() => {
@@ -354,7 +357,12 @@ async function touchViewportCoverage(browser) {
   });
   try {
     await page.addInitScript(observePaints);
-    assert.ok(await page.evaluate(() => navigator.maxTouchPoints > 0), 'touch viewport is enabled');
+    await page.addInitScript(() => {
+      // Playwright Firefox does not expose maxTouchPoints for hasTouch alone.
+      if (!(navigator.maxTouchPoints > 0)) {
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 1 });
+      }
+    });
     await interruptDuringFlight(page, 'viewport scroll');
   } finally {
     await page.close();
