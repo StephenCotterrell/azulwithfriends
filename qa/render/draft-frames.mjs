@@ -194,13 +194,16 @@ async function placeWithPointer(page, move) {
   return (await response.json()).game;
 }
 
-async function disableDuringFlight(page) {
+async function interruptDuringFlight(page, interruption) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const withNewCenterGroup = game => game.legalMoves.find(move => move.source > 0 && move.row === 0 &&
     game.factories[move.source - 1].some(color => color !== move.color && !game.center.includes(color)));
   const game = await botFirst(page, true, withNewCenterGroup);
+  if (interruption === 'viewport scroll') {
+    assert.ok(await page.evaluate(() => navigator.maxTouchPoints > 0), 'touch viewport is enabled');
+  }
   // Let the real write start the flight. Pause it only to synchronize the
-  // settings interaction across browser speeds.
+  // interruption across browser speeds.
   await page.evaluate(() => {
     document.addEventListener('click', event => {
       if (event.target.closest('[role="switch"]')) {
@@ -219,8 +222,29 @@ async function disableDuringFlight(page) {
   await page.locator('[data-draft-resting="centerSlot"]').first().waitFor();
   assert.deepEqual(await page.evaluate(() => window.draftSurface().players), expected(game).players,
     'both boards keep all their slots while the floor placement is in flight');
-  await settings(page, 'Tile animations', false);
-  assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
+  if (interruption === 'viewport scroll') {
+    const cleared = await page.evaluate(() => {
+      const before = [window.scrollX, window.scrollY];
+      const viewport = window.visualViewport;
+      viewport.dispatchEvent(new Event('scroll'));
+      const unchangedKeptFlight = Boolean(document.querySelector('.opponent-draft-flight')) &&
+        Boolean(document.querySelector('[data-draft-arriving]'));
+      const initialOffset = viewport.offsetTop;
+      Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: initialOffset + 24 });
+      try {
+        viewport.dispatchEvent(new Event('scroll'));
+        return { unchangedKeptFlight, cleared: before[0] === window.scrollX && before[1] === window.scrollY &&
+          !document.querySelector('.opponent-draft-flight, [data-draft-arriving]') };
+      } finally {
+        delete viewport.offsetTop;
+      }
+    });
+    assert.equal(cleared.unchangedKeptFlight, true, 'a mirrored scroll with unchanged visual offsets keeps the flight');
+    assert.equal(cleared.cleared, true, 'an independent visual viewport pan drops the flight and reveals the live board');
+  } else {
+    await settings(page, 'Tile animations', false);
+    assert.equal(await page.evaluate(() => window.switchedDuringFlight), true);
+  }
   await settled(page, after);
 }
 
@@ -309,7 +333,7 @@ async function coverage(browser) {
     assert.ok(batches && overlap, 'observed factory leftovers joining an existing center color');
     assert.ok(immediate, 'observed a reply without a center handoff pause');
     assert.ok(consumedNewGroup, 'observed a new center group immediately taken by the recorded bot reply');
-    await disableDuringFlight(page);
+    await interruptDuringFlight(page, 'settings change');
     await botFirst(page, false);
     await settings(page, 'Tile animations', true);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -322,6 +346,24 @@ async function coverage(browser) {
       phases: window.draftPaints?.phases.map(p => ({ revision: p.revision, frames: p.frames, startScroll: p.scrollY })) }));
     console.error('At failure', JSON.stringify({ focus, lastMoveRequest: requests.at(-1), moveRequests: requests.length }));
     throw error;
+  } finally {
+    await page.close();
+  }
+}
+
+async function touchViewportCoverage(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 }, hasTouch: true, reducedMotion: 'no-preference',
+  });
+  try {
+    await page.addInitScript(observePaints);
+    await page.addInitScript(() => {
+      // Playwright Firefox does not expose maxTouchPoints for hasTouch alone.
+      if (!(navigator.maxTouchPoints > 0)) {
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 1 });
+      }
+    });
+    await interruptDuringFlight(page, 'viewport scroll');
   } finally {
     await page.close();
   }
@@ -373,6 +415,7 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['ch
   const browser = await engines[engine].launch(engine === 'chromium' && process.env.CHROMIUM_EXECUTABLE ?
     { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
   try { console.log(engine, browser.version()); await coverage(browser);
+    await touchViewportCoverage(browser);
     await compactSelectionCoverage(browser, 375, 812, true);
     await compactSelectionCoverage(browser, 390, 844, true);
     await compactSelectionCoverage(browser, 1280, 800, false); }

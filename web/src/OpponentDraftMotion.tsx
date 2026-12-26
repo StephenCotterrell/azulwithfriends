@@ -365,7 +365,19 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       }
     }, { capture: true, passive: true, signal });
     window.addEventListener("resize", stop, { signal });
-    window.visualViewport?.addEventListener("resize", stop, { signal });
+    const visualViewport = window.visualViewport;
+    if (visualViewport) {
+      const { offsetLeft, offsetTop } = visualViewport;
+      // Ignore notifications that only mirror document scroll, including the
+      // focus-settle event above. An independent visual viewport pan invalidates
+      // the flight's captured coordinates even if layout scroll is unchanged.
+      if (navigator.maxTouchPoints > 0) {
+        visualViewport.addEventListener("scroll", () => {
+          if (visualViewport.offsetLeft !== offsetLeft || visualViewport.offsetTop !== offsetTop) stop();
+        }, { passive: true, signal });
+      }
+      visualViewport.addEventListener("resize", stop, { signal });
+    }
     playNext();
   }
 
