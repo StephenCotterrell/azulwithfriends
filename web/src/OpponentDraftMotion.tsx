@@ -365,6 +365,9 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       }
     }, { capture: true, passive: true, signal });
     window.addEventListener("resize", stop, { signal });
+    // Mobile Safari can scroll the visual viewport without changing window.scrollY.
+    // The flight uses captured viewport coordinates, so drop it on either change.
+    window.visualViewport?.addEventListener("scroll", stop, { passive: true, signal });
     window.visualViewport?.addEventListener("resize", stop, { signal });
     playNext();
   }
