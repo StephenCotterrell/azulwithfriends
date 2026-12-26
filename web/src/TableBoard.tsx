@@ -107,12 +107,12 @@ export function FloorPenalties({ floor, previewMarker = false, added }: {
   </ol>;
 }
 
-export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorOnlyFocus, guideId, scoredRows, modeSwitch, tentative, children }: {
+export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name, selected, previewMarker, busy, legalMoves, onPlace, instruction, saving, previous, round, compact = false, alignedFloor = false, floorOnlyFocus, guideId, scoredRows, modeSwitch, compactSelection, tentative, children }: {
   player: Board; palette: readonly Color[]; anticipatedScore?: number; seat: number; own: boolean; name: string; selected: TileGroup | null; legalMoves: Move[];
   previewMarker: boolean; busy: boolean;
   onPlace: (row: number, clickCount: number) => void; instruction?: string; saving: boolean; previous?: RoundScore; round?: number; compact?: boolean; alignedFloor?: boolean;
   floorOnlyFocus?: boolean; guideId?: string; scoredRows?: number[];
-  modeSwitch?: ReactNode; tentative?: DraftBranch; children?: ReactNode;
+  modeSwitch?: ReactNode; compactSelection?: ReactNode; tentative?: DraftBranch; children?: ReactNode;
 }) {
   const allowed = (row: number) => own && !!selected && legalMoves.some(move =>
     move.source === selected.source && move.color === selected.color && move.row === row);
@@ -142,6 +142,7 @@ export function PlayerBoard({ player, palette, anticipatedScore, seat, own, name
       <p className={`board-message ${savingSelection ? "board-progress" : "draft-sizer"}`} aria-hidden={!savingSelection}>
         <span className="saving-mark" aria-hidden="true" />Saving your move…
       </p>
+      {!savingSelection && compactSelection}
       {!savingSelection && (selected && instruction
         ? <div className="board-prompt board-hint"><TableIcon name="place" />{instruction}</div>
         : <div className="board-columns"><span>Pattern lines</span><span>Wall</span></div>)}

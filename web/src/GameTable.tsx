@@ -438,6 +438,12 @@ export function GameTable({ room, game, busy, savingMove, networkPaused, draftHi
       tentative={own ? played?.branch : undefined} modeSwitch={own && modeSwitch}
       anticipatedScore={game.finished || (own && played) ? undefined : game.anticipatedScores?.[seat - 1]} alignedFloor={!game.finished && own}
       selected={own && !candidate ? selected : null} previewMarker={own && !candidate && takesMarker} legalMoves={game.legalMoves}
+      compactSelection={own && !candidate && selected && <div className="compact-draft-selection">
+        <PickSummary {...selected} markerNote={markerNote} />
+        <button type="button" className="text-button change-draft" disabled={!active}
+          onClick={event => changeTiles(event.detail === 0)}>Change tiles</button>
+        <span className="compact-wall-label">Wall</span>
+      </div>}
       floorOnlyFocus={seat === room.yourSeat && floorOnly && selected?.keyboard}
       busy={locked || !!candidate} saving={savingMove} instruction={instruction} onPlace={place} previous={game.lastRound?.players[seat - 1]} round={game.lastRound?.round} compact={compact}>
       {own && candidate && <StagedDraftPanel getToken={getCoachToken} roomId={room.id} {...candidate} onKeep={keep} onRetry={tryAgain} />}

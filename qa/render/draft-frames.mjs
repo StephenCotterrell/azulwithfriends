@@ -327,9 +327,54 @@ async function coverage(browser) {
   }
 }
 
+async function compactSelectionCoverage(browser, width, height, compact) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+  try {
+    await page.addInitScript(() => {
+      localStorage.setItem('azul.draftHints.v1', 'off');
+      localStorage.setItem('azul.keyboardShortcuts.v1', 'off');
+    });
+    await page.goto(origin.href);
+    await page.getByRole('button', { name: 'Start game', exact: true }).click();
+    const table = page.locator('.game-table');
+    await table.waitFor();
+    assert.equal(await table.getAttribute('data-hints'), 'off');
+
+    const first = page.locator(`${live} .plate button[data-source]:enabled`).first();
+    const measure = () => page.evaluate(() => [...document.querySelectorAll(
+      '.history-recap, .supply:not([data-draft-stage]) .factory-rack, .own .board-caption, .own [data-draft-floor="0"] .ceramic'
+    )].map(node => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return [x + scrollX, y + scrollY, width, height];
+    }));
+    const initial = await measure();
+    assert.equal(initial.length, 4);
+    await first.click();
+    const change = page.getByRole('button', { name: 'Change tiles', exact: true });
+    await change.waitFor();
+    const changeLocation = await change.evaluate(node => node.closest('.board-caption') !== null);
+    assert.equal(changeLocation, compact);
+    await page.getByRole('button', { name: 'Place on floor', exact: true }).waitFor();
+    if (compact) {
+      const selected = await measure();
+      selected.forEach((box, i) => box.forEach((value, j) =>
+        assert.ok(Math.abs(value - initial[i][j]) < 1, `layout changed (${i}/${j}): ${initial[i]} -> ${box}`)));
+      assert.equal(await page.getByText('Wall', { exact: true }).filter({ visible: true }).count(), 1);
+    }
+    await change.click();
+    assert.equal(await change.count(), 0);
+    await first.waitFor();
+  } finally {
+    await page.close();
+  }
+}
+
 for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['chromium']) {
   const browser = await engines[engine].launch(engine === 'chromium' && process.env.CHROMIUM_EXECUTABLE ?
     { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
-  try { console.log(engine, browser.version()); await coverage(browser); }
+  try { console.log(engine, browser.version()); await coverage(browser);
+    await compactSelectionCoverage(browser, 375, 812, true);
+    await compactSelectionCoverage(browser, 390, 844, true);
+    await compactSelectionCoverage(browser, 1280, 800, false); }
   finally { await browser.close(); }
 }
