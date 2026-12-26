@@ -365,10 +365,17 @@ export class OpponentDraftMotion extends Component<Props, object, CapturedDraft 
       }
     }, { capture: true, passive: true, signal });
     window.addEventListener("resize", stop, { signal });
-    // Mobile Safari can scroll the visual viewport without changing window.scrollY.
-    // The flight uses captured viewport coordinates, so drop it on either change.
-    window.visualViewport?.addEventListener("scroll", stop, { passive: true, signal });
-    window.visualViewport?.addEventListener("resize", stop, { signal });
+    const visualViewport = window.visualViewport;
+    if (visualViewport) {
+      const { offsetLeft, offsetTop } = visualViewport;
+      // Ignore notifications that only mirror document scroll, including the
+      // focus-settle event above. An independent visual viewport pan invalidates
+      // the flight's captured coordinates even if layout scroll is unchanged.
+      visualViewport.addEventListener("scroll", () => {
+        if (visualViewport.offsetLeft !== offsetLeft || visualViewport.offsetTop !== offsetTop) stop();
+      }, { passive: true, signal });
+      visualViewport.addEventListener("resize", stop, { signal });
+    }
     playNext();
   }
 
